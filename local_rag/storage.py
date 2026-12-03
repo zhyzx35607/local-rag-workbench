@@ -114,7 +114,28 @@ class Collection:
             passages = connection.execute("SELECT COUNT(*) FROM passages").fetchone()[0]
         return {"documents": documents, "passages": passages}
 
+    def documents(self) -> list[dict[str, object]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT id, path, title, file_type FROM documents ORDER BY title, id"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def document(self, document_id: int) -> dict[str, object] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT id, path, title, file_type FROM documents WHERE id = ?",
+                (document_id,),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
     def search(self, query: str, limit: int = 8) -> list[Passage]:
+        return self._search(query, limit)
+
+    def search_document(self, document_id: int, query: str, limit: int = 8) -> list[Passage]:
+        return self._search(query, limit, document_id)
+
+    def _search(self, query: str, limit: int, document_id: int | None = None) -> list[Passage]:
         terms = [
             term for term in re.findall(r"[^\W_]+", query, flags=re.UNICODE)
             if term.lower() not in _QUERY_STOP_WORDS
@@ -122,18 +143,25 @@ class Collection:
         if not terms:
             return []
         match = " OR ".join(f'"{term}"' for term in terms[:20])
+        document_filter = ""
+        parameters: list[object] = [match]
+        if document_id is not None:
+            document_filter = "AND p.document_id = ?"
+            parameters.append(document_id)
+        parameters.append(max(1, min(limit, 50)))
         with self._connect() as connection:
             rows = connection.execute(
-                """
+                f"""
                 SELECT p.id, d.title, p.content, p.location, bm25(passages_fts) AS rank
                 FROM passages_fts
                 JOIN passages p ON p.id = passages_fts.rowid
                 JOIN documents d ON d.id = p.document_id
                 WHERE passages_fts MATCH ?
+                {document_filter}
                 ORDER BY rank
                 LIMIT ?
                 """,
-                (match, max(1, min(limit, 50))),
+                parameters,
             ).fetchall()
         return [
             Passage(

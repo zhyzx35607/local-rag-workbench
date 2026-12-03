@@ -9,6 +9,7 @@ import threading
 import webbrowser
 
 from .answer import answer_question
+from .document_compare import compare_documents
 from .ingest import import_path
 from .storage import Collection
 from .web import create_app, database_path, seed_demo
@@ -43,6 +44,17 @@ def main() -> None:
     ask_parser = commands.add_parser("ask", help="Ask a question about indexed documents")
     ask_parser.add_argument("question", nargs="+")
 
+    commands.add_parser("documents", help="List indexed document identifiers")
+
+    compare_parser = commands.add_parser("compare", help="Compare evidence from two indexed documents")
+    compare_parser.add_argument("document_a_id", type=int)
+    compare_parser.add_argument("document_b_id", type=int)
+    compare_parser.add_argument("question", nargs="+")
+    compare_parser.add_argument("--markdown", type=Path, help="Write the comparison as Markdown")
+    compare_parser.add_argument(
+        "--evidence-only", action="store_true", help="Skip configured-model synthesis"
+    )
+
     args = parser.parse_args()
     collection = Collection(database_path())
 
@@ -71,6 +83,48 @@ def main() -> None:
             print("No matching passages.")
     elif args.command == "ask":
         _print_answer(answer_question(collection, " ".join(args.question)))
+    elif args.command == "documents":
+        documents = collection.documents()
+        if not documents:
+            print("No indexed documents. Import a file or folder first.")
+        for document in documents:
+            print(f"{document['id']}\t{document['title']}\t{document['path']}")
+    elif args.command == "compare":
+        question = " ".join(args.question)
+        try:
+            result = compare_documents(
+                collection,
+                args.document_a_id,
+                args.document_b_id,
+                question,
+                synthesize=not args.evidence_only,
+            )
+        except ValueError as error:
+            parser.error(str(error))
+
+        documents = result["documents"]
+        print(f"Comparing {documents['a']['title']} with {documents['b']['title']}")
+        if result["synthesis"]:
+            label = "Configured-model synthesis" if result["mode"] == "llm" else "Evidence status"
+            print(f"\n{label}:\n{result['synthesis']}")
+        if result.get("notice"):
+            print(f"\n{result['notice']}")
+        for side_key, label in (("a", "A"), ("b", "B")):
+            side = result["sides"][side_key]
+            document = side["document"]
+            print(f"\n{label} · {document['title']}")
+            if not side["has_evidence"]:
+                print("No matching evidence found.")
+                continue
+            for index, source in enumerate(side["sources"], start=1):
+                print(
+                    f"[{label}{index}] {source['location']} · {source['url']}\n"
+                    f"{source['excerpt']}"
+                )
+        if args.markdown:
+            args.markdown.parent.mkdir(parents=True, exist_ok=True)
+            args.markdown.write_text(result["markdown"], encoding="utf-8")
+            print(f"\nMarkdown comparison written to {args.markdown}")
 
 
 if __name__ == "__main__":

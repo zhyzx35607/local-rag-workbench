@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .answer import answer_question
+from .document_compare import compare_documents
 from .ingest import import_path
 from .storage import Collection, passage_json
 
@@ -25,6 +26,13 @@ class ImportRequest(BaseModel):
 
 class AskRequest(BaseModel):
     question: str
+
+
+class CompareRequest(BaseModel):
+    document_a_id: int
+    document_b_id: int
+    question: str
+    synthesize: bool = True
 
 
 def database_path() -> str:
@@ -66,6 +74,15 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "last_import": last_import,
         }
 
+    @app.get("/api/documents")
+    def documents() -> dict[str, object]:
+        return {
+            "documents": [
+                {"id": document["id"], "title": document["title"]}
+                for document in collection.documents()
+            ]
+        }
+
     @app.post("/api/import")
     def import_documents(request: ImportRequest) -> dict[str, object]:
         with progress_lock:
@@ -101,6 +118,26 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         if len(question) > 2000:
             raise HTTPException(status_code=400, detail="Question is too long")
         return answer_question(collection, question)
+
+    @app.post("/api/compare")
+    def compare(request: CompareRequest) -> dict[str, object]:
+        question = request.question.strip()
+        if not question:
+            raise HTTPException(status_code=400, detail="Enter a comparison question")
+        if len(question) > 2000:
+            raise HTTPException(status_code=400, detail="Question is too long")
+        if request.document_a_id == request.document_b_id:
+            raise HTTPException(status_code=400, detail="Choose two different documents")
+        try:
+            return compare_documents(
+                collection,
+                request.document_a_id,
+                request.document_b_id,
+                question,
+                synthesize=request.synthesize,
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
 
     @app.get("/source/{passage_id}", response_class=HTMLResponse, include_in_schema=False)
     def source(passage_id: int) -> HTMLResponse:

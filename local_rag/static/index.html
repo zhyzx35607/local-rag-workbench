@@ -116,6 +116,66 @@
           </div>
         </section>
       </div>
+
+      <section class="panel comparison-panel" aria-labelledby="compare-title">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">COMPARE SOURCES</p>
+            <h2 id="compare-title">Compare two documents</h2>
+          </div>
+        </div>
+        <form id="compare-form" class="compare-form">
+          <div class="compare-documents">
+            <div class="compare-field">
+              <label for="document-a">First document</label>
+              <select id="document-a" name="document_a_id" required>
+                <option value="">Loading documents…</option>
+              </select>
+            </div>
+            <div class="compare-field">
+              <label for="document-b">Second document</label>
+              <select id="document-b" name="document_b_id" required>
+                <option value="">Loading documents…</option>
+              </select>
+            </div>
+          </div>
+          <div class="compare-question-row">
+            <div class="compare-field compare-question">
+              <label for="compare-question">What should be compared?</label>
+              <input id="compare-question" name="question" type="text" placeholder="For example, cancellation terms" required>
+            </div>
+            <button class="button button-green" id="compare-button" type="submit" disabled>
+              <span>Compare</span>
+            </button>
+          </div>
+          <label class="synthesis-option">
+            <input id="compare-synthesize" name="synthesize" type="checkbox" checked>
+            <span>Include configured-model synthesis when available</span>
+          </label>
+        </form>
+        <p class="compare-feedback" id="compare-feedback" role="status" hidden></p>
+        <div class="comparison-result" id="comparison-result" aria-live="polite" hidden>
+          <div class="comparison-summary">
+            <div>
+              <span class="answer-mode" id="compare-mode"></span>
+              <p class="answer-notice" id="compare-notice" hidden></p>
+              <p class="answer-text" id="compare-synthesis"></p>
+            </div>
+            <button class="button button-outline" id="download-comparison" type="button">Download Markdown</button>
+          </div>
+          <div class="comparison-columns">
+            <section class="comparison-side" aria-labelledby="comparison-title-a">
+              <h3 id="comparison-title-a"></h3>
+              <div class="comparison-evidence" id="comparison-evidence-a"></div>
+            </section>
+            <section class="comparison-side" aria-labelledby="comparison-title-b">
+              <h3 id="comparison-title-b"></h3>
+              <div class="comparison-evidence" id="comparison-evidence-b"></div>
+            </section>
+          </div>
+        </div>
+      </section>
+
       <footer class="workspace-footer">
         <span>Answers are grounded in your indexed documents.</span>
         <a href="https://github.com/zhyzx35607/local-rag-workbench" target="_blank" rel="noreferrer">About Local RAG <span aria-hidden="true">↗</span></a>

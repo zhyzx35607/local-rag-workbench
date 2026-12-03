@@ -16,7 +16,26 @@ const elements = {
   question: document.querySelector('#question'),
   askButton: document.querySelector('#ask-button'),
   answerArea: document.querySelector('#answer-area'),
+  compareForm: document.querySelector('#compare-form'),
+  documentA: document.querySelector('#document-a'),
+  documentB: document.querySelector('#document-b'),
+  compareQuestion: document.querySelector('#compare-question'),
+  compareSynthesize: document.querySelector('#compare-synthesize'),
+  compareButton: document.querySelector('#compare-button'),
+  compareFeedback: document.querySelector('#compare-feedback'),
+  comparisonResult: document.querySelector('#comparison-result'),
+  compareMode: document.querySelector('#compare-mode'),
+  compareNotice: document.querySelector('#compare-notice'),
+  compareSynthesis: document.querySelector('#compare-synthesis'),
+  comparisonTitleA: document.querySelector('#comparison-title-a'),
+  comparisonTitleB: document.querySelector('#comparison-title-b'),
+  comparisonEvidenceA: document.querySelector('#comparison-evidence-a'),
+  comparisonEvidenceB: document.querySelector('#comparison-evidence-b'),
+  downloadComparison: document.querySelector('#download-comparison'),
 };
+
+let currentComparisonMarkdown = '';
+let comparisonBusy = false;
 
 function node(tag, className, text) {
   const element = document.createElement(tag);
@@ -53,7 +72,7 @@ function sourceUrl(source) {
   return source.url || `/source/${encodeURIComponent(source.id)}`;
 }
 
-function makeSourceCard(source, compact = false) {
+function makeSourceCard(source, compact = false, citation = '') {
   const link = node('a', compact ? 'source-card' : 'result-card');
   link.href = sourceUrl(source);
   link.target = '_blank';
@@ -63,6 +82,7 @@ function makeSourceCard(source, compact = false) {
     node('span', 'result-document', source.title || source.document || 'Untitled document'),
     node('span', 'result-location', formatLocation(source.location)),
   );
+  if (citation) link.append(node('span', 'citation-marker', `[${citation}]`));
   link.append(top, node('span', 'result-excerpt', source.excerpt || 'Open the cited passage in its document context.'));
   const openLabel = node('span', compact ? 'source-open' : 'source-link', compact ? 'Open cited passage' : 'Open passage');
   const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -100,6 +120,75 @@ async function refreshStatus() {
   const status = await request('/api/status');
   renderStatus(status);
   return status;
+}
+
+function updateCompareAvailability() {
+  const documentA = elements.documentA.value;
+  const documentB = elements.documentB.value;
+  const question = elements.compareQuestion.value.trim();
+  elements.compareButton.disabled = (
+    comparisonBusy || !documentA || !documentB || documentA === documentB || !question
+  );
+}
+
+async function refreshDocuments() {
+  const [previousA, previousB] = [elements.documentA.value, elements.documentB.value];
+  const payload = await request('/api/documents');
+  const documents = payload.documents || [];
+
+  function fillSelector(select, previousValue, fallbackIndex) {
+    const placeholder = node('option', '', documents.length ? 'Select a document' : 'No indexed documents');
+    placeholder.value = '';
+    select.replaceChildren(placeholder);
+    documents.forEach((document) => {
+      const option = node('option', '', `${document.title} · ID ${document.id}`);
+      option.value = String(document.id);
+      select.append(option);
+    });
+    const previousExists = documents.some((document) => String(document.id) === previousValue);
+    const fallback = documents[fallbackIndex];
+    select.value = previousExists ? previousValue : (fallback ? String(fallback.id) : '');
+  }
+
+  fillSelector(elements.documentA, previousA, 0);
+  fillSelector(elements.documentB, previousB, 1);
+  updateCompareAvailability();
+}
+
+function renderComparisonSide(container, sources, side) {
+  if (!sources.length) {
+    const empty = node('div', 'comparison-empty');
+    empty.append(
+      node('strong', '', 'No matching evidence'),
+      node('span', '', 'No passage in this document matched the question.'),
+    );
+    container.replaceChildren(empty);
+    return;
+  }
+  container.replaceChildren(...sources.map((source, index) => makeSourceCard(source, true, `${side}${index + 1}`)));
+}
+
+function renderSynthesis(container, synthesis, sourcesA, sourcesB) {
+  const sources = { A: sourcesA, B: sourcesB };
+  const citationPattern = /\[([AB])(\d+)\]/g;
+  let offset = 0;
+  const children = [];
+  for (const match of synthesis.matchAll(citationPattern)) {
+    if (match.index > offset) children.push(document.createTextNode(synthesis.slice(offset, match.index)));
+    const source = sources[match[1]][Number(match[2]) - 1];
+    if (source) {
+      const link = node('a', 'synthesis-citation', match[0]);
+      link.href = sourceUrl(source);
+      link.target = '_blank';
+      link.rel = 'noreferrer';
+      children.push(link);
+    } else {
+      children.push(document.createTextNode(match[0]));
+    }
+    offset = match.index + match[0].length;
+  }
+  if (offset < synthesis.length) children.push(document.createTextNode(synthesis.slice(offset)));
+  container.replaceChildren(...children);
 }
 
 elements.importForm.addEventListener('submit', async (event) => {
@@ -140,6 +229,7 @@ elements.importForm.addEventListener('submit', async (event) => {
     finished = true;
     window.clearInterval(progressTimer);
     await refreshStatus();
+    await refreshDocuments();
     const feedback = `${result.imported ?? result.documents ?? 0} documents added · ${result.passages ?? 0} passages indexed`;
     const errors = (result.errors || []).map((item) => typeof item === 'string' ? item : `${item.path}: ${item.error}`);
     elements.importFeedback.textContent = errors.length ? `${feedback}. ${errors.join(' ')}` : feedback;
@@ -214,9 +304,91 @@ elements.askForm.addEventListener('submit', async (event) => {
   }
 });
 
+elements.documentA.addEventListener('change', updateCompareAvailability);
+elements.documentB.addEventListener('change', updateCompareAvailability);
+elements.compareQuestion.addEventListener('input', updateCompareAvailability);
+
+elements.compareForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const question = elements.compareQuestion.value.trim();
+  if (comparisonBusy || !question || !elements.documentA.value || !elements.documentB.value) return;
+  comparisonBusy = true;
+  setButtonBusy(elements.compareButton, true, 'Comparing…');
+  currentComparisonMarkdown = '';
+  elements.downloadComparison.disabled = true;
+  elements.compareFeedback.hidden = true;
+  elements.comparisonResult.hidden = false;
+  elements.comparisonResult.querySelector('.comparison-columns').hidden = true;
+  elements.compareSynthesis.textContent = '';
+  elements.compareSynthesis.append(node('span', 'loading-state', 'Retrieving evidence from both documents…'));
+  try {
+    const comparison = await request('/api/compare', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        document_a_id: Number(elements.documentA.value),
+        document_b_id: Number(elements.documentB.value),
+        question,
+        synthesize: elements.compareSynthesize.checked,
+      }),
+    });
+    currentComparisonMarkdown = comparison.markdown || '';
+    elements.downloadComparison.disabled = !currentComparisonMarkdown;
+    elements.compareMode.textContent = comparison.mode === 'llm' ? 'Model synthesis' : 'Evidence comparison · no model synthesis';
+    elements.compareMode.dataset.mode = comparison.mode === 'llm' ? 'llm' : 'extractive';
+    const sourcesA = comparison.sides.a.sources || [];
+    const sourcesB = comparison.sides.b.sources || [];
+    const synthesis = comparison.synthesis || 'Review the independently retrieved passages below for each document.';
+    if (comparison.mode === 'llm') {
+      renderSynthesis(elements.compareSynthesis, synthesis, sourcesA, sourcesB);
+    } else {
+      elements.compareSynthesis.textContent = synthesis;
+    }
+    elements.compareNotice.hidden = !comparison.notice;
+    elements.compareNotice.textContent = comparison.notice || '';
+    elements.comparisonTitleA.textContent = comparison.sides.a.document.title;
+    elements.comparisonTitleB.textContent = comparison.sides.b.document.title;
+    renderComparisonSide(elements.comparisonEvidenceA, sourcesA, 'A');
+    renderComparisonSide(elements.comparisonEvidenceB, sourcesB, 'B');
+    elements.comparisonResult.querySelector('.comparison-columns').hidden = false;
+  } catch (error) {
+    elements.comparisonResult.hidden = true;
+    elements.compareFeedback.textContent = error.message;
+    elements.compareFeedback.dataset.kind = 'error';
+    elements.compareFeedback.hidden = false;
+  } finally {
+    comparisonBusy = false;
+    setButtonBusy(elements.compareButton, false, 'Compare');
+    updateCompareAvailability();
+  }
+});
+
+elements.downloadComparison.addEventListener('click', () => {
+  if (!currentComparisonMarkdown) return;
+  const markdown = currentComparisonMarkdown.replace(
+    /\]\((\/source\/[^)]+)\)/g,
+    `](${window.location.origin}$1)`,
+  );
+  const file = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(file);
+  const link = node('a');
+  link.href = url;
+  link.download = 'document-comparison.md';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
 refreshStatus().catch((error) => {
   elements.connection.textContent = 'Server unavailable';
   elements.connection.dataset.state = 'error';
   elements.collection.textContent = 'Not connected';
   elements.collectionCount.textContent = error.message;
+});
+
+refreshDocuments().catch((error) => {
+  elements.compareFeedback.textContent = error.message;
+  elements.compareFeedback.dataset.kind = 'error';
+  elements.compareFeedback.hidden = false;
 });

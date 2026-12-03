@@ -52,6 +52,7 @@ def main() -> None:
             "LOCAL_RAG_MODEL",
             "LOCAL_RAG_API_KEY",
             "OPENAI_BASE_URL",
+            "OPENAI_API_BASE",
             "OPENAI_MODEL",
             "OPENAI_API_KEY",
         ):
