@@ -21,10 +21,24 @@ STATIC_DIR = Path(__file__).parent / "static"
 
 class ImportRequest(BaseModel):
     path: str
+    collection: str = "default"
+
+
+class CollectionRequest(BaseModel):
+    name: str
+
+
+class RenameCollectionRequest(BaseModel):
+    new_name: str
 
 
 class AskRequest(BaseModel):
     question: str
+    collection: str = "default"
+    file: str | None = None
+    file_type: str | None = None
+    modified_after: str | None = None
+    modified_before: str | None = None
 
 
 def database_path() -> str:
@@ -43,6 +57,12 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     app = FastAPI(title="Local RAG Workbench", docs_url=None, redoc_url=None)
     app.state.collection = collection
 
+    def get_collection(name: str) -> Collection:
+        try:
+            return collection.for_collection(name)
+        except (KeyError, ValueError) as error:
+            raise HTTPException(status_code=404, detail=f"Collection not found: {name}") from error
+
     @app.get("/", include_in_schema=False)
     def index() -> HTMLResponse:
         index_file = STATIC_DIR / "index.html"
@@ -55,16 +75,61 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         )
 
     @app.get("/api/status")
-    def status() -> dict[str, object]:
-        counts = collection.counts()
+    def status(name: str = Query(default="default", alias="collection")) -> dict[str, object]:
+        selected = get_collection(name)
+        counts = selected.counts()
         with progress_lock:
             current_progress = dict(progress)
         return {
-            "collection": "Local collection",
+            "collection": name,
             **counts,
             "progress": current_progress,
             "last_import": last_import,
         }
+
+    @app.get("/api/collections")
+    def list_collections() -> dict[str, object]:
+        return {"collections": collection.list_collections()}
+
+    @app.post("/api/collections")
+    def create_collection(request: CollectionRequest) -> dict[str, object]:
+        try:
+            collection.create_collection(request.name.strip())
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return {"collections": collection.list_collections()}
+
+    @app.patch("/api/collections/{name}")
+    def rename_collection(name: str, request: RenameCollectionRequest) -> dict[str, object]:
+        try:
+            collection.rename_collection(name, request.new_name.strip())
+        except (KeyError, ValueError) as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return {"collections": collection.list_collections()}
+
+    @app.delete("/api/collections/{name}")
+    def delete_collection(name: str) -> dict[str, object]:
+        try:
+            collection.delete_collection(name)
+        except (KeyError, ValueError) as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return {"collections": collection.list_collections()}
+
+    @app.get("/api/documents")
+    def list_documents(name: str = Query(default="default", alias="collection")) -> dict[str, object]:
+        return {"documents": get_collection(name).documents()}
+
+    @app.delete("/api/documents")
+    def remove_document(
+        path: str = Query(...),
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, object]:
+        selected = get_collection(name)
+        try:
+            selected.remove_document(path)
+        except (KeyError, ValueError) as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        return {"documents": selected.documents()}
 
     @app.post("/api/import")
     def import_documents(request: ImportRequest) -> dict[str, object]:
@@ -78,7 +143,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 progress.update(current=current, completed=completed, total=total)
 
         try:
-            result = import_path(collection, request.path, update_progress)
+            selected = get_collection(request.collection)
+            result = import_path(selected, request.path, update_progress)
             with progress_lock:
                 nonlocal last_import
                 last_import = result
@@ -90,8 +156,20 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 progress["active"] = False
 
     @app.get("/api/search")
-    def search(q: str = Query(default="", max_length=500)) -> dict[str, object]:
-        return {"results": [passage_json(item) for item in collection.search(q)]}
+    def search(
+        q: str = Query(default="", max_length=500),
+        name: str = Query(default="default", alias="collection"),
+        file: str | None = None,
+        file_type: str | None = None,
+        modified_after: str | None = None,
+        modified_before: str | None = None,
+    ) -> dict[str, object]:
+        selected = get_collection(name)
+        results = selected.search(
+            q, file=file, file_type=file_type,
+            modified_after=modified_after, modified_before=modified_before,
+        )
+        return {"results": [passage_json(item) for item in results]}
 
     @app.post("/api/ask")
     def ask(request: AskRequest) -> dict[str, object]:
@@ -100,11 +178,15 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail="Enter a question")
         if len(question) > 2000:
             raise HTTPException(status_code=400, detail="Question is too long")
-        return answer_question(collection, question)
+        selected = get_collection(request.collection)
+        return answer_question(
+            selected, question, file=request.file, file_type=request.file_type,
+            modified_after=request.modified_after, modified_before=request.modified_before,
+        )
 
     @app.get("/source/{passage_id}", response_class=HTMLResponse, include_in_schema=False)
-    def source(passage_id: int) -> HTMLResponse:
-        passage = collection.passage(passage_id)
+    def source(passage_id: int, name: str = Query(default="default", alias="collection")) -> HTMLResponse:
+        passage = get_collection(name).passage(passage_id)
         if passage is None:
             raise HTTPException(status_code=404, detail="Passage not found")
         title = html.escape(passage.title)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the installed CLI through the local browser API."""
+"""Exercise collection CLI, filtered answers, and the browser API end to end."""
 
 from __future__ import annotations
 
@@ -8,25 +8,51 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import urlencode, urljoin
 from urllib.request import Request, urlopen
 
 
-def request(base_url: str, path: str, payload: dict | None = None) -> tuple[object, str]:
+def cli_command() -> list[str]:
+    executable = shutil.which("rag-workbench") or shutil.which("local-rag")
+    if executable:
+        return [executable]
+    return [sys.executable, "-m", "local_rag.cli"]
+
+
+def run_cli(command: list[str], environment: dict[str, str]) -> str:
+    result = subprocess.run(
+        [*cli_command(), *command],
+        check=True,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    return result.stdout
+
+
+def request(
+    base_url: str,
+    path: str,
+    payload: dict | None = None,
+    method: str | None = None,
+) -> tuple[object, str]:
     headers = {"Accept": "application/json"}
     data = None
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
         headers["Content-Type"] = "application/json"
-    request = Request(urljoin(base_url, path), data=data, headers=headers)
-    with urlopen(request, timeout=5) as response:
+    request_method = method or ("POST" if payload is not None else "GET")
+    outgoing = Request(urljoin(base_url, path), data=data, headers=headers, method=request_method)
+    with urlopen(outgoing, timeout=5) as response:
         body = response.read().decode("utf-8")
         content_type = response.headers.get("Content-Type", "")
-    if "json" in content_type:
+    if "json" in content_type and body:
         return json.loads(body), content_type
     return body, content_type
 
@@ -37,16 +63,42 @@ def available_port() -> int:
         return listener.getsockname()[1]
 
 
-def main() -> None:
-    executable = shutil.which("local-rag")
-    if executable is None:
-        raise SystemExit("local-rag is not installed in the active environment. Run this script with `uv run`.")
+def ask_cli(environment: dict[str, str], *filters: str) -> dict:
+    output = run_cli(
+        [
+            "ask",
+            "demo",
+            "What are the refund rules?",
+            "--format",
+            "json",
+            *filters,
+        ],
+        environment,
+    )
+    return json.loads(output)
 
+
+def main() -> None:
     port = available_port()
     base_url = f"http://127.0.0.1:{port}/"
-    with tempfile.TemporaryDirectory(prefix="local-rag-smoke-") as temporary_directory:
+    with tempfile.TemporaryDirectory(prefix="local-rag-collections-") as temporary_directory:
+        temporary_path = Path(temporary_directory)
+        documents = temporary_path / "documents"
+        documents.mkdir()
+        refund_file = documents / "refund-policy.md"
+        refund_file.write_text(
+            "# Refund policy\n\nUnused items receive a full refund within 30 days.\n",
+            encoding="utf-8",
+        )
+        (documents / "shipping.txt").write_text(
+            "The standard parcel service takes four business days.\n",
+            encoding="utf-8",
+        )
+        known_date = datetime(2025, 6, 15, 12, tzinfo=timezone.utc).timestamp()
+        os.utime(refund_file, (known_date, known_date))
+
         environment = os.environ.copy()
-        environment["LOCAL_RAG_DB"] = str(Path(temporary_directory) / "collection.sqlite3")
+        environment["LOCAL_RAG_DB"] = str(temporary_path / "collections.sqlite3")
         for key in (
             "LOCAL_RAG_BASE_URL",
             "LOCAL_RAG_MODEL",
@@ -57,17 +109,44 @@ def main() -> None:
         ):
             environment.pop(key, None)
 
-        document = Path(temporary_directory) / "marker-notes.txt"
-        document.write_text(
-            "The restoration crew installed a bronze cap on the Alder Creek trail marker on May 6, 2024.\n",
+        run_cli(["collection", "create", "demo"], environment)
+        run_cli(["collection", "add", "demo", str(documents)], environment)
+        listed = json.loads(run_cli(["collection", "list"], environment))
+        if not any(item["name"] == "demo" for item in listed):
+            raise AssertionError(f"collection list omitted the new collection: {listed}")
+        filtered = ask_cli(
+            environment,
+            "--file",
+            "refund-policy.md",
+            "--type",
+            "md",
+            "--after",
+            "2025-01-01",
+            "--before",
+            "2025-12-31",
+        )
+        if not filtered["sources"] or any(
+            source["title"] != "refund-policy.md" for source in filtered["sources"]
+        ):
+            raise AssertionError(f"CLI source filters returned unexpected citations: {filtered}")
+
+        refund_file.write_text(
+            "# Refund policy\n\nUnused items receive a full refund within 30 days. "
+            "Approved refunds are paid by bank transfer within five business days.\n",
             encoding="utf-8",
         )
+        os.utime(refund_file, (known_date, known_date))
+        reindexed = json.loads(run_cli(["collection", "add", "demo", str(documents)], environment))
+        if reindexed["imported"] != 1 or reindexed["unchanged"] != 1:
+            raise AssertionError(f"incremental import did not reindex only the changed file: {reindexed}")
+        updated = ask_cli(environment, "--file", "refund-policy.md", "--type", "md")
+        if not any("bank transfer" in source["excerpt"].lower() for source in updated["sources"]):
+            raise AssertionError(f"changed document was not reindexed: {updated}")
 
         server = subprocess.Popen(
             [
-                executable,
+                *cli_command(),
                 "serve",
-                "--demo",
                 "--no-browser",
                 "--host",
                 "127.0.0.1",
@@ -82,47 +161,77 @@ def main() -> None:
             deadline = time.monotonic() + 20
             while time.monotonic() < deadline:
                 if server.poll() is not None:
-                    raise RuntimeError(f"local-rag server exited with status {server.returncode}")
+                    raise RuntimeError(f"web server exited with status {server.returncode}")
                 try:
-                    status, _ = request(base_url, "/api/status")
+                    status, _ = request(base_url, "/api/status?collection=demo")
                     break
                 except (OSError, URLError, TimeoutError):
                     time.sleep(0.2)
             else:
-                raise RuntimeError("local-rag server did not become ready within 20 seconds")
+                raise RuntimeError("web server did not become ready within 20 seconds")
 
             page, content_type = request(base_url, "/")
-            if "text/html" not in content_type or not page:
-                raise AssertionError("the browser UI did not return an HTML page")
-            if "browser interface is not installed" in page.lower():
-                raise AssertionError("the package did not serve the browser interface")
+            if "text/html" not in content_type or "browser interface is not installed" in page.lower():
+                raise AssertionError("the browser workspace did not load")
+            collections, _ = request(base_url, "/api/collections")
+            names = {item["name"] for item in collections["collections"]}
+            if "demo" not in names:
+                raise AssertionError(f"collection was not visible in the browser API: {collections}")
 
-            imported, _ = request(base_url, "/api/import", {"path": str(document)})
-            if imported["imported"] < 1 or imported["errors"]:
-                raise AssertionError(f"document import failed: {imported}")
+            request(base_url, "/api/collections", {"name": "browser-temp"})
+            request(base_url, "/api/collections/browser-temp", {"new_name": "browser-renamed"}, "PATCH")
+            renamed, _ = request(base_url, "/api/collections")
+            renamed_names = {item["name"] for item in renamed["collections"]}
+            if "browser-renamed" not in renamed_names:
+                raise AssertionError(f"browser collection rename failed: {renamed}")
+            request(base_url, "/api/collections/browser-renamed", method="DELETE")
 
-            query = urlencode({"q": "Alder Creek trail marker bronze cap"})
-            search, _ = request(base_url, f"/api/search?{query}")
-            if not any("bronze cap" in result["excerpt"].lower() for result in search["results"]):
-                raise AssertionError("search did not return the imported passage")
+            extra_file = documents / "browser-import.txt"
+            extra_file.write_text("The browser import path indexes plain text files too.\n", encoding="utf-8")
+            imported, _ = request(
+                base_url,
+                "/api/import",
+                {"path": str(extra_file), "collection": "demo"},
+            )
+            if imported.get("errors"):
+                raise AssertionError(f"browser import reported errors: {imported}")
+            status, _ = request(base_url, "/api/status?collection=demo")
+            if status["progress"]["active"]:
+                raise AssertionError(f"browser import progress did not finish: {status}")
 
-            answer, _ = request(
+            documents_result, _ = request(base_url, "/api/documents?collection=demo")
+            if len(documents_result["documents"]) != 3:
+                raise AssertionError(f"unexpected indexed documents: {documents_result}")
+
+            api_answer, _ = request(
                 base_url,
                 "/api/ask",
-                {"question": "What material was installed on the Alder Creek trail marker?"},
+                {
+                    "question": "What are the refund rules?",
+                    "collection": "demo",
+                    "file": "refund-policy.md",
+                    "file_type": "md",
+                    "modified_after": "2025-01-01",
+                    "modified_before": "2025-12-31",
+                },
             )
-            if answer["mode"] != "extractive" or "bronze cap" not in answer["answer"].lower():
-                raise AssertionError(f"unexpected offline answer: {answer}")
-            if not answer["sources"]:
-                raise AssertionError("the answer did not include a cited source")
-
-            source = answer["sources"][0]
-            source_url = source.get("url") or f"/source/{source['id']}"
+            if not api_answer["sources"] or any(
+                source["title"] != "refund-policy.md" for source in api_answer["sources"]
+            ):
+                raise AssertionError(f"browser Q&A returned unexpected citations: {api_answer}")
+            source_url = api_answer["sources"][0]["url"]
             passage, content_type = request(base_url, source_url)
-            if "text/html" not in content_type or "bronze cap" not in passage.lower():
-                raise AssertionError("opening the cited passage did not show the imported evidence")
+            if "text/html" not in content_type or "bank transfer" not in passage.lower():
+                raise AssertionError("the filtered citation did not open its updated evidence")
 
-            print("Smoke workflow passed: imported, searched, answered, and opened the cited passage.")
+            request(
+                base_url,
+                f"/api/documents?{urlencode({'collection': 'demo', 'path': str(documents / 'shipping.txt')})}",
+                method="DELETE",
+            )
+            remaining, _ = request(base_url, "/api/documents?collection=demo")
+            if any(item["title"] == "shipping.txt" for item in remaining["documents"]):
+                raise AssertionError("the browser remove action left the document indexed")
         finally:
             server.terminate()
             try:
@@ -130,6 +239,15 @@ def main() -> None:
             except subprocess.TimeoutExpired:
                 server.kill()
                 server.wait(timeout=5)
+
+        run_cli(["collection", "remove", "demo", str(refund_file)], environment)
+        no_citations = ask_cli(environment)
+        if no_citations["sources"]:
+            raise AssertionError(f"CLI remove action left citations in the collection: {no_citations}")
+        run_cli(["collection", "create", "temporary"], environment)
+        run_cli(["collection", "rename", "temporary", "renamed"], environment)
+        run_cli(["collection", "delete", "renamed"], environment)
+        print("Collection smoke passed: import, filtered citations, changed-file reindex, browser evidence, and removal.")
 
 
 if __name__ == "__main__":

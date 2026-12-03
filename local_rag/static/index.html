@@ -34,9 +34,32 @@
         </div>
         <div class="collection-summary" aria-live="polite">
           <span class="summary-label">CURRENT COLLECTION</span>
-          <strong id="collection-name">Loading…</strong>
+          <label class="visually-hidden" for="collection-select">Current collection</label>
+          <select id="collection-select" class="collection-select" disabled><option>Loading…</option></select>
           <span id="collection-count">Checking your library</span>
         </div>
+      </section>
+
+      <section class="collection-manager" aria-label="Manage collections">
+        <form id="create-collection-form" class="collection-action">
+          <label for="new-collection-name">New collection</label>
+          <div class="collection-action-row">
+            <input id="new-collection-name" name="name" type="text" placeholder="e.g. Product docs" required>
+            <button class="button button-dark" type="submit">Create</button>
+          </div>
+        </form>
+        <form id="rename-collection-form" class="collection-action">
+          <label for="renamed-collection-name">Rename current collection</label>
+          <div class="collection-action-row">
+            <input id="renamed-collection-name" name="new_name" type="text" placeholder="New collection name" required>
+            <button id="rename-collection-button" class="button button-dark" type="submit">Rename</button>
+          </div>
+        </form>
+        <div class="collection-action collection-delete-action">
+          <span>Remove current collection</span>
+          <button id="delete-collection-button" class="button button-outline" type="button">Delete collection</button>
+        </div>
+        <p id="collection-feedback" class="feedback collection-feedback" role="status" hidden></p>
       </section>
 
       <section class="import-panel" aria-labelledby="import-title">
@@ -48,13 +71,13 @@
         </div>
         <div class="import-copy">
           <h2 id="import-title">Add documents</h2>
-          <p>Import a folder from this machine. PDFs, Markdown, and text files are supported.</p>
+          <p>Import a folder or a single file. PDFs, Markdown, and text files are supported.</p>
         </div>
         <form id="import-form" class="import-form">
           <label class="visually-hidden" for="folder-path">Folder path</label>
           <input id="folder-path" name="path" type="text" placeholder="/path/to/your/documents" autocomplete="off" required>
           <button class="button button-dark" id="import-button" type="submit">
-            <span>Import folder</span>
+            <span>Import files</span>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11m-4-4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
         </form>
@@ -63,6 +86,19 @@
           <span id="progress-message">Preparing import…</span>
         </div>
         <p class="feedback" id="import-feedback" role="status" hidden></p>
+      </section>
+
+      <section class="panel documents-panel" aria-labelledby="documents-title">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">INDEXED SOURCES</p>
+            <h2 id="documents-title">Documents in this collection</h2>
+          </div>
+          <button id="refresh-documents-button" class="button button-outline" type="button">Refresh</button>
+        </div>
+        <div id="document-list" class="document-list" aria-live="polite">
+          <div class="empty-state document-empty"><p>Loading documents</p><span>Your indexed files will appear here.</span></div>
+        </div>
       </section>
 
       <div class="content-grid">
@@ -100,6 +136,21 @@
           <form id="ask-form" class="ask-form">
             <label class="visually-hidden" for="question">Question</label>
             <textarea id="question" name="question" rows="3" placeholder="What would you like to know?" required></textarea>
+            <fieldset class="evidence-filters">
+              <legend>Filter evidence</legend>
+              <label>File
+                <select id="filter-file"><option value="">All files</option></select>
+              </label>
+              <label>Type
+                <select id="filter-type"><option value="">All types</option></select>
+              </label>
+              <label>Modified after
+                <input id="filter-after" type="date">
+              </label>
+              <label>Modified before
+                <input id="filter-before" type="date">
+              </label>
+            </fieldset>
             <div class="ask-submit-row">
               <span class="answer-note">Answers include clickable evidence</span>
               <button class="button button-green" id="ask-button" type="submit">

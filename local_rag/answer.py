@@ -9,7 +9,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 
-from .storage import Collection, Passage, _QUERY_STOP_WORDS, passage_json
+from .storage import _QUERY_STOP_WORDS, Collection, Passage, passage_json
 
 
 @dataclass(frozen=True)
@@ -120,8 +120,24 @@ def _generation_request(config: GenerationConfig, question: str, passages: list[
     return content.strip()
 
 
-def answer_question(collection: Collection, question: str, limit: int = 5) -> dict[str, object]:
-    passages = collection.search(question, limit=limit)
+def answer_question(
+    collection: Collection,
+    question: str,
+    limit: int = 5,
+    *,
+    file: str | None = None,
+    file_type: str | None = None,
+    modified_after: str | None = None,
+    modified_before: str | None = None,
+) -> dict[str, object]:
+    passages = collection.search(
+        question,
+        limit=limit,
+        file=file,
+        file_type=file_type,
+        modified_after=modified_after,
+        modified_before=modified_before,
+    )
     sources = [passage_json(passage) for passage in passages]
     if not passages:
         return {
