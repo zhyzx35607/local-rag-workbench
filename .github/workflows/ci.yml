@@ -16,8 +16,10 @@ jobs:
 
       - name: Configure project environment
         run: echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+      - name: Install Tesseract OCR
+        run: sudo apt-get update && sudo apt-get install --yes tesseract-ocr
       - name: Install project and test dependencies
-        run: uv sync --dev
+        run: uv sync --dev --extra ocr
       - name: Build wheel
         run: uv build
       - name: Install built wheel
