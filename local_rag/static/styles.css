@@ -136,6 +136,7 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
 .answer-spark { color: #7fa18a; font-size: 21px; }
 .answer-mode { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 4px; color: #46674e; background: #e9f2e9; font-size: 9px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
 .answer-mode[data-mode="llm"] { color: #526080; background: #edf0f7; }
+.answer-notice { margin: 10px 0 0; color: var(--amber); font-size: 10px; line-height: 1.5; }
 .answer-text { margin: 10px 0 15px; color: #34433a; font-size: 12px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sources-heading { margin: 0 0 8px; color: #88938b; font-size: 9px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
 .source-list { display: flex; flex-direction: column; gap: 7px; }

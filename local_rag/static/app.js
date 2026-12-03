@@ -195,7 +195,9 @@ elements.askForm.addEventListener('submit', async (event) => {
     const modeLabel = mode === 'llm' ? 'AI-generated answer' : 'Extractive answer · offline';
     const badge = node('span', 'answer-mode', modeLabel);
     badge.dataset.mode = mode;
-    content.append(badge, node('p', 'answer-text', answer.answer || 'No answer was returned.'));
+    content.append(badge);
+    if (answer.notice) content.append(node('p', 'answer-notice', answer.notice));
+    content.append(node('p', 'answer-text', answer.answer || 'No answer was returned.'));
     const sources = answer.sources || [];
     if (sources.length) {
       content.append(node('h3', 'sources-heading', 'Evidence from your documents'));
