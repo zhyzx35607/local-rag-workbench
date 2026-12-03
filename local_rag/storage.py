@@ -421,7 +421,7 @@ class Collection:
         )
 
     def search_document(self, document_id: int, query: str, limit: int = 8) -> list[Passage]:
-        return self._search(query, limit, document_id)
+        return self._search(query, limit, document_id=document_id)
 
     def _search(
         self,
@@ -523,6 +523,9 @@ def passage_json(passage: Passage, excerpt_limit: int = 480) -> dict[str, Any]:
     excerpt = passage.content.strip()
     if len(excerpt) > excerpt_limit:
         excerpt = excerpt[:excerpt_limit].rsplit(" ", 1)[0].rstrip() + "…"
+    url = f"/source/{passage.id}"
+    if passage.collection != "default":
+        url += f"?collection={quote(passage.collection)}"
     return {
         "id": passage.id,
         "document": passage.document,

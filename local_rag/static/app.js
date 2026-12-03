@@ -49,6 +49,7 @@ const elements = {
   downloadComparison: document.querySelector('#download-comparison'),
 };
 
+let currentCollection = localStorage.getItem('local-rag-current-collection') || 'default';
 let currentComparisonMarkdown = '';
 let comparisonBusy = false;
 
@@ -144,6 +145,41 @@ async function refreshStatus() {
   return status;
 }
 
+function collectionChanged() {
+  localStorage.setItem('local-rag-current-collection', currentCollection);
+  window.dispatchEvent(new CustomEvent('collectionchange', { detail: { collection: currentCollection } }));
+}
+
+async function refreshCollections() {
+  const payload = await request('/api/collections');
+  const collections = payload.collections || [];
+  const previous = currentCollection;
+  if (!collections.some((item) => item.name === previous)) {
+    currentCollection = collections.some((item) => item.name === 'default') ? 'default' : (collections[0]?.name || 'default');
+  }
+  elements.collectionSelect.replaceChildren(...collections.map((item) => {
+    const option = node('option', '', item.name);
+    option.value = item.name;
+    return option;
+  }));
+  if (!collections.length) {
+    const option = node('option', '', 'No collections');
+    option.value = '';
+    elements.collectionSelect.append(option);
+  }
+  elements.collectionSelect.value = currentCollection;
+  elements.collectionSelect.disabled = !collections.length;
+  elements.renameCollectionButton.disabled = currentCollection === 'default';
+  elements.deleteCollectionButton.disabled = currentCollection === 'default';
+  if (previous !== currentCollection) collectionChanged();
+}
+
+function showCollectionFeedback(message, kind = 'success') {
+  elements.collectionFeedback.textContent = message;
+  elements.collectionFeedback.dataset.kind = kind;
+  elements.collectionFeedback.hidden = false;
+}
+
 function updateCompareAvailability() {
   const documentA = elements.documentA.value;
   const documentB = elements.documentB.value;
@@ -155,7 +191,7 @@ function updateCompareAvailability() {
 
 async function refreshDocuments() {
   const [previousA, previousB] = [elements.documentA.value, elements.documentB.value];
-  const payload = await request('/api/documents');
+  const payload = await request(`/api/documents?collection=${encodeURIComponent(currentCollection)}`);
   const documents = payload.documents || [];
 
   function fillSelector(select, previousValue, fallbackIndex) {
@@ -174,8 +210,152 @@ async function refreshDocuments() {
 
   fillSelector(elements.documentA, previousA, 0);
   fillSelector(elements.documentB, previousB, 1);
+  const previousFile = elements.filterFile.value;
+  const filePlaceholder = node('option', '', 'All files');
+  filePlaceholder.value = '';
+  elements.filterFile.replaceChildren(filePlaceholder);
+  const typeValues = [...new Set(documents.map((document) => {
+    const path = document.path || document.title || '';
+    return path.includes('.') ? path.split('.').pop().toLowerCase() : '';
+  }).filter(Boolean))].sort();
+  elements.filterType.replaceChildren(new Option('All types', ''));
+  documents.forEach((document) => {
+    const option = node('option', '', document.title);
+    option.value = document.path || document.title;
+    elements.filterFile.append(option);
+  });
+  typeValues.forEach((type) => {
+    const option = node('option', '', type.toUpperCase());
+    option.value = type;
+    elements.filterType.append(option);
+  });
+  elements.filterFile.value = documents.some((document) => (document.path || document.title) === previousFile) ? previousFile : '';
+
+  if (!documents.length) {
+    showEmpty(elements.documentList, 'No indexed documents', 'Import one or more documents to build your collection.');
+  } else {
+    elements.documentList.replaceChildren(...documents.map((document) => {
+      const row = node('div', 'document-row');
+      const detail = node('span', 'document-detail');
+      detail.append(node('span', 'document-title', document.title));
+      if (document.path) detail.append(node('span', 'document-metadata', document.path));
+      const remove = node('button', 'button button-outline document-remove', 'Remove');
+      remove.type = 'button';
+      remove.addEventListener('click', async () => {
+        if (!window.confirm(`Remove “${document.title}” from ${currentCollection}?`)) return;
+        remove.disabled = true;
+        try {
+          await request(`/api/documents?collection=${encodeURIComponent(currentCollection)}&path=${encodeURIComponent(document.path || document.title)}`, { method: 'DELETE' });
+          await refreshDocuments();
+          await refreshStatus();
+        } catch (error) {
+          showCollectionFeedback(error.message, 'error');
+          remove.disabled = false;
+        }
+      });
+      row.append(detail, remove);
+      return row;
+    }));
+  }
   updateCompareAvailability();
+  window.dispatchEvent(new Event('documentschanged'));
 }
+
+function answerFilters() {
+  return {
+    collection: currentCollection,
+    file: elements.filterFile.value || null,
+    file_type: elements.filterType.value || null,
+    modified_after: elements.filterAfter.value || null,
+    modified_before: elements.filterBefore.value || null,
+  };
+}
+
+elements.collectionSelect.addEventListener('change', async () => {
+  currentCollection = elements.collectionSelect.value || 'default';
+  collectionChanged();
+  elements.collectionFeedback.hidden = true;
+  try {
+    await Promise.all([refreshStatus(), refreshDocuments()]);
+  } catch (error) {
+    showCollectionFeedback(error.message, 'error');
+  }
+});
+
+elements.createCollectionForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const name = elements.newCollectionName.value.trim();
+  if (!name) return;
+  const button = elements.createCollectionForm.querySelector('button');
+  button.disabled = true;
+  try {
+    await request('/api/collections', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    await refreshCollections();
+    currentCollection = name;
+    elements.collectionSelect.value = name;
+    collectionChanged();
+    await Promise.all([refreshStatus(), refreshDocuments()]);
+    elements.newCollectionName.value = '';
+    showCollectionFeedback(`Created collection “${name}”.`);
+  } catch (error) {
+    showCollectionFeedback(error.message, 'error');
+  } finally {
+    button.disabled = false;
+  }
+});
+
+elements.renameCollectionForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const newName = elements.renamedCollectionName.value.trim();
+  if (!newName || currentCollection === 'default') return;
+  setButtonBusy(elements.renameCollectionButton, true, 'Renaming…');
+  try {
+    await request(`/api/collections/${encodeURIComponent(currentCollection)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ new_name: newName }),
+    });
+    currentCollection = newName;
+    await refreshCollections();
+    elements.collectionSelect.value = newName;
+    collectionChanged();
+    await Promise.all([refreshStatus(), refreshDocuments()]);
+    elements.renamedCollectionName.value = '';
+    showCollectionFeedback(`Renamed collection to “${newName}”.`);
+  } catch (error) {
+    showCollectionFeedback(error.message, 'error');
+  } finally {
+    setButtonBusy(elements.renameCollectionButton, false, 'Rename');
+  }
+});
+
+elements.deleteCollectionButton.addEventListener('click', async () => {
+  if (currentCollection === 'default' || !window.confirm(`Delete collection “${currentCollection}” and its indexed documents?`)) return;
+  elements.deleteCollectionButton.disabled = true;
+  try {
+    await request(`/api/collections/${encodeURIComponent(currentCollection)}`, { method: 'DELETE' });
+    currentCollection = 'default';
+    await refreshCollections();
+    collectionChanged();
+    await Promise.all([refreshStatus(), refreshDocuments()]);
+    showCollectionFeedback('Collection deleted.');
+  } catch (error) {
+    showCollectionFeedback(error.message, 'error');
+    elements.deleteCollectionButton.disabled = currentCollection === 'default';
+  }
+});
+
+elements.refreshDocumentsButton.addEventListener('click', async () => {
+  try {
+    await Promise.all([refreshDocuments(), refreshStatus()]);
+  } catch (error) {
+    showCollectionFeedback(error.message, 'error');
+  }
+});
 
 function renderComparisonSide(container, sources, side) {
   if (!sources.length) {
@@ -356,6 +536,7 @@ elements.compareForm.addEventListener('submit', async (event) => {
         document_b_id: Number(elements.documentB.value),
         question,
         synthesize: elements.compareSynthesize.checked,
+        collection: currentCollection,
       }),
     });
     currentComparisonMarkdown = comparison.markdown || '';
@@ -406,16 +587,16 @@ elements.downloadComparison.addEventListener('click', () => {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
-refreshStatus().catch((error) => {
+async function initializeWorkspace() {
+  await refreshCollections();
+  collectionChanged();
+  await Promise.all([refreshStatus(), refreshDocuments()]);
+}
+
+initializeWorkspace().catch((error) => {
   elements.connection.textContent = 'Server unavailable';
   elements.connection.dataset.state = 'error';
   elements.collectionSelect.replaceChildren(new Option('Not connected', ''));
   elements.collectionSelect.disabled = true;
   elements.collectionCount.textContent = error.message;
-});
-
-refreshDocuments().catch((error) => {
-  elements.compareFeedback.textContent = error.message;
-  elements.compareFeedback.dataset.kind = 'error';
-  elements.compareFeedback.hidden = false;
 });

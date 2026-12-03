@@ -51,6 +51,19 @@ class CompareRequest(BaseModel):
     document_b_id: int
     question: str
     synthesize: bool = True
+    collection: str = "default"
+
+
+class FaqBuildRequest(BaseModel):
+    collection: str = "default"
+    questions: list[str]
+    documents: list[int] | None = None
+
+
+class FaqExportRequest(BaseModel):
+    collection: str = "default"
+    items: list[dict[str, object]]
+    format: str
 
 
 def database_path() -> str:
@@ -204,6 +217,39 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             modified_after=request.modified_after, modified_before=request.modified_before,
         )
 
+    @app.post("/api/faq/build")
+    def build_faq(request: FaqBuildRequest) -> dict[str, object]:
+        questions = [question.strip() for question in request.questions if question.strip()]
+        if not questions:
+            raise HTTPException(status_code=400, detail="Enter at least one question")
+        if any(len(question) > 2000 for question in questions):
+            raise HTTPException(status_code=400, detail="A question is too long")
+        from .faq import build_faq as build_collection_faq
+
+        selected = get_collection(request.collection)
+        try:
+            return build_collection_faq(selected, questions, request.documents)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+    @app.post("/api/faq/export")
+    def export_faq(request: FaqExportRequest) -> dict[str, object]:
+        from .faq import faq_html, faq_markdown
+
+        if request.format == "html":
+            return {
+                "content": faq_html(request.items, request.collection),
+                "filename": "faq.html",
+                "content_type": "text/html;charset=utf-8",
+            }
+        if request.format in {"md", "markdown"}:
+            return {
+                "content": faq_markdown(request.items, request.collection),
+                "filename": "faq.md",
+                "content_type": "text/markdown;charset=utf-8",
+            }
+        raise HTTPException(status_code=400, detail="Format must be html or markdown")
+
     @app.post("/api/compare")
     def compare(request: CompareRequest) -> dict[str, object]:
         question = request.question.strip()
@@ -215,7 +261,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail="Choose two different documents")
         try:
             return compare_documents(
-                collection,
+                get_collection(request.collection),
                 request.document_a_id,
                 request.document_b_id,
                 question,

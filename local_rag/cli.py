@@ -4,21 +4,17 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
+import re
 import threading
 import webbrowser
 from pathlib import Path
 
 from .answer import answer_question
 from .document_compare import compare_documents
+from .faq import build_faq, faq_html, faq_markdown
 from .ingest import import_path
 from .storage import Collection
 from .web import create_app, database_path, seed_demo
-
-
-def _progress(current: str, completed: int, total: int) -> None:
-    if completed:
-        print(f"Processed {completed}/{total}: {current}", file=sys.stderr, flush=True)
 
 
 def _print_answer(result: dict[str, object]) -> None:
@@ -31,12 +27,10 @@ def _print_answer(result: dict[str, object]) -> None:
         print(f"[{index}] {source['title']} · {source['location']} · {source['url']}")
 
 
-def _collection(database: Collection, name: str, *, create: bool = False) -> Collection:
+def _collection(database: Collection, name: str) -> Collection:
     names = {item["name"] for item in database.list_collections()}
     if name not in names:
-        if not create:
-            raise ValueError(f"Collection '{name}' does not exist")
-        database.create_collection(name)
+        raise ValueError(f"Collection '{name}' does not exist")
     return database.for_collection(name)
 
 
@@ -58,9 +52,9 @@ def _parser() -> argparse.ArgumentParser:
     search_parser.add_argument("query", nargs="+")
     search_parser.add_argument("--collection", default="default", help="Collection name")
 
-    ask_parser = commands.add_parser("ask", help="Ask about a collection (or the default collection)")
+    ask_parser = commands.add_parser("ask", help="Ask about a collection")
     ask_parser.add_argument("question", nargs="+")
-    ask_parser.add_argument("--collection", help="Collection name; the positional form `ask NAME QUESTION` also works")
+    ask_parser.add_argument("--collection", help="Collection name")
     ask_parser.add_argument("--format", choices=("text", "json"), default="text")
     ask_parser.add_argument("--file", help="Limit evidence to a filename or path")
     ask_parser.add_argument("--type", dest="file_type", help="Limit evidence to a file extension such as md or pdf")
@@ -70,15 +64,30 @@ def _parser() -> argparse.ArgumentParser:
     documents_parser = commands.add_parser("documents", help="List indexed document identifiers")
     documents_parser.add_argument("--collection", default="default", help="Collection name")
 
+    collection_parser = commands.add_parser("collection", help="Create and manage named collections")
+    collection_commands = collection_parser.add_subparsers(dest="collection_command", required=True)
+    collection_commands.add_parser("list", help="List collections as JSON")
+    create_parser = collection_commands.add_parser("create", help="Create an empty collection")
+    create_parser.add_argument("name")
+    add_parser = collection_commands.add_parser("add", help="Import or update documents in a collection")
+    add_parser.add_argument("name")
+    add_parser.add_argument("path", type=Path)
+    remove_parser = collection_commands.add_parser("remove", help="Remove one document from a collection")
+    remove_parser.add_argument("name")
+    remove_parser.add_argument("path")
+    rename_parser = collection_commands.add_parser("rename", help="Rename a collection")
+    rename_parser.add_argument("name")
+    rename_parser.add_argument("new_name")
+    delete_parser = collection_commands.add_parser("delete", help="Delete a collection and its documents")
+    delete_parser.add_argument("name")
+
     compare_parser = commands.add_parser("compare", help="Compare evidence from two indexed documents")
     compare_parser.add_argument("document_a_id", type=int)
     compare_parser.add_argument("document_b_id", type=int)
     compare_parser.add_argument("question", nargs="+")
     compare_parser.add_argument("--collection", default="default", help="Collection name")
     compare_parser.add_argument("--markdown", type=Path, help="Write the comparison as Markdown")
-    compare_parser.add_argument(
-        "--evidence-only", action="store_true", help="Skip configured-model synthesis"
-    )
+    compare_parser.add_argument("--evidence-only", action="store_true", help="Skip configured-model synthesis")
 
     collection_parser = commands.add_parser("collection", help="Manage named collections")
     collection_commands = collection_parser.add_subparsers(dest="collection_action", required=True)
@@ -177,6 +186,44 @@ def main() -> None:
         elif args.command == "compare":
             result = compare_documents(
                 collection,
+                " ".join(question_parts),
+                file=args.file,
+                file_type=args.file_type,
+                modified_after=args.modified_after,
+                modified_before=args.modified_before,
+            )
+            if args.format == "json":
+                print(json.dumps(result, indent=2))
+            else:
+                _print_answer(result)
+        elif args.command == "documents":
+            documents = database.documents()
+            if not documents:
+                print("No indexed documents. Import a file or folder first.")
+            for document in documents:
+                print(f"{document['id']}\t{document['title']}\t{document['path']}")
+        elif args.command == "collection":
+            if args.collection_command == "list":
+                print(json.dumps(database.list_collections(), indent=2))
+            elif args.collection_command == "create":
+                print(json.dumps(database.create_collection(args.name), indent=2))
+            elif args.collection_command == "add":
+                names = {item["name"] for item in database.list_collections()}
+                if args.name not in names:
+                    database.create_collection(args.name)
+                result = import_path(_collection(database, args.name), args.path)
+                print(json.dumps(result, indent=2))
+            elif args.collection_command == "remove":
+                result = _collection(database, args.name).remove_document(args.path)
+                print(json.dumps(result, indent=2))
+            elif args.collection_command == "rename":
+                print(json.dumps(database.rename_collection(args.name, args.new_name), indent=2))
+            elif args.collection_command == "delete":
+                database.delete_collection(args.name)
+                print(json.dumps({"deleted": args.name}, indent=2))
+        elif args.command == "compare":
+            result = compare_documents(
+                database,
                 args.document_a_id,
                 args.document_b_id,
                 " ".join(args.question),
