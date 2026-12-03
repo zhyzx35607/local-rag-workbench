@@ -15,15 +15,23 @@ dependencies = [
   "uvicorn[standard]>=0.30,<1",
 ]
 
+[project.optional-dependencies]
+ocr = [
+  "Pillow>=10,<13",
+  "pypdfium2>=4.30,<5",
+  "pytesseract>=0.3.13,<1",
+]
+
 [dependency-groups]
 dev = ["pytest>=8,<9"]
 
 [project.scripts]
 local-rag = "local_rag.cli:main"
 rag-workbench = "local_rag.cli:main"
+rag-workbench-ocr = "rag_workbench.ocr_ingest:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["local_rag"]
+packages = ["local_rag", "rag_workbench"]
 
 [tool.hatch.build]
 include = [
@@ -31,4 +39,5 @@ include = [
   "local_rag/demo_documents/*.md",
   "local_rag/demo_documents/*.txt",
   "local_rag/static/**",
+  "rag_workbench/**/*.py",
 ]

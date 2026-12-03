@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -31,6 +32,8 @@ class Passage:
     file_type: str = ""
     modified_at: str = ""
     collection: str = "default"
+    page: int | None = None
+    region: dict[str, float] | None = None
 
 
 class Collection:
@@ -103,11 +106,20 @@ class Collection:
                     id INTEGER PRIMARY KEY,
                     document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
                     content TEXT NOT NULL,
-                    location TEXT NOT NULL
+                    location TEXT NOT NULL,
+                    page_number INTEGER,
+                    region_json TEXT
                 );
                 CREATE VIRTUAL TABLE IF NOT EXISTS passages_fts USING fts5(content, tokenize='unicode61');
                 """
             )
+            passage_columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(passages)")
+            }
+            if "page_number" not in passage_columns:
+                connection.execute("ALTER TABLE passages ADD COLUMN page_number INTEGER")
+            if "region_json" not in passage_columns:
+                connection.execute("ALTER TABLE passages ADD COLUMN region_json TEXT")
             connection.execute("INSERT OR IGNORE INTO collections(name) VALUES ('default')")
 
     @staticmethod
@@ -143,7 +155,9 @@ class Collection:
                 id INTEGER PRIMARY KEY,
                 document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
                 content TEXT NOT NULL,
-                location TEXT NOT NULL
+                location TEXT NOT NULL,
+                page_number INTEGER,
+                region_json TEXT
             );
             CREATE VIRTUAL TABLE passages_fts USING fts5(content, tokenize='unicode61');
             """
@@ -295,7 +309,9 @@ class Collection:
         path: str,
         title: str,
         file_type: str,
-        passages: list[tuple[str, str]],
+        passages: list[
+            tuple[str, str] | tuple[str, str, int | None, dict[str, float] | None]
+        ],
         *,
         modified_at: str = "",
         mtime_ns: int = 0,
@@ -330,10 +346,20 @@ class Collection:
                 )
                 document_id = cursor.lastrowid
 
-            for content, location in passages:
+            for passage in passages:
+                content, location = passage[:2]
+                page_number = passage[2] if len(passage) > 2 else None
+                region = passage[3] if len(passage) > 3 else None
                 cursor = connection.execute(
-                    "INSERT INTO passages(document_id,content,location) VALUES (?,?,?)",
-                    (document_id, content, location),
+                    """INSERT INTO passages(document_id,content,location,page_number,region_json)
+                       VALUES (?,?,?,?,?)""",
+                    (
+                        document_id,
+                        content,
+                        location,
+                        page_number,
+                        json.dumps(region, separators=(",", ":")) if region else None,
+                    ),
                 )
                 connection.execute(
                     "INSERT INTO passages_fts(rowid,content) VALUES (?,?)", (cursor.lastrowid, content)
@@ -380,13 +406,39 @@ class Collection:
             ).fetchone()
         return dict(row) if row is not None else None
 
-    def search(self, query: str, limit: int = 8) -> list[Passage]:
-        return self._search(query, limit)
+    def search(
+        self,
+        query: str,
+        limit: int = 8,
+        *,
+        file: str | None = None,
+        file_type: str | None = None,
+        modified_after: str | None = None,
+        modified_before: str | None = None,
+    ) -> list[Passage]:
+        return self._search(
+            query,
+            limit,
+            file=file,
+            file_type=file_type,
+            modified_after=modified_after,
+            modified_before=modified_before,
+        )
 
     def search_document(self, document_id: int, query: str, limit: int = 8) -> list[Passage]:
         return self._search(query, limit, document_id)
 
-    def _search(self, query: str, limit: int, document_id: int | None = None) -> list[Passage]:
+    def _search(
+        self,
+        query: str,
+        limit: int,
+        document_id: int | None = None,
+        *,
+        file: str | None = None,
+        file_type: str | None = None,
+        modified_after: str | None = None,
+        modified_before: str | None = None,
+    ) -> list[Passage]:
         terms = [
             term
             for term in re.findall(r"[^\W_]+", query, flags=re.UNICODE)
@@ -395,37 +447,38 @@ class Collection:
         if not terms:
             return []
         match = " OR ".join(f'"{term}"' for term in terms[:20])
-        document_filter = ""
         parameters: list[object] = [match]
-        if document_id is not None:
-            document_filter = "AND p.document_id = ?"
-            parameters.append(document_id)
-        parameters.append(max(1, min(limit, 50)))
+        where = ["passages_fts MATCH ?", "d.collection_id = ?"]
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
-            params.append(collection_id)
+            parameters.append(collection_id)
+            if document_id is not None:
+                where.append("p.document_id = ?")
+                parameters.append(document_id)
             if file:
                 where.append("(d.path = ? OR d.title = ? OR d.path LIKE ? ESCAPE '\\')")
                 escaped_file = file.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-                params.extend([file, file, f"%/{escaped_file}"])
+                parameters.extend([file, file, f"%/{escaped_file}"])
             if file_type:
                 where.append("d.file_type = ?")
-                params.append(file_type.lower().lstrip("."))
+                parameters.append(file_type.lower().lstrip("."))
             if modified_after:
                 where.append("date(d.modified_at) >= date(?)")
-                params.append(modified_after)
+                parameters.append(modified_after)
             if modified_before:
                 where.append("date(d.modified_at) <= date(?)")
-                params.append(modified_before)
-            params.append(max(1, min(limit, 50)))
+                parameters.append(modified_before)
+            parameters.append(max(1, min(limit, 50)))
             rows = connection.execute(
                 f"""
-                SELECT p.id, d.title, p.content, p.location, bm25(passages_fts) AS rank
+                SELECT p.id, d.title, d.path, d.file_type, d.modified_at, c.name AS collection,
+                       p.content, p.location, p.page_number, p.region_json,
+                       bm25(passages_fts) AS rank
                 FROM passages_fts
                 JOIN passages p ON p.id = passages_fts.rowid
                 JOIN documents d ON d.id = p.document_id
-                WHERE passages_fts MATCH ?
-                {document_filter}
+                JOIN collections c ON c.id=d.collection_id
+                WHERE {' AND '.join(where)}
                 ORDER BY rank
                 LIMIT ?
                 """,
@@ -443,6 +496,8 @@ class Collection:
                 file_type=row["file_type"],
                 modified_at=row["modified_at"],
                 collection=row["collection"],
+                page=row["page_number"],
+                region=json.loads(row["region_json"]) if row["region_json"] else None,
             )
             for row in rows
         ]
@@ -451,7 +506,8 @@ class Collection:
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
             row = connection.execute(
-                """SELECT p.id,d.title,p.content,p.location,d.path,d.file_type,d.modified_at,c.name
+                """SELECT p.id,d.title,p.content,p.location,p.page_number,p.region_json,
+                          d.path,d.file_type,d.modified_at,c.name
                    FROM passages p JOIN documents d ON d.id=p.document_id
                    JOIN collections c ON c.id=d.collection_id
                    WHERE p.id=? AND d.collection_id=?""",
@@ -463,6 +519,8 @@ class Collection:
             id=row["id"], document=row["title"], title=row["title"], content=row["content"],
             location=row["location"], path=row["path"], file_type=row["file_type"],
             modified_at=row["modified_at"], collection=row["name"],
+            page=row["page_number"],
+            region=json.loads(row["region_json"]) if row["region_json"] else None,
         )
 
 
@@ -480,6 +538,12 @@ def passage_json(passage: Passage, excerpt_limit: int = 480) -> dict[str, Any]:
         "collection": passage.collection,
         "excerpt": excerpt,
         "location": passage.location,
-        "url": f"/source/{passage.id}?collection={quote(passage.collection)}",
+        "page": passage.page,
+        "region": passage.region,
+        "url": (
+            f"/source/{passage.id}"
+            if passage.collection == "default"
+            else f"/source/{passage.id}?collection={quote(passage.collection)}"
+        ),
         "score": passage.score,
     }

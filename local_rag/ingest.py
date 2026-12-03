@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import importlib
 import re
+import shutil
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -101,15 +103,124 @@ def _markdown_passages(text: str) -> list[tuple[str, str]]:
     return passages
 
 
-def _read_document(path: Path) -> list[tuple[str, str]]:
+PassageInput = tuple[str, str] | tuple[str, str, int, dict[str, float] | None]
+
+
+def _ocr_modules():
+    """Load optional OCR libraries only when a caller explicitly enables OCR."""
+    try:
+        pytesseract = importlib.import_module("pytesseract")
+        pdfium = importlib.import_module("pypdfium2")
+    except ImportError as error:
+        raise ValueError(
+            "OCR needs the optional Python packages. Install them with "
+            "`pip install 'local-rag-workbench[ocr]'`, then install Tesseract OCR "
+            "for your operating system."
+        ) from error
+
+    executable = pytesseract.pytesseract.tesseract_cmd
+    if not shutil.which(executable):
+        raise ValueError(
+            "OCR needs the Tesseract executable. Install Tesseract OCR for your "
+            "operating system, then retry the import."
+        )
+    return pytesseract, pdfium
+
+
+def ocr_status() -> dict[str, object]:
+    """Return whether the local OCR runtime is ready and how to install it."""
+    try:
+        _ocr_modules()
+    except ValueError as error:
+        return {"available": False, "message": str(error)}
+    return {"available": True, "message": "Tesseract OCR is ready."}
+
+
+def _ocr_pdf_page(document, page_index: int, pytesseract) -> list[tuple[str, dict[str, float]]]:
+    page = document[page_index]
+    image = page.render(scale=2).to_pil()
+    data = pytesseract.image_to_data(image, output_type=pytesseract.Output.DICT)
+    groups: dict[tuple[int, int], list[tuple[str, int, int, int, int]]] = {}
+    for index, word in enumerate(data["text"]):
+        word = word.strip()
+        if not word:
+            continue
+        try:
+            confidence = float(data["conf"][index])
+        except (TypeError, ValueError):
+            confidence = -1
+        if confidence < 0:
+            continue
+        key = (int(data["block_num"][index]), int(data["par_num"][index]))
+        groups.setdefault(key, []).append(
+            (
+                word,
+                int(data["left"][index]),
+                int(data["top"][index]),
+                int(data["width"][index]),
+                int(data["height"][index]),
+            )
+        )
+
+    passages: list[tuple[str, dict[str, float]]] = []
+    image_width, image_height = image.size
+    for words in groups.values():
+        text = " ".join(word[0] for word in words).strip()
+        if not text:
+            continue
+        left = min(word[1] for word in words)
+        top = min(word[2] for word in words)
+        right = max(word[1] + word[3] for word in words)
+        bottom = max(word[2] + word[4] for word in words)
+        region = {
+            "x": left / image_width,
+            "y": top / image_height,
+            "width": (right - left) / image_width,
+            "height": (bottom - top) / image_height,
+        }
+        passages.append((text, region))
+    return passages
+
+
+def _read_pdf(path: Path, *, ocr: bool = False) -> list[PassageInput]:
+    passages: list[PassageInput] = []
+    pdf = PdfReader(str(path))
+    if ocr:
+        pytesseract, pdfium = _ocr_modules()
+        rendered_pdf = pdfium.PdfDocument(str(path))
+    else:
+        pytesseract = pdfium = None
+        rendered_pdf = None
+
+    try:
+        for page_index, page in enumerate(pdf.pages):
+            page_number = page_index + 1
+            text = page.extract_text() or ""
+            if not ocr or len(text.strip()) >= 30:
+                passages.extend(
+                    (chunk, f"Page {page_number}", page_number, None)
+                    for chunk, _ in _split_text(text)
+                )
+                continue
+
+            # Retain short native labels while OCR fills in image-only page content.
+            passages.extend(
+                (chunk, f"Page {page_number}", page_number, None)
+                for chunk, _ in _split_text(text)
+            )
+            for recognized, region in _ocr_pdf_page(rendered_pdf, page_index, pytesseract):
+                for chunk, _ in _split_text(recognized):
+                    passages.append((chunk, f"Page {page_number} · OCR", page_number, region))
+    finally:
+        if rendered_pdf is not None:
+            rendered_pdf.close()
+    return passages
+
+
+def _read_document(path: Path, *, ocr: bool = False) -> list[PassageInput]:
     suffix = path.suffix.lower()
     if suffix == ".pdf":
-        passages: list[tuple[str, str]] = []
-        for page_number, page in enumerate(PdfReader(str(path)).pages, start=1):
-            text = page.extract_text() or ""
-            for chunk, _ in _split_text(text):
-                passages.append((chunk, f"Page {page_number}"))
-        return passages
+        return _read_pdf(path, ocr=ocr)
 
     text = path.read_text(encoding="utf-8", errors="replace")
     if suffix in {".md", ".markdown"}:
@@ -124,6 +235,8 @@ def import_path(
     collection: Collection,
     root: str | Path,
     on_progress: Callable[[str, int, int], None] | None = None,
+    *,
+    ocr: bool = False,
 ) -> dict[str, object]:
     selected = Path(root).expanduser().resolve()
     if not selected.exists():
@@ -137,6 +250,8 @@ def import_path(
     else:
         files = []
         base = selected
+    if ocr and any(path.suffix.lower() == ".pdf" for path in files):
+        _ocr_modules()
 
     errors: list[dict[str, str]] = []
     imported = 0
@@ -150,7 +265,10 @@ def import_path(
         relative_path = path.relative_to(base).as_posix()
         try:
             stat = path.stat()
-            checksum = hashlib.sha256(path.read_bytes()).hexdigest()
+            checksum_hash = hashlib.sha256(path.read_bytes())
+            if ocr and path.suffix.lower() == ".pdf":
+                checksum_hash.update(b"\0local-rag-tesseract-ocr-v1")
+            checksum = checksum_hash.hexdigest()
             modified_at = datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(timespec="seconds")
             canonical_path = str(path.resolve())
             existing = collection.document_record(canonical_path)
@@ -158,7 +276,7 @@ def import_path(
                 collection.update_document_metadata(canonical_path, modified_at, stat.st_mtime_ns, stat.st_size)
                 unchanged += 1
             else:
-                passages = _read_document(path)
+                passages = _read_document(path, ocr=ocr)
                 if not passages:
                     raise ValueError("No extractable text found")
                 collection.add_document(

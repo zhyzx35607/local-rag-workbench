@@ -52,9 +52,11 @@ def _parser() -> argparse.ArgumentParser:
 
     import_parser = commands.add_parser("import", help="Import a PDF, Markdown, or text file or folder into the default collection")
     import_parser.add_argument("path", type=Path)
+    import_parser.add_argument("--collection", default="default", help="Collection name")
 
     search_parser = commands.add_parser("search", help="Search passages in the default collection")
     search_parser.add_argument("query", nargs="+")
+    search_parser.add_argument("--collection", default="default", help="Collection name")
 
     ask_parser = commands.add_parser("ask", help="Ask about a collection (or the default collection)")
     ask_parser.add_argument("question", nargs="+")
@@ -65,88 +67,108 @@ def _parser() -> argparse.ArgumentParser:
     ask_parser.add_argument("--after", "--modified-after", dest="modified_after", help="Include files modified on or after this date (YYYY-MM-DD)")
     ask_parser.add_argument("--before", "--modified-before", dest="modified_before", help="Include files modified on or before this date (YYYY-MM-DD)")
 
-    commands.add_parser("documents", help="List indexed document identifiers")
+    documents_parser = commands.add_parser("documents", help="List indexed document identifiers")
+    documents_parser.add_argument("--collection", default="default", help="Collection name")
 
     compare_parser = commands.add_parser("compare", help="Compare evidence from two indexed documents")
     compare_parser.add_argument("document_a_id", type=int)
     compare_parser.add_argument("document_b_id", type=int)
     compare_parser.add_argument("question", nargs="+")
+    compare_parser.add_argument("--collection", default="default", help="Collection name")
     compare_parser.add_argument("--markdown", type=Path, help="Write the comparison as Markdown")
     compare_parser.add_argument(
         "--evidence-only", action="store_true", help="Skip configured-model synthesis"
     )
 
+    return parser
+
+
+def main() -> None:
+    parser = _parser()
     args = parser.parse_args()
     database = Collection(database_path())
 
-    try:
-        if args.command == "serve":
-            if args.demo:
-                seeded = seed_demo(database)
-                if seeded["imported"]:
-                    print(f"Loaded {seeded['imported']} demo documents into the default collection.")
-            import uvicorn
+    if args.command == "serve":
+        if args.demo:
+            seeded = seed_demo(database)
+            if seeded["imported"]:
+                print(f"Loaded {seeded['imported']} demo documents into the default collection.")
+        import uvicorn
 
         if not args.no_browser:
             browser_host = "127.0.0.1" if args.host in {"0.0.0.0", "::"} else args.host
             url = f"http://{browser_host}:{args.port}"
             threading.Timer(0.8, lambda: webbrowser.open(url)).start()
         uvicorn.run(create_app(), host=args.host, port=args.port)
-    elif args.command == "import":
-        result = import_path(collection, args.path)
-        print(json.dumps(result, indent=2))
-    elif args.command == "search":
-        query = " ".join(args.query)
-        results = collection.search(query)
-        for result in results:
-            excerpt = result.content[:320].replace("\n", " ")
-            print(f"{result.title} · {result.location}\n{excerpt}\n")
-        if not results:
-            print("No matching passages.")
-    elif args.command == "ask":
-        _print_answer(answer_question(collection, " ".join(args.question)))
-    elif args.command == "documents":
-        documents = collection.documents()
-        if not documents:
-            print("No indexed documents. Import a file or folder first.")
-        for document in documents:
-            print(f"{document['id']}\t{document['title']}\t{document['path']}")
-    elif args.command == "compare":
-        question = " ".join(args.question)
-        try:
+        return
+
+    name = getattr(args, "collection", None) or "default"
+    if args.command == "ask" and not getattr(args, "collection", None):
+        names = {item["name"] for item in database.list_collections()}
+        if len(args.question) > 1 and args.question[0] in names:
+            name = args.question.pop(0)
+    try:
+        collection = _collection(database, name, create=args.command == "import")
+        if args.command == "import":
+            result = import_path(collection, args.path, _progress)
+            print(json.dumps(result, indent=2))
+        elif args.command == "search":
+            results = collection.search(" ".join(args.query))
+            for result in results:
+                excerpt = result.content[:320].replace("\n", " ")
+                print(f"{result.title} · {result.location}\n{excerpt}\n")
+            if not results:
+                print("No matching passages.")
+        elif args.command == "ask":
+            _print_answer(
+                answer_question(
+                    collection,
+                    " ".join(args.question),
+                    file=args.file,
+                    file_type=args.file_type,
+                    modified_after=args.modified_after,
+                    modified_before=args.modified_before,
+                )
+            )
+        elif args.command == "documents":
+            documents = collection.documents()
+            if not documents:
+                print("No indexed documents. Import a file or folder first.")
+            for document in documents:
+                print(f"{document['id']}\t{document['title']}\t{document['path']}")
+        elif args.command == "compare":
             result = compare_documents(
                 collection,
                 args.document_a_id,
                 args.document_b_id,
-                question,
+                " ".join(args.question),
                 synthesize=not args.evidence_only,
             )
-        except ValueError as error:
-            parser.error(str(error))
-
-        documents = result["documents"]
-        print(f"Comparing {documents['a']['title']} with {documents['b']['title']}")
-        if result["synthesis"]:
-            label = "Configured-model synthesis" if result["mode"] == "llm" else "Evidence status"
-            print(f"\n{label}:\n{result['synthesis']}")
-        if result.get("notice"):
-            print(f"\n{result['notice']}")
-        for side_key, label in (("a", "A"), ("b", "B")):
-            side = result["sides"][side_key]
-            document = side["document"]
-            print(f"\n{label} · {document['title']}")
-            if not side["has_evidence"]:
-                print("No matching evidence found.")
-                continue
-            for index, source in enumerate(side["sources"], start=1):
-                print(
-                    f"[{label}{index}] {source['location']} · {source['url']}\n"
-                    f"{source['excerpt']}"
-                )
-        if args.markdown:
-            args.markdown.parent.mkdir(parents=True, exist_ok=True)
-            args.markdown.write_text(result["markdown"], encoding="utf-8")
-            print(f"\nMarkdown comparison written to {args.markdown}")
+            documents = result["documents"]
+            print(f"Comparing {documents['a']['title']} with {documents['b']['title']}")
+            if result["synthesis"]:
+                label = "Configured-model synthesis" if result["mode"] == "llm" else "Evidence status"
+                print(f"\n{label}:\n{result['synthesis']}")
+            if result.get("notice"):
+                print(f"\n{result['notice']}")
+            for side_key, label in (("a", "A"), ("b", "B")):
+                side = result["sides"][side_key]
+                document = side["document"]
+                print(f"\n{label} · {document['title']}")
+                if not side["has_evidence"]:
+                    print("No matching evidence found.")
+                    continue
+                for index, source in enumerate(side["sources"], start=1):
+                    print(
+                        f"[{label}{index}] {source['location']} · {source['url']}\n"
+                        f"{source['excerpt']}"
+                    )
+            if args.markdown:
+                args.markdown.parent.mkdir(parents=True, exist_ok=True)
+                args.markdown.write_text(result["markdown"], encoding="utf-8")
+                print(f"\nMarkdown comparison written to {args.markdown}")
+    except ValueError as error:
+        parser.error(str(error))
 
 
 if __name__ == "__main__":
