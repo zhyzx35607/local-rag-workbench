@@ -1,0 +1,34 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "local-rag-workbench"
+version = "1.0.0"
+description = "A local document Q&A workspace with clickable evidence"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+dependencies = [
+  "fastapi>=0.115,<1",
+  "pypdf>=5,<7",
+  "uvicorn[standard]>=0.30,<1",
+]
+
+[dependency-groups]
+dev = ["pytest>=8,<9"]
+
+[project.scripts]
+local-rag = "local_rag.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["local_rag"]
+
+[tool.hatch.build]
+include = [
+  "local_rag/**/*.py",
+  "local_rag/demo_documents/*.md",
+  "local_rag/demo_documents/*.txt",
+  "local_rag/static/**",
+]
+
