@@ -11,6 +11,8 @@ const elements = {
   collectionFeedback: document.querySelector('#collection-feedback'),
   importForm: document.querySelector('#import-form'),
   folderPath: document.querySelector('#folder-path'),
+  ocrEnabled: document.querySelector('#ocr-enabled'),
+  ocrNote: document.querySelector('#ocr-note'),
   importButton: document.querySelector('#import-button'),
   importProgress: document.querySelector('#import-progress'),
   progressMessage: document.querySelector('#progress-message'),
@@ -126,6 +128,15 @@ function renderStatus(status) {
   const documents = status.documents ?? 0;
   const passages = status.passages ?? 0;
   elements.collectionCount.textContent = `${documents} ${documents === 1 ? 'document' : 'documents'} · ${passages} passages`;
+  const ocr = status.ocr || {};
+  if (ocr.available) {
+    elements.ocrNote.textContent = 'OCR is ready. Tesseract recognizes pages locally, and citations keep their page numbers.';
+    elements.ocrNote.dataset.state = 'ready';
+  } else {
+    const missing = (ocr.missing || []).join(', ') || 'Tesseract and the optional Python OCR packages';
+    elements.ocrNote.textContent = `Scanned PDF OCR is unavailable: missing ${missing}. Install Tesseract plus pytesseract and pypdfium2 to enable it.`;
+    elements.ocrNote.dataset.state = 'missing';
+  }
 }
 
 async function refreshStatus() {
@@ -207,10 +218,13 @@ elements.importForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const path = elements.folderPath.value.trim();
   if (!path) return;
+  const ocr = elements.ocrEnabled.checked;
   setButtonBusy(elements.importButton, true, 'Importing…');
   elements.importProgress.hidden = false;
   elements.importFeedback.hidden = true;
-  elements.progressMessage.textContent = 'Reading files and building the passage index…';
+  elements.progressMessage.textContent = ocr
+    ? 'Reading files and recognizing scanned PDF pages…'
+    : 'Reading files and building the passage index…';
 
   let finished = false;
   const progressTimer = window.setInterval(async () => {
@@ -225,7 +239,8 @@ elements.importForm.addEventListener('submit', async (event) => {
       } else if (progress && typeof progress === 'object' && progress.active) {
         const current = progress.current ? ` · ${progress.current}` : '';
         const completed = progress.total ? ` (${progress.completed || 0}/${progress.total})` : '';
-        elements.progressMessage.textContent = `Indexing documents${current}${completed}…`;
+        const activity = ocr ? 'Importing and recognizing pages' : 'Indexing documents';
+        elements.progressMessage.textContent = `${activity}${current}${completed}…`;
       }
     } catch {
       // Keep the import request in control of the visible result.
@@ -236,7 +251,7 @@ elements.importForm.addEventListener('submit', async (event) => {
     const result = await request('/api/import', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path, collection: currentCollection }),
+      body: JSON.stringify({ path, collection: currentCollection, ocr }),
     });
     finished = true;
     window.clearInterval(progressTimer);

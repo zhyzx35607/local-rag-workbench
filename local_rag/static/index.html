@@ -81,6 +81,11 @@
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11m-4-4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
         </form>
+        <label class="ocr-toggle" for="ocr-enabled">
+          <input id="ocr-enabled" type="checkbox" aria-describedby="ocr-note">
+          <span>Recognize scanned PDF pages with local OCR</span>
+        </label>
+        <p class="ocr-note" id="ocr-note" role="status">OCR uses local Tesseract and the optional Python packages pytesseract and pypdfium2.</p>
         <div class="import-progress" id="import-progress" hidden aria-live="polite">
           <span class="progress-spinner" aria-hidden="true"></span>
           <span id="progress-message">Preparing import…</span>

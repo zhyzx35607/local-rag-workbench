@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import html
+import importlib.util
 import os
+import shutil
 import threading
+from io import BytesIO
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -23,6 +27,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 class ImportRequest(BaseModel):
     path: str
     collection: str = "default"
+    ocr: bool = False
 
 
 class CollectionRequest(BaseModel):
@@ -93,6 +98,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             **counts,
             "progress": current_progress,
             "last_import": last_import,
+            "ocr": {
+                "available": not (missing := _missing_ocr_dependencies()),
+                "missing": missing,
+            },
         }
 
     @app.get("/api/documents")
@@ -117,7 +126,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
         try:
             selected = get_collection(request.collection)
-            result = import_path(selected, request.path, update_progress)
+            result = import_path(selected, request.path, update_progress, ocr=request.ocr)
             with progress_lock:
                 nonlocal last_import
                 last_import = result
@@ -185,15 +194,86 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         title = html.escape(passage.title)
         location = html.escape(passage.location)
         body = html.escape(passage.content)
+        page_view = ""
+        if passage.file_type == "pdf" and passage.page:
+            page = int(passage.page)
+            page_url = f"/source/{passage.id}/pdf?collection={quote(passage.collection)}#page={page}&toolbar=0&view=FitH"
+            if importlib.util.find_spec("pypdfium2") is not None:
+                image_url = f"/source/{passage.id}/page.png?collection={quote(passage.collection)}"
+                region = getattr(passage, "region", None)
+                highlight = ""
+                if region:
+                    x = _fraction(region.get("x", 0))
+                    y = _fraction(region.get("y", 0))
+                    width = _fraction(region.get("width", 0))
+                    height = _fraction(region.get("height", 0))
+                    highlight = (
+                        "<span class='page-region-highlight' aria-label='Recognized text region' "
+                        f"style='left:{x:.4%};top:{y:.4%};width:{width:.4%};height:{height:.4}%'></span>"
+                    )
+                page_view = (
+                    "<section class='source-page-section' aria-label='Scanned page evidence'>"
+                    f"<h2>Scanned page {page}</h2>"
+                    "<div class='source-page-image-wrap'>"
+                    f"<img class='source-page-image' src='{image_url}' alt='Scanned PDF page {page}'>"
+                    f"{highlight}</div>"
+                    "<p class='source-page-caption'>The highlighted area marks the recognized passage.</p>"
+                    f"<a class='source-pdf-link' href='{page_url}' target='_blank' rel='noreferrer'>Open original PDF at page {page}</a>"
+                    "</section>"
+                )
+            else:
+                page_view = (
+                    "<section class='source-page-section' aria-label='Scanned page evidence'>"
+                    f"<h2>PDF page {page}</h2>"
+                    f"<iframe class='source-page-pdf' title='PDF page {page}' src='{page_url}'></iframe>"
+                    f"<a class='source-pdf-link' href='{page_url}' target='_blank' rel='noreferrer'>Open original PDF at page {page}</a>"
+                    "</section>"
+                )
         return HTMLResponse(
             "<!doctype html><html lang='en'><meta charset='utf-8'>"
             "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-            f"<title>{title} · Local RAG evidence</title>"
-            "<style>body{font:17px/1.65 system-ui,sans-serif;max-width:760px;margin:8vh auto;padding:0 24px;color:#18242b}"
-            "a{color:#006f69}small{color:#496068}pre{white-space:pre-wrap;font:inherit;background:#f0f5f2;padding:24px;border-radius:12px}</style>"
+            f"<title>{title} · Local RAG evidence</title><link rel='stylesheet' href='/static/styles.css'>"
+            "<body class='source-page-body'><main class='source-page-workspace'>"
             f"<p><a href='/'>← Local RAG Workbench</a></p><h1>{title}</h1>"
-            f"<small>{location}</small><pre>{body}</pre></html>"
+            f"<small class='source-location'>{location}</small>{page_view}"
+            "<section class='source-transcript'><h2>Recognized passage</h2>"
+            f"<pre>{body}</pre></section></main></body></html>"
         )
+
+    @app.get("/source/{passage_id}/pdf", include_in_schema=False)
+    def source_pdf(passage_id: int, name: str = Query(default="default", alias="collection")) -> FileResponse:
+        passage = get_collection(name).passage(passage_id)
+        if passage is None or passage.file_type != "pdf":
+            raise HTTPException(status_code=404, detail="PDF source not found")
+        path = Path(passage.path)
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="Original PDF is no longer available")
+        return FileResponse(path, media_type="application/pdf", filename=path.name, content_disposition_type="inline")
+
+    @app.get("/source/{passage_id}/page.png", include_in_schema=False)
+    def source_page_image(passage_id: int, name: str = Query(default="default", alias="collection")) -> Response:
+        passage = get_collection(name).passage(passage_id)
+        if passage is None or passage.file_type != "pdf" or not passage.page:
+            raise HTTPException(status_code=404, detail="PDF page not found")
+        try:
+            import pypdfium2 as pdfium
+        except ImportError as error:
+            raise HTTPException(status_code=404, detail="PDF page rendering is unavailable") from error
+        path = Path(passage.path)
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="Original PDF is no longer available")
+        document = pdfium.PdfDocument(str(path))
+        try:
+            page_index = int(passage.page) - 1
+            if page_index < 0 or page_index >= len(document):
+                raise HTTPException(status_code=404, detail="PDF page not found")
+            bitmap = document[page_index].render(scale=1.5)
+            image = bitmap.to_pil()
+            output = BytesIO()
+            image.save(output, format="PNG")
+        finally:
+            document.close()
+        return Response(output.getvalue(), media_type="image/png", headers={"Cache-Control": "private, max-age=300"})
 
     if STATIC_DIR.is_dir():
         app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -205,3 +285,17 @@ def seed_demo(collection: Collection) -> dict[str, object]:
         return {"imported": 0, "documents": collection.counts()["documents"], "passages": 0, "errors": []}
     demo_path = Path(__file__).parent / "demo_documents"
     return import_path(collection, demo_path)
+
+
+def _missing_ocr_dependencies() -> list[str]:
+    missing = [name for name in ("pytesseract", "pypdfium2") if importlib.util.find_spec(name) is None]
+    if shutil.which("tesseract") is None:
+        missing.append("Tesseract executable")
+    return missing
+
+
+def _fraction(value: object) -> float:
+    try:
+        return max(0.0, min(float(value), 1.0))
+    except (TypeError, ValueError):
+        return 0.0
