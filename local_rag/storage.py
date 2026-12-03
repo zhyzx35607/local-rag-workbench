@@ -273,16 +273,6 @@ class Collection:
             ).fetchone()[0]
         return {"documents": documents, "passages": passages}
 
-    def documents(self) -> list[dict[str, Any]]:
-        with self._connect() as connection:
-            collection_id = self._collection_id(connection)
-            rows = connection.execute(
-                """SELECT path,title,file_type,modified_at,size,checksum
-                   FROM documents WHERE collection_id = ? ORDER BY path COLLATE NOCASE""",
-                (collection_id,),
-            ).fetchall()
-        return [dict(row) for row in rows]
-
     def document_record(self, path: str | Path) -> dict[str, Any] | None:
         canonical = str(Path(path).expanduser().resolve())
         with self._connect() as connection:
@@ -393,16 +383,21 @@ class Collection:
 
     def documents(self) -> list[dict[str, object]]:
         with self._connect() as connection:
+            collection_id = self._collection_id(connection)
             rows = connection.execute(
-                "SELECT id, path, title, file_type FROM documents ORDER BY title, id"
+                "SELECT id, path, title, file_type FROM documents "
+                "WHERE collection_id = ? ORDER BY title, id",
+                (collection_id,),
             ).fetchall()
         return [dict(row) for row in rows]
 
     def document(self, document_id: int) -> dict[str, object] | None:
         with self._connect() as connection:
+            collection_id = self._collection_id(connection)
             row = connection.execute(
-                "SELECT id, path, title, file_type FROM documents WHERE id = ?",
-                (document_id,),
+                "SELECT id, path, title, file_type FROM documents "
+                "WHERE id = ? AND collection_id = ?",
+                (document_id, collection_id),
             ).fetchone()
         return dict(row) if row is not None else None
 

@@ -1,0 +1,5 @@
+#!/bin/sh
+TASK_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+export LD_LIBRARY_PATH="$TASK_ROOT/ocr-root/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export TESSDATA_PREFIX="$TASK_ROOT/ocr-root/usr/share/tesseract-ocr/5/tessdata"
+exec "$TASK_ROOT/ocr-root/usr/bin/tesseract" "$@"

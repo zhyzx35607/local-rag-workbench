@@ -100,14 +100,56 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "ocr": ocr_status(),
         }
 
+    @app.get("/api/collections")
+    def collections() -> dict[str, object]:
+        return {"collections": collection.list_collections()}
+
+    @app.post("/api/collections")
+    def create_collection(request: CollectionRequest) -> dict[str, object]:
+        try:
+            return collection.create_collection(request.name)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+    @app.patch("/api/collections/{name}")
+    def rename_collection(name: str, request: RenameCollectionRequest) -> dict[str, object]:
+        try:
+            return collection.rename_collection(name, request.new_name)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+    @app.delete("/api/collections/{name}")
+    def delete_collection(name: str) -> dict[str, object]:
+        try:
+            collection.delete_collection(name)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return {"deleted": name}
+
     @app.get("/api/documents")
-    def documents() -> dict[str, object]:
+    def documents(name: str = Query(default="default", alias="collection")) -> dict[str, object]:
+        selected = get_collection(name)
         return {
             "documents": [
-                {"id": document["id"], "title": document["title"]}
-                for document in collection.documents()
+                {
+                    "id": document["id"],
+                    "title": document["title"],
+                    "path": document["path"],
+                    "file_type": document["file_type"],
+                }
+                for document in selected.documents()
             ]
         }
+
+    @app.delete("/api/documents")
+    def remove_document(
+        path: str,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, object]:
+        try:
+            return get_collection(name).remove_document(path)
+        except ValueError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
 
     @app.post("/api/import")
     def import_documents(request: ImportRequest) -> dict[str, object]:

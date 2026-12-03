@@ -80,6 +80,23 @@ def _parser() -> argparse.ArgumentParser:
         "--evidence-only", action="store_true", help="Skip configured-model synthesis"
     )
 
+    collection_parser = commands.add_parser("collection", help="Manage named collections")
+    collection_commands = collection_parser.add_subparsers(dest="collection_action", required=True)
+    collection_commands.add_parser("list", help="List collections as JSON")
+    create_collection = collection_commands.add_parser("create", help="Create an empty collection")
+    create_collection.add_argument("name")
+    add_to_collection = collection_commands.add_parser("add", help="Import files into a collection")
+    add_to_collection.add_argument("name")
+    add_to_collection.add_argument("path", type=Path)
+    remove_from_collection = collection_commands.add_parser("remove", help="Remove a document from a collection")
+    remove_from_collection.add_argument("name")
+    remove_from_collection.add_argument("path")
+    rename_collection = collection_commands.add_parser("rename", help="Rename a collection")
+    rename_collection.add_argument("name")
+    rename_collection.add_argument("new_name")
+    delete_collection = collection_commands.add_parser("delete", help="Delete a collection")
+    delete_collection.add_argument("name")
+
     return parser
 
 
@@ -87,6 +104,27 @@ def main() -> None:
     parser = _parser()
     args = parser.parse_args()
     database = Collection(database_path())
+
+    if args.command == "collection":
+        try:
+            if args.collection_action == "list":
+                print(json.dumps(database.list_collections(), indent=2))
+            elif args.collection_action == "create":
+                print(json.dumps(database.create_collection(args.name), indent=2))
+            elif args.collection_action == "add":
+                selected = _collection(database, args.name, create=True)
+                print(json.dumps(import_path(selected, args.path, _progress), indent=2))
+            elif args.collection_action == "remove":
+                selected = _collection(database, args.name)
+                print(json.dumps(selected.remove_document(args.path), indent=2))
+            elif args.collection_action == "rename":
+                print(json.dumps(database.rename_collection(args.name, args.new_name), indent=2))
+            elif args.collection_action == "delete":
+                database.delete_collection(args.name)
+                print(json.dumps({"deleted": args.name}, indent=2))
+        except ValueError as error:
+            parser.error(str(error))
+        return
 
     if args.command == "serve":
         if args.demo:
