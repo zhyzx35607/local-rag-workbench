@@ -8,6 +8,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+_QUERY_STOP_WORDS = frozenset(
+    "a an and are as at be been but by can could did do does for from had has have he her "
+    "him how i if in into is it its me my of on or our should that the their them then there "
+    "these they this those to was we were what when where which who will with would you your".split()
+)
+
 
 @dataclass(frozen=True)
 class Passage:
@@ -109,7 +115,10 @@ class Collection:
         return {"documents": documents, "passages": passages}
 
     def search(self, query: str, limit: int = 8) -> list[Passage]:
-        terms = re.findall(r"[^\W_]+", query, flags=re.UNICODE)
+        terms = [
+            term for term in re.findall(r"[^\W_]+", query, flags=re.UNICODE)
+            if term.lower() not in _QUERY_STOP_WORDS
+        ]
         if not terms:
             return []
         match = " OR ".join(f'"{term}"' for term in terms[:20])

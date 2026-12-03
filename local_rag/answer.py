@@ -9,7 +9,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 
-from .storage import Collection, Passage, passage_json
+from .storage import Collection, Passage, _QUERY_STOP_WORDS, passage_json
 
 
 @dataclass(frozen=True)
@@ -44,7 +44,10 @@ def generation_config() -> GenerationConfig | None:
 
 
 def _extractive_answer(question: str, passages: list[Passage]) -> str:
-    question_terms = set(re.findall(r"[^\W_]+", question.lower(), flags=re.UNICODE))
+    question_terms = {
+        term for term in re.findall(r"[^\W_]+", question.lower(), flags=re.UNICODE)
+        if term not in _QUERY_STOP_WORDS
+    }
     chosen: list[str] = []
     for passage in passages[:4]:
         sentences = re.split(r"(?<=[.!?])\s+|\n+", passage.content.strip())

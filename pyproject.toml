@@ -31,4 +31,3 @@ include = [
   "local_rag/demo_documents/*.txt",
   "local_rag/static/**",
 ]
-
