@@ -1,17 +1,19 @@
 # Local RAG Workbench
 
-Local RAG turns a folder of PDFs, Markdown, and text files into a searchable collection with answers linked to the passages they use. Documents and the SQLite collection stay on your machine unless you configure a remote model endpoint.
+Local RAG turns local PDFs, Markdown, and text files into named searchable collections. Answers link to the passages they use. Documents and the SQLite database stay on your machine unless you configure a remote model endpoint.
 
 ## Quickstart
 
-Install [uv](https://docs.astral.sh/uv/) and Python 3.10 or newer, then install the project from a checkout:
+Install [uv](https://docs.astral.sh/uv/) and Python 3.10 or newer, then install the CLI:
 
 ```sh
 uv tool install .
-local-rag serve --demo
+rag-workbench collection add demo ./examples/docs
+rag-workbench ask demo "What are the refund rules?" --format json
+rag-workbench serve
 ```
 
-Open <http://127.0.0.1:8000>. The demo collection includes a trail guide and a garden handbook. Use **Import** to add a folder or file, wait for ingestion to finish, then search or ask a question. Search results and answers link to the source passage. PDF citations include a page number, Markdown citations include headings, and plain-text citations include line numbers.
+The first command creates `demo` and indexes the example refund policy. Repeating `collection add` checks for changed files and reindexes only those documents. Import a different folder the same way. Use `collection remove demo path/to/file.md` to remove one document, and `collection list`, `rename`, or `delete` to manage collections. Supported files are PDF, Markdown, and plain text.
 
 The workspace also lets you choose two indexed documents, enter a question, and select **Compare**. Each side retrieves evidence only from its selected document. Citations open the source passage, and **Download Markdown** saves the comparison. When a model endpoint is configured, the workspace can include a synthesis with citations from both documents. Without a configured model, it presents the evidence side by side and identifies an empty evidence side.
 
@@ -19,12 +21,13 @@ For development, run the CLI through uv without installing a tool:
 
 ```sh
 uv sync
-uv run local-rag serve --demo
+uv run rag-workbench collection list
+uv run rag-workbench serve
 ```
 
-The collection is stored at `~/.local/share/local-rag/collection.sqlite3`. Set `LOCAL_RAG_DB` to use another SQLite file. The default answer mode is offline extractive search, labeled **Extractive answer** in the interface. It quotes relevant document text and does not call or imply an LLM response.
+The default database is stored under `~/.local/share/local-rag/`. Set `LOCAL_RAG_DB` to use another SQLite file, for example a temporary database while testing.
 
-You can also import and search from the terminal:
+## Answer modes
 
 ```sh
 uv run local-rag import ./samples/field-notes.md
@@ -64,7 +67,7 @@ export LOCAL_RAG_BASE_URL=http://127.0.0.1:11434/v1
 export LOCAL_RAG_MODEL=llama3.2
 ```
 
-For an authenticated OpenAI-compatible service, also set `LOCAL_RAG_API_KEY`. The equivalent `OPENAI_BASE_URL`, `OPENAI_MODEL`, and `OPENAI_API_KEY` variables are accepted. A response from a configured model is labeled **LLM answer** and includes links to its cited passages. Without a configured endpoint, the app remains useful in extractive mode.
+For an authenticated service, also set `LOCAL_RAG_API_KEY`. The equivalent `OPENAI_BASE_URL`, `OPENAI_MODEL`, and `OPENAI_API_KEY` variables are accepted. Configured model answers include links to their cited passages.
 
 ## Verify
 
@@ -77,4 +80,4 @@ uv run python scripts/compare_walkthrough.py
 uv build
 ```
 
-The smoke workflow launches `local-rag serve --demo`, imports a temporary local document through the browser API, searches and asks about it, and opens the cited passage URL.
+The smoke workflow creates a temporary folder and database, imports a document, asks with collection and source filters, updates and reindexes the document, removes it, and checks the resulting citations.

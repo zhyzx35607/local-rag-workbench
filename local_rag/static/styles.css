@@ -25,7 +25,7 @@ body {
   font-size: 14px;
 }
 
-button, input, textarea { font: inherit; }
+button, input, textarea, select { font: inherit; }
 button { cursor: pointer; }
 
 .topbar {
@@ -68,8 +68,22 @@ h1 { margin: 0; font-size: clamp(29px, 3vw, 38px); font-weight: 700; letter-spac
 .welcome-copy { color: var(--muted); margin: 11px 0 0; font-size: 14px; }
 .collection-summary { min-width: 205px; padding: 4px 0 4px 20px; border-left: 1px solid #dce2dc; display: flex; flex-direction: column; gap: 4px; }
 .summary-label { color: #8b958e; font-size: 9px; font-weight: 700; letter-spacing: .11em; }
-.collection-summary strong { max-width: 255px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+.collection-select { max-width: 255px; min-height: 30px; padding: 0 24px 0 0; border: 0; color: var(--ink); background: transparent; font-size: 14px; font-weight: 600; }
+.collection-select:focus { outline: 2px solid #9db6a3; outline-offset: 2px; }
 .collection-summary > span:last-child { color: var(--muted); font-size: 11px; }
+
+.collection-manager { display: grid; grid-template-columns: 1fr 1fr auto; align-items: end; gap: 16px; margin: -3px 0 16px; padding: 16px 20px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.collection-action { min-width: 0; }
+.collection-action > label, .collection-action > span { display: block; margin-bottom: 7px; color: #78847b; font-size: 10px; font-weight: 600; }
+.collection-action-row { display: flex; gap: 7px; }
+.collection-action input { width: 100%; min-width: 0; height: 36px; padding: 0 10px; border: 1px solid #dfe5df; border-radius: 7px; font-size: 11px; }
+.collection-action input:focus, .evidence-filters input:focus, .evidence-filters select:focus { border-color: #779b84; outline: none; box-shadow: 0 0 0 3px rgb(57 112 78 / 9%); }
+.collection-action .button { min-height: 36px; }
+.collection-delete-action { min-width: 132px; }
+.collection-feedback { grid-column: 1 / -1; margin: -5px 0 0; }
+.button-outline { min-height: 34px; padding: 0 11px; border: 1px solid #dfe5df; color: #536258; background: #fff; }
+.button-outline:hover { border-color: #bdcec0; background: #f8fbf8; }
+.button-outline:disabled { cursor: not-allowed; opacity: .5; transform: none; }
 
 .import-panel, .panel { border: 1px solid #e5e9e5; border-radius: 12px; background: var(--surface); box-shadow: 0 4px 18px rgb(30 47 37 / 3%); }
 .import-panel { display: grid; grid-template-columns: 44px minmax(185px, .75fr) minmax(300px, 1.25fr); align-items: center; gap: 17px; padding: 20px 24px; }
@@ -96,6 +110,17 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .feedback { color: var(--green); }
 .feedback[data-kind="error"] { color: #a74338; }
+
+.panel.documents-panel { min-height: 0; margin-top: 16px; padding: 19px 22px; }
+.documents-panel .panel-heading { align-items: center; margin-bottom: 12px; }
+.documents-panel .panel-heading h2 { font-size: 16px; }
+.document-list { display: flex; flex-direction: column; gap: 7px; }
+.document-empty { min-height: 112px; }
+.document-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 12px; border: 1px solid #e8ece8; border-radius: 7px; }
+.document-detail { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.document-title { overflow: hidden; color: #45554a; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.document-metadata { overflow: hidden; color: #89948c; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; }
+.document-remove { min-height: 30px; flex: 0 0 auto; color: #914a40; }
 
 .content-grid { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 18px; margin-top: 20px; }
 .panel { min-height: 425px; padding: 23px 24px; }
@@ -127,6 +152,10 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
 .loading-state { min-height: 210px; display: grid; place-items: center; color: var(--muted); font-size: 12px; }
 
 .ask-form textarea { min-height: 91px; padding: 12px; resize: vertical; font-size: 12px; line-height: 1.55; }
+.evidence-filters { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; gap: 8px; margin: 11px 0 0; padding: 10px; border: 1px solid #e7ece7; border-radius: 7px; }
+.evidence-filters legend { padding: 0 5px; color: #88938b; font-size: 9px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.evidence-filters label { min-width: 0; display: flex; flex-direction: column; gap: 5px; color: #7d8980; font-size: 9px; }
+.evidence-filters input, .evidence-filters select { width: 100%; min-width: 0; height: 32px; padding: 0 7px; border: 1px solid #e0e6e0; border-radius: 6px; color: #4a564d; background: #fff; font-size: 10px; }
 .ask-submit-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
 .answer-note { color: #929c95; font-size: 10px; }
 .ask-submit-row .button { min-height: 36px; }
@@ -190,6 +219,8 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
   .import-form { grid-column: 1 / -1; }
   .content-grid { grid-template-columns: 1fr; }
   .panel { min-height: 0; }
+  .collection-manager { grid-template-columns: 1fr 1fr; }
+  .collection-delete-action { grid-column: 1 / 2; }
 }
 
 @media (max-width: 560px) {
@@ -202,6 +233,9 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
   h1 { max-width: 340px; font-size: 30px; }
   .welcome-copy { max-width: 340px; font-size: 12px; line-height: 1.6; }
   .collection-summary { margin-top: 20px; padding-left: 12px; }
+  .collection-manager { grid-template-columns: 1fr; gap: 12px; padding: 14px; }
+  .collection-delete-action { grid-column: auto; }
+  .collection-select { max-width: 84vw; }
   .import-panel { grid-template-columns: 36px 1fr; gap: 12px; padding: 16px; }
   .import-icon { width: 36px; height: 36px; }
   .import-copy p { font-size: 10px; }
@@ -209,6 +243,9 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
   .import-form .button { width: 100%; }
   .import-progress, .feedback { grid-column: 1 / -1; }
   .panel { padding: 18px 16px; }
+  .documents-panel { padding: 16px; }
+  .documents-panel .panel-heading h2 { font-size: 14px; }
+  .evidence-filters { grid-template-columns: 1fr 1fr; }
   .panel-heading h2 { font-size: 18px; }
   .query-form { gap: 3px; }
   .query-form .button { padding: 0 10px; }

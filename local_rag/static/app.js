@@ -1,19 +1,32 @@
 const elements = {
   connection: document.querySelector('#connection-status'),
-  collection: document.querySelector('#collection-name'),
+  collectionSelect: document.querySelector('#collection-select'),
   collectionCount: document.querySelector('#collection-count'),
+  createCollectionForm: document.querySelector('#create-collection-form'),
+  newCollectionName: document.querySelector('#new-collection-name'),
+  renameCollectionForm: document.querySelector('#rename-collection-form'),
+  renamedCollectionName: document.querySelector('#renamed-collection-name'),
+  renameCollectionButton: document.querySelector('#rename-collection-button'),
+  deleteCollectionButton: document.querySelector('#delete-collection-button'),
+  collectionFeedback: document.querySelector('#collection-feedback'),
   importForm: document.querySelector('#import-form'),
   folderPath: document.querySelector('#folder-path'),
   importButton: document.querySelector('#import-button'),
   importProgress: document.querySelector('#import-progress'),
   progressMessage: document.querySelector('#progress-message'),
   importFeedback: document.querySelector('#import-feedback'),
+  documentList: document.querySelector('#document-list'),
+  refreshDocumentsButton: document.querySelector('#refresh-documents-button'),
   searchForm: document.querySelector('#search-form'),
   searchQuery: document.querySelector('#search-query'),
   searchButton: document.querySelector('#search-button'),
   searchResults: document.querySelector('#search-results'),
   askForm: document.querySelector('#ask-form'),
   question: document.querySelector('#question'),
+  filterFile: document.querySelector('#filter-file'),
+  filterType: document.querySelector('#filter-type'),
+  filterAfter: document.querySelector('#filter-after'),
+  filterBefore: document.querySelector('#filter-before'),
   askButton: document.querySelector('#ask-button'),
   answerArea: document.querySelector('#answer-area'),
   compareForm: document.querySelector('#compare-form'),
@@ -110,14 +123,13 @@ function showEmpty(container, title, detail) {
 function renderStatus(status) {
   elements.connection.textContent = 'Connected';
   elements.connection.dataset.state = 'ready';
-  elements.collection.textContent = status.collection || 'Local collection';
   const documents = status.documents ?? 0;
   const passages = status.passages ?? 0;
   elements.collectionCount.textContent = `${documents} ${documents === 1 ? 'document' : 'documents'} · ${passages} passages`;
 }
 
 async function refreshStatus() {
-  const status = await request('/api/status');
+  const status = await request(`/api/status?collection=${encodeURIComponent(currentCollection)}`);
   renderStatus(status);
   return status;
 }
@@ -224,7 +236,7 @@ elements.importForm.addEventListener('submit', async (event) => {
     const result = await request('/api/import', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path }),
+      body: JSON.stringify({ path, collection: currentCollection }),
     });
     finished = true;
     window.clearInterval(progressTimer);
@@ -243,7 +255,7 @@ elements.importForm.addEventListener('submit', async (event) => {
     elements.importFeedback.hidden = false;
   } finally {
     elements.importProgress.hidden = true;
-    setButtonBusy(elements.importButton, false, 'Import folder');
+  setButtonBusy(elements.importButton, false, 'Import files');
   }
 });
 
@@ -254,7 +266,7 @@ elements.searchForm.addEventListener('submit', async (event) => {
   setButtonBusy(elements.searchButton, true, 'Searching…');
   elements.searchResults.replaceChildren(node('div', 'loading-state', 'Searching indexed passages…'));
   try {
-    const payload = await request(`/api/search?q=${encodeURIComponent(query)}`);
+    const payload = await request(`/api/search?q=${encodeURIComponent(query)}&collection=${encodeURIComponent(currentCollection)}`);
     const results = payload.results || [];
     if (!results.length) {
       showEmpty(elements.searchResults, 'No matching passages', 'Try another phrase or import more documents.');
@@ -278,7 +290,7 @@ elements.askForm.addEventListener('submit', async (event) => {
     const answer = await request('/api/ask', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question }),
+      body: JSON.stringify({ question, ...answerFilters() }),
     });
     const content = document.createElement('div');
     const mode = answer.mode === 'llm' ? 'llm' : 'extractive';
@@ -383,7 +395,8 @@ elements.downloadComparison.addEventListener('click', () => {
 refreshStatus().catch((error) => {
   elements.connection.textContent = 'Server unavailable';
   elements.connection.dataset.state = 'error';
-  elements.collection.textContent = 'Not connected';
+  elements.collectionSelect.replaceChildren(new Option('Not connected', ''));
+  elements.collectionSelect.disabled = true;
   elements.collectionCount.textContent = error.message;
 });
 

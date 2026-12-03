@@ -1,4 +1,4 @@
-"""SQLite storage and full-text retrieval for the local collection."""
+"""SQLite storage and full-text retrieval for named local collections."""
 
 from __future__ import annotations
 
@@ -7,12 +7,16 @@ import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
-_QUERY_STOP_WORDS = frozenset(
-    "a an and are as at be been but by can could did do does for from had has have he her "
-    "him how i if in into is it its me my of on or our should that the their them then there "
-    "these they this those to was we were what when where which who will with would you your".split()
-)
+_QUERY_STOP_WORDS = frozenset({
+    "a", "an", "and", "are", "as", "at", "be", "been", "but", "by", "can", "could",
+    "did", "do", "does", "for", "from", "had", "has", "have", "he", "her", "him", "how",
+    "i", "if", "in", "into", "is", "it", "its", "me", "my", "of", "on", "or", "our",
+    "should", "that", "the", "their", "them", "then", "there", "these", "they", "this",
+    "those", "to", "was", "we", "were", "what", "when", "where", "which", "who", "will",
+    "with", "would", "you", "your",
+})
 
 
 @dataclass(frozen=True)
@@ -23,16 +27,23 @@ class Passage:
     content: str
     location: str
     score: float = 0.0
+    path: str = ""
+    file_type: str = ""
+    modified_at: str = ""
+    collection: str = "default"
 
 
 class Collection:
-    def __init__(self, database_path: str | Path) -> None:
-        self._use_uri = str(database_path) == ":memory:"
+    """A view over one named collection in a SQLite database."""
+
+    def __init__(self, database_path: str | Path, collection_name: str = "default") -> None:
+        self._use_uri = str(database_path) == ":memory:" or str(database_path).startswith("file:local-rag-")
         self.database_path = (
             f"file:local-rag-{id(self)}?mode=memory&cache=shared"
-            if self._use_uri
+            if str(database_path) == ":memory:"
             else str(Path(database_path).expanduser())
         )
+        self.collection_name = collection_name
         self._memory_anchor = (
             sqlite3.connect(self.database_path, uri=True, check_same_thread=False)
             if self._use_uri
@@ -41,6 +52,11 @@ class Collection:
         if not self._use_uri:
             Path(self.database_path).parent.mkdir(parents=True, exist_ok=True)
         self._initialize()
+        if collection_name == "default":
+            with self._connect() as connection:
+                connection.execute("INSERT OR IGNORE INTO collections(name) VALUES ('default')")
+        elif not self._collection_exists(collection_name):
+            raise ValueError(f"Collection '{collection_name}' does not exist")
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.database_path, timeout=30, uri=self._use_uri)
@@ -52,14 +68,36 @@ class Collection:
     def _initialize(self) -> None:
         with self._connect() as connection:
             connection.execute("PRAGMA journal_mode = WAL")
+            tables = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+            if "documents" in tables:
+                columns = {
+                    row["name"] for row in connection.execute("PRAGMA table_info(documents)")
+                }
+                if "collection_id" not in columns:
+                    self._migrate_legacy_schema(connection)
             connection.executescript(
                 """
+                CREATE TABLE IF NOT EXISTS collections (
+                    id INTEGER PRIMARY KEY,
+                    name TEXT NOT NULL UNIQUE
+                );
                 CREATE TABLE IF NOT EXISTS documents (
                     id INTEGER PRIMARY KEY,
-                    path TEXT NOT NULL UNIQUE,
+                    collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+                    path TEXT NOT NULL,
                     title TEXT NOT NULL,
                     file_type TEXT NOT NULL,
-                    imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    modified_at TEXT NOT NULL,
+                    mtime_ns INTEGER NOT NULL,
+                    size INTEGER NOT NULL,
+                    checksum TEXT NOT NULL,
+                    imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(collection_id, path)
                 );
                 CREATE TABLE IF NOT EXISTS passages (
                     id INTEGER PRIMARY KEY,
@@ -70,6 +108,187 @@ class Collection:
                 CREATE VIRTUAL TABLE IF NOT EXISTS passages_fts USING fts5(content, tokenize='unicode61');
                 """
             )
+            connection.execute("INSERT OR IGNORE INTO collections(name) VALUES ('default')")
+
+    @staticmethod
+    def _migrate_legacy_schema(connection: sqlite3.Connection) -> None:
+        """Move the original single-collection schema into the named default collection."""
+        connection.commit()
+        connection.execute("PRAGMA foreign_keys = OFF")
+        connection.execute("BEGIN")
+        connection.execute("ALTER TABLE documents RENAME TO documents_legacy")
+        if connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='passages'"
+        ).fetchone():
+            connection.execute("ALTER TABLE passages RENAME TO passages_legacy")
+        connection.execute("DROP TABLE IF EXISTS passages_fts")
+        connection.executescript(
+            """
+            CREATE TABLE collections (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+            INSERT INTO collections(name) VALUES ('default');
+            CREATE TABLE documents (
+                id INTEGER PRIMARY KEY,
+                collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+                path TEXT NOT NULL,
+                title TEXT NOT NULL,
+                file_type TEXT NOT NULL,
+                modified_at TEXT NOT NULL DEFAULT '',
+                mtime_ns INTEGER NOT NULL DEFAULT 0,
+                size INTEGER NOT NULL DEFAULT 0,
+                checksum TEXT NOT NULL DEFAULT '',
+                imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(collection_id, path)
+            );
+            CREATE TABLE passages (
+                id INTEGER PRIMARY KEY,
+                document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                content TEXT NOT NULL,
+                location TEXT NOT NULL
+            );
+            CREATE VIRTUAL TABLE passages_fts USING fts5(content, tokenize='unicode61');
+            """
+        )
+        connection.execute(
+            """INSERT INTO documents(id,collection_id,path,title,file_type,imported_at)
+               SELECT id,1,path,title,file_type,imported_at FROM documents_legacy"""
+        )
+        connection.execute(
+            """INSERT INTO passages(id,document_id,content,location)
+               SELECT id,document_id,content,location FROM passages_legacy"""
+        )
+        connection.execute("INSERT INTO passages_fts(rowid,content) SELECT id,content FROM passages")
+        connection.execute("DROP TABLE passages_legacy")
+        connection.execute("DROP TABLE documents_legacy")
+        connection.commit()
+        connection.execute("PRAGMA foreign_keys = ON")
+
+    def _collection_exists(self, name: str) -> bool:
+        with self._connect() as connection:
+            return connection.execute("SELECT 1 FROM collections WHERE name = ?", (name,)).fetchone() is not None
+
+    def _collection_id(self, connection: sqlite3.Connection) -> int:
+        row = connection.execute(
+            "SELECT id FROM collections WHERE name = ?", (self.collection_name,)
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"Collection '{self.collection_name}' does not exist")
+        return int(row["id"])
+
+    def list_collections(self) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                """SELECT c.name, COUNT(DISTINCT d.id) AS documents, COUNT(p.id) AS passages
+                   FROM collections c
+                   LEFT JOIN documents d ON d.collection_id = c.id
+                   LEFT JOIN passages p ON p.document_id = d.id
+                   GROUP BY c.id ORDER BY c.name COLLATE NOCASE"""
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def create_collection(self, name: str) -> dict[str, Any]:
+        name = name.strip()
+        if not name:
+            raise ValueError("Collection name cannot be empty")
+        if "/" in name or "\\" in name:
+            raise ValueError("Collection names cannot contain slashes")
+        try:
+            with self._connect() as connection:
+                connection.execute("INSERT INTO collections(name) VALUES (?)", (name,))
+        except sqlite3.IntegrityError as error:
+            raise ValueError(f"Collection '{name}' already exists") from error
+        return {"name": name, "documents": 0, "passages": 0}
+
+    def rename_collection(self, old_name: str, new_name: str) -> dict[str, Any]:
+        new_name = new_name.strip()
+        if not new_name:
+            raise ValueError("Collection name cannot be empty")
+        if "/" in new_name or "\\" in new_name:
+            raise ValueError("Collection names cannot contain slashes")
+        if old_name == "default":
+            raise ValueError("The default collection cannot be renamed")
+        with self._connect() as connection:
+            try:
+                cursor = connection.execute(
+                    "UPDATE collections SET name = ? WHERE name = ?", (new_name, old_name)
+                )
+            except sqlite3.IntegrityError as error:
+                raise ValueError(f"Collection '{new_name}' already exists") from error
+            if not cursor.rowcount:
+                raise ValueError(f"Collection '{old_name}' does not exist")
+            row = connection.execute(
+                """SELECT COUNT(DISTINCT d.id) AS documents, COUNT(p.id) AS passages
+                   FROM collections c LEFT JOIN documents d ON d.collection_id=c.id
+                   LEFT JOIN passages p ON p.document_id=d.id WHERE c.name=?""",
+                (new_name,),
+            ).fetchone()
+        return {"name": new_name, **dict(row)}
+
+    def delete_collection(self, name: str) -> None:
+        if name == "default":
+            raise ValueError("The default collection cannot be deleted")
+        with self._connect() as connection:
+            row = connection.execute("SELECT id FROM collections WHERE name = ?", (name,)).fetchone()
+            if row is None:
+                raise ValueError(f"Collection '{name}' does not exist")
+            passage_ids = [
+                item["id"]
+                for item in connection.execute(
+                    "SELECT id FROM passages WHERE document_id IN "
+                    "(SELECT id FROM documents WHERE collection_id = ?)",
+                    (row["id"],),
+                )
+            ]
+            connection.executemany(
+                "DELETE FROM passages_fts WHERE rowid = ?", [(item,) for item in passage_ids]
+            )
+            connection.execute("DELETE FROM collections WHERE id = ?", (row["id"],))
+
+    def for_collection(self, name: str) -> Collection:
+        return Collection(self.database_path, name)
+
+    def counts(self) -> dict[str, int]:
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            documents = connection.execute(
+                "SELECT COUNT(*) FROM documents WHERE collection_id = ?", (collection_id,)
+            ).fetchone()[0]
+            passages = connection.execute(
+                "SELECT COUNT(*) FROM passages p JOIN documents d ON d.id=p.document_id "
+                "WHERE d.collection_id = ?",
+                (collection_id,),
+            ).fetchone()[0]
+        return {"documents": documents, "passages": passages}
+
+    def documents(self) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            rows = connection.execute(
+                """SELECT path,title,file_type,modified_at,size,checksum
+                   FROM documents WHERE collection_id = ? ORDER BY path COLLATE NOCASE""",
+                (collection_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def document_record(self, path: str | Path) -> dict[str, Any] | None:
+        canonical = str(Path(path).expanduser().resolve())
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            row = connection.execute(
+                "SELECT * FROM documents WHERE collection_id = ? AND path = ?",
+                (collection_id, canonical),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def update_document_metadata(
+        self, path: str, modified_at: str, mtime_ns: int, size: int
+    ) -> None:
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            connection.execute(
+                """UPDATE documents SET modified_at=?,mtime_ns=?,size=?
+                   WHERE collection_id=? AND path=?""",
+                (modified_at, mtime_ns, size, collection_id, path),
+            )
 
     def add_document(
         self,
@@ -77,9 +296,18 @@ class Collection:
         title: str,
         file_type: str,
         passages: list[tuple[str, str]],
+        *,
+        modified_at: str = "",
+        mtime_ns: int = 0,
+        size: int = 0,
+        checksum: str = "",
     ) -> None:
         with self._connect() as connection:
-            existing = connection.execute("SELECT id FROM documents WHERE path = ?", (path,)).fetchone()
+            collection_id = self._collection_id(connection)
+            existing = connection.execute(
+                "SELECT id FROM documents WHERE collection_id = ? AND path = ?",
+                (collection_id, path),
+            ).fetchone()
             if existing:
                 old_ids = connection.execute(
                     "SELECT id FROM passages WHERE document_id = ?", (existing["id"],)
@@ -89,30 +317,53 @@ class Collection:
                 )
                 document_id = existing["id"]
                 connection.execute(
-                    "UPDATE documents SET title = ?, file_type = ?, imported_at = CURRENT_TIMESTAMP WHERE id = ?",
-                    (title, file_type, document_id),
+                    """UPDATE documents SET title=?,file_type=?,modified_at=?,mtime_ns=?,size=?,
+                       checksum=?,imported_at=CURRENT_TIMESTAMP WHERE id=?""",
+                    (title, file_type, modified_at, mtime_ns, size, checksum, document_id),
                 )
                 connection.execute("DELETE FROM passages WHERE document_id = ?", (document_id,))
             else:
                 cursor = connection.execute(
-                    "INSERT INTO documents(path, title, file_type) VALUES (?, ?, ?)", (path, title, file_type)
+                    """INSERT INTO documents(collection_id,path,title,file_type,modified_at,mtime_ns,size,checksum)
+                       VALUES (?,?,?,?,?,?,?,?)""",
+                    (collection_id, path, title, file_type, modified_at, mtime_ns, size, checksum),
                 )
                 document_id = cursor.lastrowid
 
             for content, location in passages:
                 cursor = connection.execute(
-                    "INSERT INTO passages(document_id, content, location) VALUES (?, ?, ?)",
+                    "INSERT INTO passages(document_id,content,location) VALUES (?,?,?)",
                     (document_id, content, location),
                 )
                 connection.execute(
-                    "INSERT INTO passages_fts(rowid, content) VALUES (?, ?)", (cursor.lastrowid, content)
+                    "INSERT INTO passages_fts(rowid,content) VALUES (?,?)", (cursor.lastrowid, content)
                 )
 
-    def counts(self) -> dict[str, int]:
+    def remove_document(self, path: str) -> dict[str, Any]:
         with self._connect() as connection:
-            documents = connection.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
-            passages = connection.execute("SELECT COUNT(*) FROM passages").fetchone()[0]
-        return {"documents": documents, "passages": passages}
+            collection_id = self._collection_id(connection)
+            candidates = connection.execute(
+                "SELECT id,path,title FROM documents WHERE collection_id = ?",
+                (collection_id,),
+            ).fetchall()
+            requested = Path(path).expanduser()
+            canonical = str(requested.resolve())
+            matches = [row for row in candidates if row["path"] == canonical or row["path"] == path]
+            if not matches:
+                matches = [row for row in candidates if row["title"] == path or Path(row["path"]).name == path]
+            if len(matches) > 1:
+                raise ValueError(f"'{path}' matches multiple documents; use a full path")
+            if not matches:
+                raise ValueError(f"Document '{path}' does not exist in collection '{self.collection_name}'")
+            document = matches[0]
+            passage_ids = connection.execute(
+                "SELECT id FROM passages WHERE document_id = ?", (document["id"],)
+            ).fetchall()
+            connection.executemany(
+                "DELETE FROM passages_fts WHERE rowid = ?", [(row["id"],) for row in passage_ids]
+            )
+            connection.execute("DELETE FROM documents WHERE id = ?", (document["id"],))
+        return {"removed": 1, "path": document["path"], "title": document["title"]}
 
     def documents(self) -> list[dict[str, object]]:
         with self._connect() as connection:
@@ -137,7 +388,8 @@ class Collection:
 
     def _search(self, query: str, limit: int, document_id: int | None = None) -> list[Passage]:
         terms = [
-            term for term in re.findall(r"[^\W_]+", query, flags=re.UNICODE)
+            term
+            for term in re.findall(r"[^\W_]+", query, flags=re.UNICODE)
             if term.lower() not in _QUERY_STOP_WORDS
         ]
         if not terms:
@@ -150,6 +402,22 @@ class Collection:
             parameters.append(document_id)
         parameters.append(max(1, min(limit, 50)))
         with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            params.append(collection_id)
+            if file:
+                where.append("(d.path = ? OR d.title = ? OR d.path LIKE ? ESCAPE '\\')")
+                escaped_file = file.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                params.extend([file, file, f"%/{escaped_file}"])
+            if file_type:
+                where.append("d.file_type = ?")
+                params.append(file_type.lower().lstrip("."))
+            if modified_after:
+                where.append("date(d.modified_at) >= date(?)")
+                params.append(modified_after)
+            if modified_before:
+                where.append("date(d.modified_at) <= date(?)")
+                params.append(modified_before)
+            params.append(max(1, min(limit, 50)))
             rows = connection.execute(
                 f"""
                 SELECT p.id, d.title, p.content, p.location, bm25(passages_fts) AS rank
@@ -171,25 +439,30 @@ class Collection:
                 content=row["content"],
                 location=row["location"],
                 score=-float(row["rank"]),
+                path=row["path"],
+                file_type=row["file_type"],
+                modified_at=row["modified_at"],
+                collection=row["collection"],
             )
             for row in rows
         ]
 
     def passage(self, passage_id: int) -> Passage | None:
         with self._connect() as connection:
+            collection_id = self._collection_id(connection)
             row = connection.execute(
-                """
-                SELECT p.id, d.title, p.content, p.location
-                FROM passages p JOIN documents d ON d.id = p.document_id
-                WHERE p.id = ?
-                """,
-                (passage_id,),
+                """SELECT p.id,d.title,p.content,p.location,d.path,d.file_type,d.modified_at,c.name
+                   FROM passages p JOIN documents d ON d.id=p.document_id
+                   JOIN collections c ON c.id=d.collection_id
+                   WHERE p.id=? AND d.collection_id=?""",
+                (passage_id, collection_id),
             ).fetchone()
         if row is None:
             return None
         return Passage(
-            id=row["id"], document=row["title"], title=row["title"],
-            content=row["content"], location=row["location"],
+            id=row["id"], document=row["title"], title=row["title"], content=row["content"],
+            location=row["location"], path=row["path"], file_type=row["file_type"],
+            modified_at=row["modified_at"], collection=row["name"],
         )
 
 
@@ -201,8 +474,12 @@ def passage_json(passage: Passage, excerpt_limit: int = 480) -> dict[str, Any]:
         "id": passage.id,
         "document": passage.document,
         "title": passage.title,
+        "file": passage.path,
+        "file_type": passage.file_type,
+        "modified_at": passage.modified_at,
+        "collection": passage.collection,
         "excerpt": excerpt,
         "location": passage.location,
-        "url": f"/source/{passage.id}",
+        "url": f"/source/{passage.id}?collection={quote(passage.collection)}",
         "score": passage.score,
     }

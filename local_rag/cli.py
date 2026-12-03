@@ -4,15 +4,21 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
+import sys
 import threading
 import webbrowser
+from pathlib import Path
 
 from .answer import answer_question
 from .document_compare import compare_documents
 from .ingest import import_path
 from .storage import Collection
 from .web import create_app, database_path, seed_demo
+
+
+def _progress(current: str, completed: int, total: int) -> None:
+    if completed:
+        print(f"Processed {completed}/{total}: {current}", file=sys.stderr, flush=True)
 
 
 def _print_answer(result: dict[str, object]) -> None:
@@ -25,24 +31,39 @@ def _print_answer(result: dict[str, object]) -> None:
         print(f"[{index}] {source['title']} · {source['location']} · {source['url']}")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(prog="local-rag", description="Local document search and Q&A")
+def _collection(database: Collection, name: str, *, create: bool = False) -> Collection:
+    names = {item["name"] for item in database.list_collections()}
+    if name not in names:
+        if not create:
+            raise ValueError(f"Collection '{name}' does not exist")
+        database.create_collection(name)
+    return database.for_collection(name)
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="rag-workbench", description="Local document search and Q&A")
     commands = parser.add_subparsers(dest="command", required=True)
 
     serve_parser = commands.add_parser("serve", help="Start the browser workspace")
-    serve_parser.add_argument("--demo", action="store_true", help="Import the bundled sample collection when empty")
+    serve_parser.add_argument("--demo", action="store_true", help="Import bundled sample documents into the default collection")
     serve_parser.add_argument("--host", default="127.0.0.1")
     serve_parser.add_argument("--port", type=int, default=8000)
     serve_parser.add_argument("--no-browser", action="store_true", help="Do not open the browser automatically")
 
-    import_parser = commands.add_parser("import", help="Import a PDF, Markdown, or text file or folder")
+    import_parser = commands.add_parser("import", help="Import a PDF, Markdown, or text file or folder into the default collection")
     import_parser.add_argument("path", type=Path)
 
-    search_parser = commands.add_parser("search", help="Search indexed passages")
+    search_parser = commands.add_parser("search", help="Search passages in the default collection")
     search_parser.add_argument("query", nargs="+")
 
-    ask_parser = commands.add_parser("ask", help="Ask a question about indexed documents")
+    ask_parser = commands.add_parser("ask", help="Ask about a collection (or the default collection)")
     ask_parser.add_argument("question", nargs="+")
+    ask_parser.add_argument("--collection", help="Collection name; the positional form `ask NAME QUESTION` also works")
+    ask_parser.add_argument("--format", choices=("text", "json"), default="text")
+    ask_parser.add_argument("--file", help="Limit evidence to a filename or path")
+    ask_parser.add_argument("--type", dest="file_type", help="Limit evidence to a file extension such as md or pdf")
+    ask_parser.add_argument("--after", "--modified-after", dest="modified_after", help="Include files modified on or after this date (YYYY-MM-DD)")
+    ask_parser.add_argument("--before", "--modified-before", dest="modified_before", help="Include files modified on or before this date (YYYY-MM-DD)")
 
     commands.add_parser("documents", help="List indexed document identifiers")
 
@@ -56,14 +77,15 @@ def main() -> None:
     )
 
     args = parser.parse_args()
-    collection = Collection(database_path())
+    database = Collection(database_path())
 
-    if args.command == "serve":
-        if args.demo:
-            seeded = seed_demo(collection)
-            if seeded["imported"]:
-                print(f"Loaded {seeded['imported']} demo documents into the local collection.")
-        import uvicorn
+    try:
+        if args.command == "serve":
+            if args.demo:
+                seeded = seed_demo(database)
+                if seeded["imported"]:
+                    print(f"Loaded {seeded['imported']} demo documents into the default collection.")
+            import uvicorn
 
         if not args.no_browser:
             browser_host = "127.0.0.1" if args.host in {"0.0.0.0", "::"} else args.host

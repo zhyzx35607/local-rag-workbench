@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
+from collections.abc import Callable
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
 
 from pypdf import PdfReader
+from pypdf.errors import PdfReadError
 
 from .storage import Collection
 
@@ -16,7 +19,7 @@ OVERLAP_CHARS = 160
 
 
 def _split_text(text: str) -> list[tuple[str, int]]:
-    paragraphs = [(match.group().strip(), match.start()) for match in re.finditer(r"\S.*?(?=\n\s*\n|$)", text, re.S)]
+    paragraphs = [(match.group().strip(), match.start()) for match in re.finditer(r"\S.*?(?=\n\s*\n|$)", text, re.DOTALL)]
     chunks: list[tuple[str, int]] = []
     current: list[str] = []
     current_start = 0
@@ -137,6 +140,7 @@ def import_path(
 
     errors: list[dict[str, str]] = []
     imported = 0
+    unchanged = 0
     passage_count = 0
     total = len(files)
     if on_progress:
@@ -145,15 +149,31 @@ def import_path(
     for completed, path in enumerate(files, start=1):
         relative_path = path.relative_to(base).as_posix()
         try:
-            passages = _read_document(path)
-            if not passages:
-                raise ValueError("No extractable text found")
-            collection.add_document(
-                str(path), path.name, path.suffix.lower().lstrip("."), passages
-            )
-            imported += 1
-            passage_count += len(passages)
-        except Exception as error:
+            stat = path.stat()
+            checksum = hashlib.sha256(path.read_bytes()).hexdigest()
+            modified_at = datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(timespec="seconds")
+            canonical_path = str(path.resolve())
+            existing = collection.document_record(canonical_path)
+            if existing and existing["checksum"] == checksum:
+                collection.update_document_metadata(canonical_path, modified_at, stat.st_mtime_ns, stat.st_size)
+                unchanged += 1
+            else:
+                passages = _read_document(path)
+                if not passages:
+                    raise ValueError("No extractable text found")
+                collection.add_document(
+                    canonical_path,
+                    path.name,
+                    path.suffix.lower().lstrip("."),
+                    passages,
+                    modified_at=modified_at,
+                    mtime_ns=stat.st_mtime_ns,
+                    size=stat.st_size,
+                    checksum=checksum,
+                )
+                imported += 1
+                passage_count += len(passages)
+        except (OSError, ValueError, PdfReadError) as error:
             errors.append({"path": relative_path, "error": str(error)})
         if on_progress:
             on_progress(relative_path, completed, total)
@@ -161,6 +181,8 @@ def import_path(
     counts = collection.counts()
     return {
         "imported": imported,
+        "unchanged": unchanged,
+        "removed": 0,
         "documents": counts["documents"],
         "passages": passage_count,
         "errors": errors,
