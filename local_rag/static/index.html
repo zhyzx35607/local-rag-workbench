@@ -7,6 +7,7 @@
     <title>Local RAG — Document workspace</title>
     <link rel="stylesheet" href="/static/styles.css">
     <script src="/static/app.js" defer></script>
+    <script src="/static/faq.js" defer></script>
   </head>
   <body>
     <header class="topbar">
@@ -37,6 +38,59 @@
           <label class="visually-hidden" for="collection-select">Current collection</label>
           <select id="collection-select" class="collection-select" disabled><option>Loading…</option></select>
           <span id="collection-count">Checking your library</span>
+        </div>
+      </section>
+
+      <nav class="workspace-nav" aria-label="Workspace views">
+        <button id="show-workspace-view" class="workspace-nav-button is-active" type="button" aria-pressed="true">Document workspace</button>
+        <button id="show-faq-view" class="workspace-nav-button" type="button" aria-pressed="false">FAQ Builder</button>
+      </nav>
+
+      <section class="panel faq-builder-panel" id="faq-builder" aria-labelledby="faq-builder-title" hidden>
+        <div class="panel-heading faq-builder-heading">
+          <div>
+            <p class="eyebrow">EVIDENCE-LINKED FAQ</p>
+            <h2 id="faq-builder-title">Build an FAQ from this collection</h2>
+            <p class="faq-builder-copy">Choose sources and add one question per line. Answers include links to the passages they use.</p>
+          </div>
+          <div class="faq-downloads">
+            <button id="faq-download-html" class="button button-outline" type="button" disabled>Download HTML</button>
+            <button id="faq-download-markdown" class="button button-outline" type="button" disabled>Download Markdown</button>
+          </div>
+        </div>
+
+        <div class="faq-builder-controls">
+          <section class="faq-source-picker" aria-labelledby="faq-source-title">
+            <div class="faq-subheading">
+              <h3 id="faq-source-title">Select source documents</h3>
+              <button id="faq-refresh-sources" class="text-button" type="button">Refresh</button>
+            </div>
+            <div id="faq-source-list" class="faq-source-list" aria-live="polite">
+              <p class="faq-muted">Loading documents…</p>
+            </div>
+          </section>
+          <form id="faq-build-form" class="faq-question-form">
+            <label for="faq-questions">Questions <span>One question per line</span></label>
+            <textarea id="faq-questions" rows="5" placeholder="How long does a return take?&#10;What should I pack for the trail?" spellcheck="true"></textarea>
+            <div class="faq-build-row">
+              <p id="faq-feedback" class="faq-feedback" role="status" hidden></p>
+              <button id="faq-build-button" class="button button-green" type="submit"><span>Build FAQ</span></button>
+            </div>
+          </form>
+        </div>
+
+        <div class="faq-review-heading">
+          <div>
+            <p class="eyebrow">REVIEW AND EDIT</p>
+            <h3>Your questions and answers</h3>
+          </div>
+          <button id="faq-add-question" class="button button-outline" type="button">Add question</button>
+        </div>
+        <div id="faq-items" class="faq-items" aria-live="polite">
+          <div class="faq-empty-state">
+            <strong>Your FAQ will appear here</strong>
+            <span>Choose source documents and build answers from your questions.</span>
+          </div>
         </div>
       </section>
 

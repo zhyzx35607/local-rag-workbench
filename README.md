@@ -69,6 +69,20 @@ export LOCAL_RAG_MODEL=llama3.2
 
 For an authenticated service, also set `LOCAL_RAG_API_KEY`. The equivalent `OPENAI_BASE_URL`, `OPENAI_MODEL`, and `OPENAI_API_KEY` variables are accepted. Configured model answers include links to their cited passages.
 
+## Build an evidence-linked FAQ
+
+Create a named collection, import the handbook sample, and build a shareable FAQ:
+
+```sh
+uv run rag-workbench collection create faq-demo
+uv run rag-workbench collection add faq-demo examples/faq/handbook.md
+uv run rag-workbench faq build --collection faq-demo --questions examples/faq/questions.txt --out build/faq.html
+```
+
+Open `build/faq.html` directly in a browser; its citations point to supporting passages included in the file, so it works with the workbench stopped. Use `--out build/faq.md` for a Markdown copy. Questions are read one per line, and questions without matching evidence remain marked unanswered.
+
+In the browser workspace, open **FAQ Builder**, select documents from the current collection, enter questions, and build answers beside their passages. Edit, reorder, or remove questions before downloading HTML or Markdown. The browser keeps the FAQ draft for each collection across reloads.
+
 ## Verify
 
 Run the focused ingestion, comparison, and citation tests plus the CLI-to-browser smoke workflows:
@@ -76,6 +90,7 @@ Run the focused ingestion, comparison, and citation tests plus the CLI-to-browse
 ```sh
 uv run pytest -q
 uv run python scripts/smoke_workflow.py
+uv run python scripts/faq_workflow.py
 uv run python scripts/compare_walkthrough.py
 uv build
 ```

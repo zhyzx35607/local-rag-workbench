@@ -263,8 +263,8 @@ class Collection:
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
             rows = connection.execute(
-                """SELECT path,title,file_type,modified_at,size,checksum
-                   FROM documents WHERE collection_id = ? ORDER BY path COLLATE NOCASE""",
+                """SELECT id,path,title,file_type,modified_at,size,checksum
+                   FROM documents WHERE collection_id = ? ORDER BY title COLLATE NOCASE,id""",
                 (collection_id,),
             ).fetchall()
         return [dict(row) for row in rows]
@@ -365,28 +365,48 @@ class Collection:
             connection.execute("DELETE FROM documents WHERE id = ?", (document["id"],))
         return {"removed": 1, "path": document["path"], "title": document["title"]}
 
-    def documents(self) -> list[dict[str, object]]:
-        with self._connect() as connection:
-            rows = connection.execute(
-                "SELECT id, path, title, file_type FROM documents ORDER BY title, id"
-            ).fetchall()
-        return [dict(row) for row in rows]
-
     def document(self, document_id: int) -> dict[str, object] | None:
         with self._connect() as connection:
+            collection_id = self._collection_id(connection)
             row = connection.execute(
-                "SELECT id, path, title, file_type FROM documents WHERE id = ?",
-                (document_id,),
+                "SELECT id,path,title,file_type FROM documents WHERE id=? AND collection_id=?",
+                (document_id, collection_id),
             ).fetchone()
         return dict(row) if row is not None else None
 
-    def search(self, query: str, limit: int = 8) -> list[Passage]:
-        return self._search(query, limit)
+    def search(
+        self,
+        query: str,
+        limit: int = 8,
+        *,
+        file: str | None = None,
+        file_type: str | None = None,
+        modified_after: str | None = None,
+        modified_before: str | None = None,
+    ) -> list[Passage]:
+        return self._search(
+            query,
+            limit,
+            file=file,
+            file_type=file_type,
+            modified_after=modified_after,
+            modified_before=modified_before,
+        )
 
     def search_document(self, document_id: int, query: str, limit: int = 8) -> list[Passage]:
-        return self._search(query, limit, document_id)
+        return self._search(query, limit, document_id=document_id)
 
-    def _search(self, query: str, limit: int, document_id: int | None = None) -> list[Passage]:
+    def _search(
+        self,
+        query: str,
+        limit: int,
+        document_id: int | None = None,
+        *,
+        file: str | None = None,
+        file_type: str | None = None,
+        modified_after: str | None = None,
+        modified_before: str | None = None,
+    ) -> list[Passage]:
         terms = [
             term
             for term in re.findall(r"[^\W_]+", query, flags=re.UNICODE)
@@ -395,37 +415,38 @@ class Collection:
         if not terms:
             return []
         match = " OR ".join(f'"{term}"' for term in terms[:20])
-        document_filter = ""
+        where = ["passages_fts MATCH ?", "d.collection_id = ?"]
         parameters: list[object] = [match]
-        if document_id is not None:
-            document_filter = "AND p.document_id = ?"
-            parameters.append(document_id)
-        parameters.append(max(1, min(limit, 50)))
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
-            params.append(collection_id)
-            if file:
-                where.append("(d.path = ? OR d.title = ? OR d.path LIKE ? ESCAPE '\\')")
-                escaped_file = file.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-                params.extend([file, file, f"%/{escaped_file}"])
-            if file_type:
-                where.append("d.file_type = ?")
-                params.append(file_type.lower().lstrip("."))
-            if modified_after:
-                where.append("date(d.modified_at) >= date(?)")
-                params.append(modified_after)
-            if modified_before:
-                where.append("date(d.modified_at) <= date(?)")
-                params.append(modified_before)
-            params.append(max(1, min(limit, 50)))
+        parameters.append(collection_id)
+        if document_id is not None:
+            where.append("p.document_id = ?")
+            parameters.append(document_id)
+        if file:
+            where.append("(d.path = ? OR d.title = ? OR d.path LIKE ? ESCAPE '\\')")
+            escaped_file = file.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            parameters.extend([file, file, f"%/{escaped_file}"])
+        if file_type:
+            where.append("d.file_type = ?")
+            parameters.append(file_type.lower().lstrip("."))
+        if modified_after:
+            where.append("date(d.modified_at) >= date(?)")
+            parameters.append(modified_after)
+        if modified_before:
+            where.append("date(d.modified_at) <= date(?)")
+            parameters.append(modified_before)
+        parameters.append(max(1, min(limit, 50)))
+        with self._connect() as connection:
             rows = connection.execute(
                 f"""
-                SELECT p.id, d.title, p.content, p.location, bm25(passages_fts) AS rank
+                SELECT p.id,d.title,p.content,p.location,bm25(passages_fts) AS rank,
+                       d.path,d.file_type,d.modified_at,c.name AS collection
                 FROM passages_fts
                 JOIN passages p ON p.id = passages_fts.rowid
                 JOIN documents d ON d.id = p.document_id
-                WHERE passages_fts MATCH ?
-                {document_filter}
+                JOIN collections c ON c.id=d.collection_id
+                WHERE {' AND '.join(where)}
                 ORDER BY rank
                 LIMIT ?
                 """,
@@ -470,6 +491,9 @@ def passage_json(passage: Passage, excerpt_limit: int = 480) -> dict[str, Any]:
     excerpt = passage.content.strip()
     if len(excerpt) > excerpt_limit:
         excerpt = excerpt[:excerpt_limit].rsplit(" ", 1)[0].rstrip() + "…"
+    url = f"/source/{passage.id}"
+    if passage.collection != "default":
+        url += f"?collection={quote(passage.collection)}"
     return {
         "id": passage.id,
         "document": passage.document,
@@ -480,6 +504,6 @@ def passage_json(passage: Passage, excerpt_limit: int = 480) -> dict[str, Any]:
         "collection": passage.collection,
         "excerpt": excerpt,
         "location": passage.location,
-        "url": f"/source/{passage.id}?collection={quote(passage.collection)}",
+        "url": url,
         "score": passage.score,
     }

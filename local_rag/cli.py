@@ -4,21 +4,17 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
+import re
 import threading
 import webbrowser
 from pathlib import Path
 
 from .answer import answer_question
 from .document_compare import compare_documents
+from .faq import build_faq, faq_html, faq_markdown
 from .ingest import import_path
 from .storage import Collection
 from .web import create_app, database_path, seed_demo
-
-
-def _progress(current: str, completed: int, total: int) -> None:
-    if completed:
-        print(f"Processed {completed}/{total}: {current}", file=sys.stderr, flush=True)
 
 
 def _print_answer(result: dict[str, object]) -> None:
@@ -31,12 +27,10 @@ def _print_answer(result: dict[str, object]) -> None:
         print(f"[{index}] {source['title']} · {source['location']} · {source['url']}")
 
 
-def _collection(database: Collection, name: str, *, create: bool = False) -> Collection:
+def _collection(database: Collection, name: str) -> Collection:
     names = {item["name"] for item in database.list_collections()}
     if name not in names:
-        if not create:
-            raise ValueError(f"Collection '{name}' does not exist")
-        database.create_collection(name)
+        raise ValueError(f"Collection '{name}' does not exist")
     return database.for_collection(name)
 
 
@@ -56,9 +50,9 @@ def _parser() -> argparse.ArgumentParser:
     search_parser = commands.add_parser("search", help="Search passages in the default collection")
     search_parser.add_argument("query", nargs="+")
 
-    ask_parser = commands.add_parser("ask", help="Ask about a collection (or the default collection)")
+    ask_parser = commands.add_parser("ask", help="Ask about a collection")
     ask_parser.add_argument("question", nargs="+")
-    ask_parser.add_argument("--collection", help="Collection name; the positional form `ask NAME QUESTION` also works")
+    ask_parser.add_argument("--collection", help="Collection name")
     ask_parser.add_argument("--format", choices=("text", "json"), default="text")
     ask_parser.add_argument("--file", help="Limit evidence to a filename or path")
     ask_parser.add_argument("--type", dest="file_type", help="Limit evidence to a file extension such as md or pdf")
@@ -67,16 +61,79 @@ def _parser() -> argparse.ArgumentParser:
 
     commands.add_parser("documents", help="List indexed document identifiers")
 
+    collection_parser = commands.add_parser("collection", help="Create and manage named collections")
+    collection_commands = collection_parser.add_subparsers(dest="collection_command", required=True)
+    collection_commands.add_parser("list", help="List collections as JSON")
+    create_parser = collection_commands.add_parser("create", help="Create an empty collection")
+    create_parser.add_argument("name")
+    add_parser = collection_commands.add_parser("add", help="Import or update documents in a collection")
+    add_parser.add_argument("name")
+    add_parser.add_argument("path", type=Path)
+    remove_parser = collection_commands.add_parser("remove", help="Remove one document from a collection")
+    remove_parser.add_argument("name")
+    remove_parser.add_argument("path")
+    rename_parser = collection_commands.add_parser("rename", help="Rename a collection")
+    rename_parser.add_argument("name")
+    rename_parser.add_argument("new_name")
+    delete_parser = collection_commands.add_parser("delete", help="Delete a collection and its documents")
+    delete_parser.add_argument("name")
+
     compare_parser = commands.add_parser("compare", help="Compare evidence from two indexed documents")
     compare_parser.add_argument("document_a_id", type=int)
     compare_parser.add_argument("document_b_id", type=int)
     compare_parser.add_argument("question", nargs="+")
     compare_parser.add_argument("--markdown", type=Path, help="Write the comparison as Markdown")
-    compare_parser.add_argument(
-        "--evidence-only", action="store_true", help="Skip configured-model synthesis"
-    )
+    compare_parser.add_argument("--evidence-only", action="store_true", help="Skip configured-model synthesis")
 
-    args = parser.parse_args()
+    faq_parser = commands.add_parser("faq", help="Build and export an evidence-linked FAQ")
+    faq_commands = faq_parser.add_subparsers(dest="faq_command", required=True)
+    faq_build_parser = faq_commands.add_parser("build", help="Answer questions from a collection and export an FAQ")
+    faq_build_parser.add_argument("--collection", required=True, help="Collection to search")
+    faq_build_parser.add_argument("--questions", type=Path, required=True, help="UTF-8 text file with one question per line")
+    faq_build_parser.add_argument("--out", type=Path, required=True, help="Output .html or .md file")
+    faq_build_parser.add_argument("--source", action="append", default=[], help="Limit evidence to a document title or path; repeat to select multiple documents")
+
+    return parser
+
+
+def _read_questions(path: Path) -> list[str]:
+    if not path.is_file():
+        raise ValueError(f"Questions file does not exist: {path}")
+    questions = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        question = line.strip()
+        if not question or question.startswith("#"):
+            continue
+        question = re.sub(r"^(?:[-*]\s+|\d+[.)]\s+)", "", question).strip()
+        if question:
+            questions.append(question)
+    if not questions:
+        raise ValueError(f"No questions found in {path}")
+    return questions
+
+
+def _selected_document_ids(collection: Collection, names: list[str]) -> list[int] | None:
+    if not names:
+        return None
+    documents = collection.documents()
+    selected = []
+    for name in names:
+        matches = [
+            document
+            for document in documents
+            if document["title"] == name or document["path"] == name or Path(document["path"]).name == name
+        ]
+        if len(matches) != 1:
+            raise ValueError(f"Source '{name}' did not match exactly one document")
+        document_id = int(matches[0]["id"])
+        if document_id not in selected:
+            selected.append(document_id)
+    return selected
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = _parser()
+    args = parser.parse_args(argv)
     database = Collection(database_path())
 
     try:
@@ -87,66 +144,113 @@ def _parser() -> argparse.ArgumentParser:
                     print(f"Loaded {seeded['imported']} demo documents into the default collection.")
             import uvicorn
 
-        if not args.no_browser:
-            browser_host = "127.0.0.1" if args.host in {"0.0.0.0", "::"} else args.host
-            url = f"http://{browser_host}:{args.port}"
-            threading.Timer(0.8, lambda: webbrowser.open(url)).start()
-        uvicorn.run(create_app(), host=args.host, port=args.port)
-    elif args.command == "import":
-        result = import_path(collection, args.path)
-        print(json.dumps(result, indent=2))
-    elif args.command == "search":
-        query = " ".join(args.query)
-        results = collection.search(query)
-        for result in results:
-            excerpt = result.content[:320].replace("\n", " ")
-            print(f"{result.title} · {result.location}\n{excerpt}\n")
-        if not results:
-            print("No matching passages.")
-    elif args.command == "ask":
-        _print_answer(answer_question(collection, " ".join(args.question)))
-    elif args.command == "documents":
-        documents = collection.documents()
-        if not documents:
-            print("No indexed documents. Import a file or folder first.")
-        for document in documents:
-            print(f"{document['id']}\t{document['title']}\t{document['path']}")
-    elif args.command == "compare":
-        question = " ".join(args.question)
-        try:
-            result = compare_documents(
+            if not args.no_browser:
+                browser_host = "127.0.0.1" if args.host in {"0.0.0.0", "::"} else args.host
+                url = f"http://{browser_host}:{args.port}"
+                threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+            uvicorn.run(create_app(), host=args.host, port=args.port)
+        elif args.command == "import":
+            result = import_path(database, args.path)
+            print(json.dumps(result, indent=2))
+        elif args.command == "search":
+            query = " ".join(args.query)
+            results = database.search(query)
+            for result in results:
+                excerpt = result.content[:320].replace("\n", " ")
+                print(f"{result.title} · {result.location}\n{excerpt}\n")
+            if not results:
+                print("No matching passages.")
+        elif args.command == "ask":
+            collection_name = args.collection or "default"
+            question_parts = args.question
+            known_collections = {item["name"] for item in database.list_collections()}
+            if args.collection is None and len(question_parts) > 1 and question_parts[0] in known_collections:
+                collection_name = question_parts[0]
+                question_parts = question_parts[1:]
+            collection = _collection(database, collection_name)
+            result = answer_question(
                 collection,
+                " ".join(question_parts),
+                file=args.file,
+                file_type=args.file_type,
+                modified_after=args.modified_after,
+                modified_before=args.modified_before,
+            )
+            if args.format == "json":
+                print(json.dumps(result, indent=2))
+            else:
+                _print_answer(result)
+        elif args.command == "documents":
+            documents = database.documents()
+            if not documents:
+                print("No indexed documents. Import a file or folder first.")
+            for document in documents:
+                print(f"{document['id']}\t{document['title']}\t{document['path']}")
+        elif args.command == "collection":
+            if args.collection_command == "list":
+                print(json.dumps(database.list_collections(), indent=2))
+            elif args.collection_command == "create":
+                print(json.dumps(database.create_collection(args.name), indent=2))
+            elif args.collection_command == "add":
+                names = {item["name"] for item in database.list_collections()}
+                if args.name not in names:
+                    database.create_collection(args.name)
+                result = import_path(_collection(database, args.name), args.path)
+                print(json.dumps(result, indent=2))
+            elif args.collection_command == "remove":
+                result = _collection(database, args.name).remove_document(args.path)
+                print(json.dumps(result, indent=2))
+            elif args.collection_command == "rename":
+                print(json.dumps(database.rename_collection(args.name, args.new_name), indent=2))
+            elif args.collection_command == "delete":
+                database.delete_collection(args.name)
+                print(json.dumps({"deleted": args.name}, indent=2))
+        elif args.command == "compare":
+            result = compare_documents(
+                database,
                 args.document_a_id,
                 args.document_b_id,
-                question,
+                " ".join(args.question),
                 synthesize=not args.evidence_only,
             )
-        except ValueError as error:
-            parser.error(str(error))
-
-        documents = result["documents"]
-        print(f"Comparing {documents['a']['title']} with {documents['b']['title']}")
-        if result["synthesis"]:
-            label = "Configured-model synthesis" if result["mode"] == "llm" else "Evidence status"
-            print(f"\n{label}:\n{result['synthesis']}")
-        if result.get("notice"):
-            print(f"\n{result['notice']}")
-        for side_key, label in (("a", "A"), ("b", "B")):
-            side = result["sides"][side_key]
-            document = side["document"]
-            print(f"\n{label} · {document['title']}")
-            if not side["has_evidence"]:
-                print("No matching evidence found.")
-                continue
-            for index, source in enumerate(side["sources"], start=1):
-                print(
-                    f"[{label}{index}] {source['location']} · {source['url']}\n"
-                    f"{source['excerpt']}"
-                )
-        if args.markdown:
-            args.markdown.parent.mkdir(parents=True, exist_ok=True)
-            args.markdown.write_text(result["markdown"], encoding="utf-8")
-            print(f"\nMarkdown comparison written to {args.markdown}")
+            documents = result["documents"]
+            print(f"Comparing {documents['a']['title']} with {documents['b']['title']}")
+            if result["synthesis"]:
+                label = "Configured-model synthesis" if result["mode"] == "llm" else "Evidence status"
+                print(f"\n{label}:\n{result['synthesis']}")
+            if result.get("notice"):
+                print(f"\n{result['notice']}")
+            for side_key, label in (("a", "A"), ("b", "B")):
+                side = result["sides"][side_key]
+                document = side["document"]
+                print(f"\n{label} · {document['title']}")
+                if not side["has_evidence"]:
+                    print("No matching evidence found.")
+                    continue
+                for index, source in enumerate(side["sources"], start=1):
+                    print(f"[{label}{index}] {source['location']} · {source['url']}\n{source['excerpt']}")
+            if args.markdown:
+                args.markdown.parent.mkdir(parents=True, exist_ok=True)
+                args.markdown.write_text(result["markdown"], encoding="utf-8")
+                print(f"\nMarkdown comparison written to {args.markdown}")
+        elif args.command == "faq" and args.faq_command == "build":
+            collection = _collection(database, args.collection)
+            questions = _read_questions(args.questions)
+            selected_documents = _selected_document_ids(collection, args.source)
+            result = build_faq(collection, questions, selected_documents)
+            suffix = args.out.suffix.lower()
+            if suffix in {".md", ".markdown"}:
+                output = faq_markdown(result["items"], result["collection"])
+            elif suffix in {".html", ".htm"}:
+                output = faq_html(result["items"], result["collection"])
+            else:
+                raise ValueError("Output file must end in .html, .htm, .md, or .markdown")
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(output, encoding="utf-8")
+            unanswered = sum(bool(item["unanswered"]) for item in result["items"])
+            print(f"Wrote {args.out} with {len(result['items'])} questions ({len(result['items']) - unanswered} answered, {unanswered} unanswered).")
+    except ValueError as error:
+        parser.error(str(error))
 
 
 if __name__ == "__main__":
