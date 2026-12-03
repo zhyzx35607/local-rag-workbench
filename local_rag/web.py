@@ -5,7 +5,6 @@ from __future__ import annotations
 import html
 import importlib.util
 import os
-import shutil
 import threading
 from io import BytesIO
 from pathlib import Path
@@ -18,7 +17,7 @@ from pydantic import BaseModel
 
 from .answer import answer_question
 from .document_compare import compare_documents
-from .ingest import import_path
+from .ingest import import_path, ocr_status
 from .storage import Collection, passage_json
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -98,10 +97,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             **counts,
             "progress": current_progress,
             "last_import": last_import,
-            "ocr": {
-                "available": not (missing := _missing_ocr_dependencies()),
-                "missing": missing,
-            },
+            "ocr": ocr_status(),
         }
 
     @app.get("/api/documents")
@@ -209,7 +205,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     height = _fraction(region.get("height", 0))
                     highlight = (
                         "<span class='page-region-highlight' aria-label='Recognized text region' "
-                        f"style='left:{x:.4%};top:{y:.4%};width:{width:.4%};height:{height:.4}%'></span>"
+                        f"style='left:{x:.4%};top:{y:.4%};width:{width:.4%};height:{height:.4%}'></span>"
                     )
                 page_view = (
                     "<section class='source-page-section' aria-label='Scanned page evidence'>"
@@ -285,13 +281,6 @@ def seed_demo(collection: Collection) -> dict[str, object]:
         return {"imported": 0, "documents": collection.counts()["documents"], "passages": 0, "errors": []}
     demo_path = Path(__file__).parent / "demo_documents"
     return import_path(collection, demo_path)
-
-
-def _missing_ocr_dependencies() -> list[str]:
-    missing = [name for name in ("pytesseract", "pypdfium2") if importlib.util.find_spec(name) is None]
-    if shutil.which("tesseract") is None:
-        missing.append("Tesseract executable")
-    return missing
 
 
 def _fraction(value: object) -> float:

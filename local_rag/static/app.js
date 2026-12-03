@@ -130,11 +130,10 @@ function renderStatus(status) {
   elements.collectionCount.textContent = `${documents} ${documents === 1 ? 'document' : 'documents'} · ${passages} passages`;
   const ocr = status.ocr || {};
   if (ocr.available) {
-    elements.ocrNote.textContent = 'OCR is ready. Tesseract recognizes pages locally, and citations keep their page numbers.';
+    elements.ocrNote.textContent = ocr.message || 'OCR is ready. Tesseract recognizes pages locally, and citations keep their page numbers.';
     elements.ocrNote.dataset.state = 'ready';
   } else {
-    const missing = (ocr.missing || []).join(', ') || 'Tesseract and the optional Python OCR packages';
-    elements.ocrNote.textContent = `Scanned PDF OCR is unavailable: missing ${missing}. Install Tesseract plus pytesseract and pypdfium2 to enable it.`;
+    elements.ocrNote.textContent = ocr.message || 'Scanned PDF OCR is unavailable. Install Tesseract plus pytesseract and pypdfium2 to enable it.';
     elements.ocrNote.dataset.state = 'missing';
   }
 }
