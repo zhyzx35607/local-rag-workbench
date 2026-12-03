@@ -44,7 +44,7 @@ button { cursor: pointer; }
   gap: 10px;
   color: var(--ink);
   text-decoration: none;
-  font-family: Manrope, sans-serif;
+  font-family: 'DM Sans', sans-serif;
   font-weight: 800;
   letter-spacing: -.04em;
   font-size: 17px;
@@ -63,7 +63,7 @@ button { cursor: pointer; }
 .welcome-row { min-height: 118px; display: flex; align-items: flex-start; justify-content: space-between; gap: 32px; margin-bottom: 26px; }
 .eyebrow { margin: 0 0 9px; color: #88928b; font-size: 10px; font-weight: 700; letter-spacing: .12em; }
 h1, h2, p { margin-top: 0; }
-h1, h2 { font-family: Manrope, sans-serif; }
+h1, h2 { font-family: 'DM Sans', sans-serif; }
 h1 { margin: 0; font-size: clamp(29px, 3vw, 38px); font-weight: 700; letter-spacing: -.055em; line-height: 1.15; }
 .welcome-copy { color: var(--muted); margin: 11px 0 0; font-size: 14px; }
 .collection-summary { min-width: 205px; padding: 4px 0 4px 20px; border-left: 1px solid #dce2dc; display: flex; flex-direction: column; gap: 4px; }
@@ -102,7 +102,6 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
 .panel-heading { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 18px; }
 .panel-heading .eyebrow { margin-bottom: 5px; }
 .panel-heading h2 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -.04em; }
-.panel-number { color: #b2bbb4; font-family: Manrope, sans-serif; font-size: 11px; }
 .query-form { display: flex; align-items: center; gap: 8px; padding: 5px; border: 1px solid #e0e6e0; border-radius: 9px; background: #fbfcfb; }
 .query-form:focus-within { border-color: #b1c4b6; box-shadow: 0 0 0 3px rgb(57 112 78 / 6%); }
 .query-form input { height: 34px; padding: 0 4px; border: 0; background: transparent; font-size: 12px; }
