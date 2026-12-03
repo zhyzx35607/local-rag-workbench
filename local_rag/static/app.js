@@ -47,11 +47,27 @@ const elements = {
   comparisonEvidenceA: document.querySelector('#comparison-evidence-a'),
   comparisonEvidenceB: document.querySelector('#comparison-evidence-b'),
   downloadComparison: document.querySelector('#download-comparison'),
+  tableUploadForm: document.querySelector('#table-upload-form'),
+  tableFile: document.querySelector('#table-file'),
+  tablePreviewButton: document.querySelector('#table-preview-button'),
+  tableFeedback: document.querySelector('#table-feedback'),
+  tableControls: document.querySelector('#table-controls'),
+  tableSheetLabel: document.querySelector('#table-sheet-label'),
+  tableSheet: document.querySelector('#table-sheet'),
+  tableSummary: document.querySelector('#table-summary'),
+  tableColumnMappings: document.querySelector('#table-column-mappings'),
+  tablePreview: document.querySelector('#table-preview'),
+  tableAskForm: document.querySelector('#table-ask-form'),
+  tableQuestion: document.querySelector('#table-question'),
+  tableAskButton: document.querySelector('#table-ask-button'),
+  tableAnswer: document.querySelector('#table-answer'),
 };
 
 let currentCollection = localStorage.getItem('local-rag-current-collection') || 'default';
 let currentComparisonMarkdown = '';
 let comparisonBusy = false;
+let currentTableFile = null;
+let currentTableId = null;
 
 function node(tag, className, text) {
   const element = document.createElement(tag);
@@ -121,6 +137,114 @@ function showEmpty(container, title, detail) {
   const empty = node('div', 'empty-state');
   empty.append(node('span', 'empty-icon', '⌕'), node('p', '', title), node('span', '', detail));
   container.replaceChildren(empty);
+}
+
+function renderTablePreview(preview) {
+  const sheets = preview.sheets || [];
+  elements.tableSheet.replaceChildren(...sheets.map((sheet) => {
+    const option = node('option', '', sheet);
+    option.value = sheet;
+    return option;
+  }));
+  elements.tableSheetLabel.hidden = sheets.length < 2;
+  elements.tableSheet.value = preview.sheet || sheets[0] || '';
+  elements.tableSummary.textContent = `${preview.row_count} rows · ${preview.columns.length} columns`;
+
+  elements.tableColumnMappings.replaceChildren(...preview.columns.map((column) => {
+    const label = node('label', 'table-column-mapping');
+    const heading = node('span', 'table-column-heading');
+    heading.append(node('strong', '', column.name), node('small', '', column.type || 'text'));
+    const input = node('input', 'table-column-alias');
+    input.type = 'text';
+    input.value = column.name;
+    input.dataset.sourceColumn = column.name;
+    input.setAttribute('aria-label', `Question name for ${column.name}`);
+    label.append(heading, input);
+    return label;
+  }));
+
+  const columns = preview.columns.map((column) => column.name);
+  const header = node('tr');
+  header.append(...columns.map((name) => {
+    const cell = node('th', '', name);
+    cell.scope = 'col';
+    return cell;
+  }));
+  const head = node('thead');
+  head.append(header);
+  const body = node('tbody');
+  (preview.preview || []).forEach((row) => {
+    const rowElement = node('tr');
+    rowElement.append(...columns.map((name) => node('td', '', row[name] ?? '')));
+    body.append(rowElement);
+  });
+  const table = node('table', 'table-preview-grid');
+  table.append(head, body);
+  elements.tablePreview.replaceChildren(table);
+  elements.tableControls.hidden = false;
+  elements.tableFeedback.hidden = true;
+}
+
+function showTableFeedback(message, kind = 'success') {
+  elements.tableFeedback.textContent = message;
+  elements.tableFeedback.dataset.kind = kind;
+  elements.tableFeedback.hidden = !message;
+}
+
+function renderTableAnswer(result) {
+  const content = document.createDocumentFragment();
+  content.append(node('p', 'table-answer-text', result.answer || 'No answer was returned.'));
+
+  if (result.calculation) {
+    const calculation = node('section', 'table-calculation');
+    calculation.append(node('h3', 'table-calculation-title', 'Executed calculation'));
+    const description = [result.calculation.operation, result.calculation.metric]
+      .filter(Boolean).join(' · ');
+    if (description) calculation.append(node('p', 'table-calculation-description', description));
+    if (result.calculation.parameters?.length) {
+      calculation.append(node('p', 'table-calculation-description', `Parameters: ${JSON.stringify(result.calculation.parameters)}`));
+    }
+    if (result.calculation.sql) calculation.append(node('pre', 'table-sql', result.calculation.sql));
+    content.append(calculation);
+  }
+
+  if (result.rows?.length) {
+    const columns = (result.columns || Object.keys(result.rows[0])).map((column) =>
+      typeof column === 'string' ? column : column.name,
+    );
+    const header = node('tr');
+    header.append(...columns.map((name) => node('th', '', name)));
+    const tableHead = node('thead');
+    tableHead.append(header);
+    const tableBody = node('tbody');
+    result.rows.forEach((row) => {
+      const rowElement = node('tr');
+      rowElement.append(...columns.map((name) => node('td', '', row[name] ?? '')));
+      tableBody.append(rowElement);
+    });
+    const table = node('table', 'table-preview-grid table-result-grid');
+    table.append(tableHead, tableBody);
+    const tableWrap = node('div', 'table-scroll');
+    tableWrap.append(table);
+    content.append(tableWrap);
+  }
+
+  if (result.csv_url) {
+    const download = node('a', 'button button-outline table-download', 'Download result CSV');
+    download.href = result.csv_url;
+    download.download = '';
+    content.append(download);
+  }
+
+  if (result.source_rows?.length) {
+    const sources = node('div', 'table-sources');
+    sources.append(node('h3', '', `Contributing source rows (${result.source_rows.length})`));
+    const sourceList = node('div', 'source-list');
+    sourceList.append(...result.source_rows.map((source) => makeSourceCard(source, true)));
+    sources.append(sourceList);
+    content.append(sources);
+  }
+  elements.tableAnswer.replaceChildren(content);
 }
 
 function renderStatus(status) {
@@ -450,6 +574,80 @@ elements.importForm.addEventListener('submit', async (event) => {
   } finally {
     elements.importProgress.hidden = true;
   setButtonBusy(elements.importButton, false, 'Import files');
+  }
+});
+
+elements.tableFile.addEventListener('change', () => {
+  currentTableFile = elements.tableFile.files?.[0] || null;
+  currentTableId = null;
+  elements.tableControls.hidden = true;
+  elements.tableAnswer.replaceChildren();
+  showTableFeedback('');
+});
+
+elements.tableUploadForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const file = elements.tableFile.files?.[0];
+  if (!file) return;
+  setButtonBusy(elements.tablePreviewButton, true, 'Reading table…');
+  elements.tableAnswer.replaceChildren();
+  elements.tableControls.hidden = true;
+  showTableFeedback('');
+  try {
+    const preview = await request(`/api/tables?filename=${encodeURIComponent(file.name)}`, {
+      method: 'POST',
+      body: file,
+    });
+    currentTableFile = file;
+    currentTableId = preview.table_id;
+    renderTablePreview(preview);
+  } catch (error) {
+    showTableFeedback(error.message, 'error');
+  } finally {
+    setButtonBusy(elements.tablePreviewButton, false, 'Preview table');
+  }
+});
+
+elements.tableSheet.addEventListener('change', async () => {
+  if (!currentTableId || !elements.tableSheet.value) return;
+  elements.tablePreview.replaceChildren(node('div', 'loading-state', 'Reading sheet…'));
+  try {
+    const preview = await request(
+      `/api/tables/${encodeURIComponent(currentTableId)}/preview?sheet=${encodeURIComponent(elements.tableSheet.value)}`,
+    );
+    renderTablePreview(preview);
+  } catch (error) {
+    showTableFeedback(error.message, 'error');
+  }
+});
+
+elements.tableAskForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const question = elements.tableQuestion.value.trim();
+  if (!currentTableId || !question) return;
+  const columnMapping = Object.fromEntries(
+    [...elements.tableColumnMappings.querySelectorAll('.table-column-alias')]
+      .map((input) => [input.value.trim(), input.dataset.sourceColumn])
+      .filter(([alias, sourceColumn]) => alias && alias !== sourceColumn),
+  );
+  setButtonBusy(elements.tableAskButton, true, 'Calculating…');
+  elements.tableAnswer.replaceChildren(node('div', 'loading-state', 'Calculating from source rows…'));
+  try {
+    const result = await request('/api/tables/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        table_id: currentTableId,
+        sheet: elements.tableSheet.value || null,
+        question,
+        column_mapping: columnMapping,
+      }),
+    });
+    renderTableAnswer(result);
+  } catch (error) {
+    elements.tableAnswer.replaceChildren(node('p', 'table-feedback table-feedback-error', error.message));
+  } finally {
+    setButtonBusy(elements.tableAskButton, false, 'Calculate answer');
   }
 });
 

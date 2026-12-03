@@ -17,6 +17,21 @@ The first command creates `demo` and indexes the example refund policy. Repeatin
 
 The workspace also lets you choose two indexed documents, enter a question, and select **Compare**. Each side retrieves evidence only from its selected document. Citations open the source passage, and **Download Markdown** saves the comparison. When a model endpoint is configured, the workspace can include a synthesis with citations from both documents. Without a configured model, it presents the evidence side by side and identifies an empty evidence side.
 
+## Exact answers from CSV and Excel
+
+Use the **Ask questions about a table** panel in the workspace to upload a CSV or Excel workbook, choose a worksheet, preview its rows, and rename columns for questions. Calculations run against the source data and show the SQL, contributing row links, and a downloadable result CSV. Document search and question answering remain available in the same workspace.
+
+The CLI supports totals, counts, averages, grouping, filters, and top-N questions. A workbook with multiple sheets requires an explicit selection.
+
+```sh
+uv run python -m rag_workbench.table_answers ask examples/table_answers/orders.xlsx \
+  --sheet Orders \
+  --question "What is total sales by region?" \
+  --out .smoke/table-answers
+```
+
+The command prints each regional total, the executed calculation, and source row numbers. The output directory contains `result.csv`. Use `--map revenue=Sales` to ask about a source column with a shorter name. Unsupported or ambiguous column references return a clarification. The workbook and CSV under `examples/table_answers/` are clearly labeled synthetic data.
+
 ## Scanned PDFs
 
 During upload, enable **Recognize scanned pages (OCR)** to index page images with local Tesseract. Upload progress reports the current file while OCR and indexing run. The resulting citations open the scanned page with recognized text; OCR word boxes are highlighted when available. Embedded PDF text remains usable, so mixed PDFs keep their selectable text and OCR only fills pages without text.

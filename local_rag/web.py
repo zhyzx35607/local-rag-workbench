@@ -8,12 +8,13 @@ import os
 import threading
 from io import BytesIO
 from pathlib import Path
+from uuid import uuid4
 from urllib.parse import quote
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .answer import answer_question
 from .document_compare import compare_documents
@@ -66,6 +67,13 @@ class FaqExportRequest(BaseModel):
     format: str
 
 
+class TableAskRequest(BaseModel):
+    table_id: str
+    question: str
+    sheet: str | None = None
+    column_mapping: dict[str, str] = Field(default_factory=dict)
+
+
 def database_path() -> str:
     configured = os.environ.get("LOCAL_RAG_DB")
     if configured:
@@ -74,19 +82,29 @@ def database_path() -> str:
 
 
 def create_app(db_path: str | Path | None = None) -> FastAPI:
-    collection = Collection(db_path or database_path())
+    database_file = Path(db_path or database_path()).expanduser()
+    collection = Collection(database_file)
+    table_directory = database_file.parent / f"{database_file.name}.tables"
     progress = {"active": False, "current": "", "completed": 0, "total": 0}
     last_import: dict[str, object] | None = None
     progress_lock = threading.Lock()
 
     app = FastAPI(title="Local RAG Workbench", docs_url=None, redoc_url=None)
     app.state.collection = collection
+    app.state.table_uploads = {}
+    app.state.table_results = {}
 
     def get_collection(name: str) -> Collection:
         try:
             return collection.for_collection(name)
         except (KeyError, ValueError) as error:
             raise HTTPException(status_code=404, detail=f"Collection not found: {name}") from error
+
+    def get_table(table_id: str) -> dict[str, object]:
+        table = app.state.table_uploads.get(table_id)
+        if table is None:
+            raise HTTPException(status_code=404, detail="Table upload not found. Upload the file again to continue.")
+        return table
 
     @app.get("/", include_in_schema=False)
     def index() -> HTMLResponse:
@@ -187,6 +205,124 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         finally:
             with progress_lock:
                 progress["active"] = False
+
+    @app.post("/api/tables")
+    async def upload_table(request: Request, filename: str = Query(..., min_length=1)) -> dict[str, object]:
+        from rag_workbench.table_answers import TableAnswerError, inspect_table
+
+        suffix = Path(filename).suffix.lower()
+        if suffix not in {".csv", ".xlsx"}:
+            raise HTTPException(status_code=400, detail="Choose a CSV or XLSX file")
+        content = await request.body()
+        if not content:
+            raise HTTPException(status_code=400, detail="The selected table is empty")
+
+        table_id = uuid4().hex
+        table_directory.mkdir(parents=True, exist_ok=True)
+        path = table_directory / f"{table_id}{suffix}"
+        path.write_bytes(content)
+        try:
+            preview = inspect_table(path)
+        except TableAnswerError as error:
+            path.unlink(missing_ok=True)
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+        table = {"path": path, "filename": Path(filename).name}
+        app.state.table_uploads[table_id] = table
+        return {"table_id": table_id, "filename": table["filename"], **preview}
+
+    @app.get("/api/tables/{table_id}/preview")
+    def preview_table(table_id: str, sheet: str | None = None) -> dict[str, object]:
+        from rag_workbench.table_answers import TableAnswerError, inspect_table
+
+        table = get_table(table_id)
+        try:
+            preview = inspect_table(table["path"], sheet=sheet)
+        except TableAnswerError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return {"table_id": table_id, "filename": table["filename"], **preview}
+
+    @app.post("/api/tables/ask")
+    def ask_table(request: TableAskRequest) -> dict[str, object]:
+        from rag_workbench.table_answers import TableAnswerError, answer_table
+
+        question = request.question.strip()
+        if not question:
+            raise HTTPException(status_code=400, detail="Enter a table question")
+        if len(question) > 2000:
+            raise HTTPException(status_code=400, detail="A question must be 2000 characters or fewer")
+        table = get_table(request.table_id)
+        result_id = uuid4().hex
+        result_directory = table_directory / "results" / result_id
+        try:
+            result = answer_table(
+                table["path"],
+                question,
+                sheet=request.sheet,
+                column_mapping=request.column_mapping,
+                out=result_directory,
+            )
+        except TableAnswerError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+        source_rows = result.get("source_rows", [])
+        app.state.table_results[result_id] = {
+            "csv_path": result.get("csv_path"),
+            "table_id": request.table_id,
+            "filename": table["filename"],
+            "sheet": result.get("sheet"),
+            "source_rows": {int(source["row"]): source for source in source_rows},
+        }
+        linked_sources = [
+            {
+                **source,
+                "id": f"{request.table_id}-{source['row']}",
+                "title": table["filename"],
+                "location": f"Row {source['row']}",
+                "url": f"/table-source/{result_id}/{source['row']}",
+                "excerpt": ", ".join(f"{name}: {value}" for name, value in source.get("values", {}).items()),
+            }
+            for source in source_rows
+        ]
+        return {
+            **{key: value for key, value in result.items() if key != "csv_path"},
+            "result_id": result_id,
+            "csv_url": f"/api/table-results/{result_id}.csv" if result.get("csv_path") else None,
+            "source_rows": linked_sources,
+        }
+
+    @app.get("/api/table-results/{result_id}.csv")
+    def download_table_result(result_id: str) -> FileResponse:
+        result = app.state.table_results.get(result_id)
+        if result is None or not result.get("csv_path"):
+            raise HTTPException(status_code=404, detail="Table result not found")
+        path = Path(result["csv_path"])
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="Table result file not found")
+        return FileResponse(path, media_type="text/csv", filename=f"table-answer-{result_id}.csv")
+
+    @app.get("/table-source/{result_id}/{row_number}", response_class=HTMLResponse, include_in_schema=False)
+    def table_source(result_id: str, row_number: int) -> HTMLResponse:
+        result = app.state.table_results.get(result_id)
+        source = result and result["source_rows"].get(row_number)
+        if source is None:
+            raise HTTPException(status_code=404, detail="Source row not found")
+        title = html.escape(str(result["filename"]))
+        sheet = html.escape(str(result.get("sheet") or "CSV"))
+        values = source.get("values", {})
+        cells = "".join(
+            f"<tr><th>{html.escape(str(name))}</th><td>{html.escape(str(value))}</td></tr>"
+            for name, value in values.items()
+        )
+        return HTMLResponse(
+            "<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
+            f"<title>Source row {row_number} · {title}</title>"
+            "<style>body{font:15px system-ui,sans-serif;max-width:800px;margin:48px auto;padding:0 20px;color:#17241f}"
+            "h1{font-size:24px}p{color:#68756c}table{width:100%;border-collapse:collapse;margin-top:22px}"
+            "th,td{text-align:left;padding:10px;border:1px solid #dfe5df}th{width:30%;background:#f4f6f3}</style>"
+            f"<body><main><p>{title} · {sheet}</p><h1>Source row {row_number}</h1>"
+            f"<table><tbody>{cells}</tbody></table></main></body></html>"
+        )
 
     @app.get("/api/search")
     def search(

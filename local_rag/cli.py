@@ -93,6 +93,14 @@ def _parser() -> argparse.ArgumentParser:
     faq_build_parser.add_argument("--out", type=Path, required=True, help="Output .html or .md file")
     faq_build_parser.add_argument("--source", action="append", default=[], help="Limit evidence to a document title or path; repeat to select multiple documents")
 
+    table_parser = commands.add_parser(
+        "table",
+        help="Ask exact questions about a CSV or Excel workbook",
+        add_help=False,
+    )
+    table_parser.add_argument("-h", "--help", dest="table_help", action="store_true")
+    table_parser.add_argument("table_arguments", nargs=argparse.REMAINDER)
+
     return parser
 
 
@@ -134,6 +142,12 @@ def _selected_document_ids(collection: Collection, names: list[str]) -> list[int
 def main(argv: list[str] | None = None) -> None:
     parser = _parser()
     args = parser.parse_args(argv)
+    if args.command == "table":
+        from rag_workbench.table_answers.__main__ import main as table_main
+
+        table_arguments = ["--help"] if args.table_help else args.table_arguments
+        table_main(table_arguments)
+        return
     database = Collection(database_path())
 
     try:
