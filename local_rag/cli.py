@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 import threading
 import webbrowser
 from pathlib import Path
@@ -209,7 +210,14 @@ def main(argv: list[str] | None = None) -> None:
                 names = {item["name"] for item in database.list_collections()}
                 if args.name not in names:
                     database.create_collection(args.name)
-                result = import_path(_collection(database, args.name), args.path)
+
+                def report_progress(current: str, completed: int, total: int) -> None:
+                    if current:
+                        print(f"[{completed}/{total}] Processed {current}", file=sys.stderr, flush=True)
+
+                result = import_path(
+                    _collection(database, args.name), args.path, report_progress
+                )
                 print(json.dumps(result, indent=2))
             elif args.collection_command == "remove":
                 result = _collection(database, args.name).remove_document(args.path)

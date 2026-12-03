@@ -271,6 +271,14 @@ async function refreshStatus() {
 
 function collectionChanged() {
   localStorage.setItem('local-rag-current-collection', currentCollection);
+  elements.answerArea.replaceChildren();
+  const answerPlaceholder = node('div', 'answer-placeholder');
+  answerPlaceholder.append(
+    node('span', 'answer-spark', '✳'),
+    node('p', '', 'Your answer will appear here with links to its source passages.'),
+  );
+  elements.answerArea.append(answerPlaceholder);
+  showEmpty(elements.searchResults, 'Search your imported passages', 'Results include the original document location.');
   window.dispatchEvent(new CustomEvent('collectionchange', { detail: { collection: currentCollection } }));
 }
 
@@ -335,10 +343,12 @@ async function refreshDocuments() {
   fillSelector(elements.documentA, previousA, 0);
   fillSelector(elements.documentB, previousB, 1);
   const previousFile = elements.filterFile.value;
+  const previousType = elements.filterType.value;
   const filePlaceholder = node('option', '', 'All files');
   filePlaceholder.value = '';
   elements.filterFile.replaceChildren(filePlaceholder);
   const typeValues = [...new Set(documents.map((document) => {
+    if (document.file_type) return String(document.file_type).toLowerCase().replace(/^\./, '');
     const path = document.path || document.title || '';
     return path.includes('.') ? path.split('.').pop().toLowerCase() : '';
   }).filter(Boolean))].sort();
@@ -354,6 +364,7 @@ async function refreshDocuments() {
     elements.filterType.append(option);
   });
   elements.filterFile.value = documents.some((document) => (document.path || document.title) === previousFile) ? previousFile : '';
+  elements.filterType.value = typeValues.includes(previousType) ? previousType : '';
 
   if (!documents.length) {
     showEmpty(elements.documentList, 'No indexed documents', 'Import one or more documents to build your collection.');

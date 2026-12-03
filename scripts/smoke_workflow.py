@@ -25,13 +25,14 @@ def cli_command() -> list[str]:
     return [sys.executable, "-m", "local_rag.cli"]
 
 
-def run_cli(command: list[str], environment: dict[str, str]) -> str:
+def run_cli(command: list[str], environment: dict[str, str], cwd: Path | None = None) -> str:
     result = subprocess.run(
         [*cli_command(), *command],
         check=True,
         capture_output=True,
         text=True,
         env=environment,
+        cwd=cwd,
     )
     return result.stdout
 
@@ -63,7 +64,7 @@ def available_port() -> int:
         return listener.getsockname()[1]
 
 
-def ask_cli(environment: dict[str, str], *filters: str) -> dict:
+def ask_cli(environment: dict[str, str], *filters: str, cwd: Path | None = None) -> dict:
     output = run_cli(
         [
             "ask",
@@ -74,6 +75,7 @@ def ask_cli(environment: dict[str, str], *filters: str) -> dict:
             *filters,
         ],
         environment,
+        cwd=cwd,
     )
     return json.loads(output)
 
@@ -130,6 +132,18 @@ def main() -> None:
             source["title"] != "refund-policy.md" for source in filtered["sources"]
         ):
             raise AssertionError(f"CLI source filters returned unexpected citations: {filtered}")
+        relative_filtered = ask_cli(
+            environment,
+            "--file",
+            "./documents/refund-policy.md",
+            "--type",
+            "md",
+            cwd=temporary_path,
+        )
+        if not relative_filtered["sources"] or any(
+            source["title"] != "refund-policy.md" for source in relative_filtered["sources"]
+        ):
+            raise AssertionError(f"relative file filter returned unexpected citations: {relative_filtered}")
 
         refund_file.write_text(
             "# Refund policy\n\nUnused items receive a full refund within 30 days. "

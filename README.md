@@ -15,6 +15,14 @@ rag-workbench serve
 
 The first command creates `demo` and indexes the example refund policy. Repeating `collection add` checks for changed files and reindexes only those documents. Import a different folder the same way. Use `collection remove demo path/to/file.md` to remove one document, and `collection list`, `rename`, or `delete` to manage collections. Supported files are PDF, Markdown, and plain text.
 
+Limit evidence by filename, extension, or file modification date when asking:
+
+```sh
+rag-workbench ask demo "What are the refund rules?" --file refund-policy.md --type md --after 2025-01-01 --before 2025-12-31 --format json
+```
+
+In the browser workspace, select a collection, import local files, and use the collection and source filters beside the question. The file list shows indexing progress and provides a remove action; citations remain links to the matching source passages.
+
 The workspace also lets you choose two indexed documents, enter a question, and select **Compare**. Each side retrieves evidence only from its selected document. Citations open the source passage, and **Download Markdown** saves the comparison. When a model endpoint is configured, the workspace can include a synthesis with citations from both documents. Without a configured model, it presents the evidence side by side and identifies an empty evidence side.
 
 ## Exact answers from CSV and Excel
