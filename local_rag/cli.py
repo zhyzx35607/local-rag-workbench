@@ -102,6 +102,8 @@ def _parser() -> argparse.ArgumentParser:
     table_parser.add_argument("-h", "--help", dest="table_help", action="store_true")
     table_parser.add_argument("table_arguments", nargs=argparse.REMAINDER)
 
+    commands.add_parser("batch-answers", help="Run and export saved question-set answer packs")
+
     return parser
 
 
@@ -141,8 +143,15 @@ def _selected_document_ids(collection: Collection, names: list[str]) -> list[int
 
 
 def main(argv: list[str] | None = None) -> None:
+    arguments = list(argv) if argv is not None else sys.argv[1:]
+    if arguments and arguments[0] == "batch-answers":
+        from rag_workbench.batch_answers.cli import main as batch_answers_main
+
+        batch_answers_main(arguments[1:])
+        return
+
     parser = _parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(arguments)
     if args.command == "table":
         from rag_workbench.table_answers.__main__ import main as table_main
 

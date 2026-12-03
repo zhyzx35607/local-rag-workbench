@@ -32,5 +32,9 @@ jobs:
         run: uv run --no-sync python scripts/faq_workflow.py
       - name: Exercise document comparison
         run: uv run --no-sync python scripts/compare_walkthrough.py
+      - name: Exercise batch answers
+        run: uv run --no-sync python scripts/smoke_batch_answers.py
       - name: Check installed command
         run: uv run --no-sync local-rag --help
+      - name: Check batch-answer command
+        run: uv run --no-sync batch-answers --help

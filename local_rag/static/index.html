@@ -44,6 +44,7 @@
       <nav class="workspace-nav" aria-label="Workspace views">
         <button id="show-workspace-view" class="workspace-nav-button is-active" type="button" aria-pressed="true">Document workspace</button>
         <button id="show-faq-view" class="workspace-nav-button" type="button" aria-pressed="false">FAQ Builder</button>
+        <button id="show-batch-answers-view" class="workspace-nav-button" type="button" aria-pressed="false">Batch answers</button>
       </nav>
 
       <section class="panel faq-builder-panel" id="faq-builder" aria-labelledby="faq-builder-title" hidden>
@@ -91,6 +92,55 @@
             <strong>Your FAQ will appear here</strong>
             <span>Choose source documents and build answers from your questions.</span>
           </div>
+        </div>
+      </section>
+
+      <section class="panel batch-answer-panel" id="batch-answers" aria-labelledby="batch-answers-title" hidden>
+        <div class="panel-heading batch-answer-heading">
+          <div>
+            <p class="eyebrow">CITED ANSWER PACK</p>
+            <h2 id="batch-answers-title">Answer a question set</h2>
+            <p class="batch-answer-copy">Run a YAML or JSON question set against the selected collection. Runs are saved with their evidence.</p>
+          </div>
+          <div class="batch-export-actions" id="batch-export-actions" hidden>
+            <button class="button button-outline" type="button" data-batch-export="markdown">Markdown</button>
+            <button class="button button-outline" type="button" data-batch-export="csv">CSV</button>
+            <button class="button button-outline" type="button" data-batch-export="html">HTML</button>
+          </div>
+        </div>
+
+        <form id="batch-answer-form" class="batch-answer-form">
+          <label class="batch-file-field" for="batch-question-set">
+            <span>Question set</span>
+            <input id="batch-question-set" type="file" accept=".yaml,.yml,.json,application/yaml,application/json" required>
+            <small>Use a top-level questions list and optional name, such as <code>name: Product questions</code> and <code>questions: ["What is the return period?"]</code>.</small>
+          </label>
+          <label class="batch-offline-option">
+            <input id="batch-offline" type="checkbox">
+            <span>Use local evidence only</span>
+          </label>
+          <button class="button button-green" id="batch-run-button" type="submit">Run question set</button>
+          <p id="batch-feedback" class="batch-feedback" role="status" hidden></p>
+        </form>
+
+        <div class="batch-answer-layout">
+          <aside class="batch-run-sidebar" aria-labelledby="batch-runs-title">
+            <div class="batch-sidebar-heading">
+              <h3 id="batch-runs-title">Saved runs</h3>
+              <button id="batch-refresh-runs" class="text-button" type="button">Refresh</button>
+            </div>
+            <div id="batch-run-list" class="batch-run-list" aria-live="polite">
+              <p class="faq-muted">Loading saved runs…</p>
+            </div>
+          </aside>
+          <section class="batch-run-detail" aria-label="Batch answer results">
+            <div id="batch-run-matrix" class="batch-run-matrix" aria-live="polite">
+              <div class="faq-empty-state">
+                <strong>No batch run selected</strong>
+                <span>Choose a question set to create a cited answer pack.</span>
+              </div>
+            </div>
+          </section>
         </div>
       </section>
 

@@ -61,6 +61,19 @@ const elements = {
   tableQuestion: document.querySelector('#table-question'),
   tableAskButton: document.querySelector('#table-ask-button'),
   tableAnswer: document.querySelector('#table-answer'),
+  showWorkspaceView: document.querySelector('#show-workspace-view'),
+  showFaqView: document.querySelector('#show-faq-view'),
+  showBatchAnswersView: document.querySelector('#show-batch-answers-view'),
+  batchPanel: document.querySelector('#batch-answers'),
+  batchQuestionSet: document.querySelector('#batch-question-set'),
+  batchOffline: document.querySelector('#batch-offline'),
+  batchAnswerForm: document.querySelector('#batch-answer-form'),
+  batchRunButton: document.querySelector('#batch-run-button'),
+  batchFeedback: document.querySelector('#batch-feedback'),
+  batchRunList: document.querySelector('#batch-run-list'),
+  batchRunMatrix: document.querySelector('#batch-run-matrix'),
+  batchRefreshRuns: document.querySelector('#batch-refresh-runs'),
+  batchExportActions: document.querySelector('#batch-export-actions'),
 };
 
 let currentCollection = localStorage.getItem('local-rag-current-collection') || 'default';
@@ -68,6 +81,9 @@ let currentComparisonMarkdown = '';
 let comparisonBusy = false;
 let currentTableFile = null;
 let currentTableId = null;
+let currentBatchRun = null;
+let batchRuns = [];
+let batchBusyIndex = null;
 
 function node(tag, className, text) {
   const element = document.createElement(tag);
@@ -280,6 +296,214 @@ function collectionChanged() {
   elements.answerArea.append(answerPlaceholder);
   showEmpty(elements.searchResults, 'Search your imported passages', 'Results include the original document location.');
   window.dispatchEvent(new CustomEvent('collectionchange', { detail: { collection: currentCollection } }));
+}
+
+function setWorkspaceView(view) {
+  const showFaq = view === 'faq';
+  const showBatch = view === 'batch';
+  document.querySelector('.workspace').classList.toggle('show-batch-answers', showBatch);
+  elements.batchPanel.hidden = !showBatch;
+  elements.showWorkspaceView.classList.toggle('is-active', !showFaq && !showBatch);
+  elements.showWorkspaceView.setAttribute('aria-pressed', String(!showFaq && !showBatch));
+  elements.showFaqView.classList.toggle('is-active', showFaq);
+  elements.showFaqView.setAttribute('aria-pressed', String(showFaq));
+  elements.showBatchAnswersView.classList.toggle('is-active', showBatch);
+  elements.showBatchAnswersView.setAttribute('aria-pressed', String(showBatch));
+  if (showBatch) {
+    document.querySelector('#page-title').textContent = 'Answer the same questions across your collection.';
+    document.querySelector('.welcome-row .eyebrow').textContent = 'BATCH ANSWERS';
+    document.querySelector('.welcome-copy').textContent = 'Save cited answers, rerun one question, and export the result.';
+    refreshBatchRuns().catch((error) => showBatchFeedback(error.message, 'error'));
+  } else if (!showFaq) {
+    document.querySelector('#page-title').textContent = 'Find the answer in your files.';
+    document.querySelector('.welcome-row .eyebrow').textContent = 'DOCUMENT WORKSPACE';
+    document.querySelector('.welcome-copy').textContent = 'Search your collection or ask a question. Every answer links back to its source.';
+  }
+}
+
+function showBatchFeedback(message, kind = 'success') {
+  elements.batchFeedback.textContent = message;
+  elements.batchFeedback.dataset.kind = kind;
+  elements.batchFeedback.hidden = !message;
+}
+
+function batchSourceLink(source, runCollection) {
+  const card = node('div', 'batch-source');
+  const title = source.title || source.document || 'Untitled source';
+  const location = formatLocation(source.location);
+  const sourceAnchor = node('a', 'batch-source-title', title);
+  sourceAnchor.href = source.url || `/source/${encodeURIComponent(source.id)}?collection=${encodeURIComponent(runCollection)}`;
+  sourceAnchor.target = '_blank';
+  sourceAnchor.rel = 'noreferrer';
+  card.append(sourceAnchor);
+  if (source.page) {
+    const pageAnchor = node('a', 'batch-page-link', `Page ${source.page}`);
+    pageAnchor.href = source.file_type === 'pdf'
+      ? `/source/${encodeURIComponent(source.id)}/pdf?collection=${encodeURIComponent(runCollection)}#page=${encodeURIComponent(source.page)}&toolbar=0&view=FitH`
+      : sourceAnchor.href;
+    pageAnchor.target = '_blank';
+    pageAnchor.rel = 'noreferrer';
+    card.append(pageAnchor);
+  } else {
+    card.append(node('span', 'batch-source-location', location));
+  }
+  if (source.excerpt) card.append(node('p', 'batch-source-excerpt', source.excerpt));
+  return card;
+}
+
+function renderBatchRuns() {
+  if (!batchRuns.length) {
+    elements.batchRunList.replaceChildren(node('p', 'faq-muted', 'No saved runs in this collection yet.'));
+    return;
+  }
+  elements.batchRunList.replaceChildren(...batchRuns.map((summary) => {
+    const button = node('button', 'batch-run-option');
+    button.type = 'button';
+    button.classList.toggle('is-selected', currentBatchRun?.id === summary.id);
+    button.append(
+      node('strong', '', summary.name || 'Question set'),
+      node('span', '', `${summary.count ?? summary.questions ?? 0} questions`),
+      node('small', '', summary.created_at || ''),
+    );
+    button.addEventListener('click', () => loadBatchRun(summary.id));
+    return button;
+  }));
+}
+
+function renderBatchRun(run) {
+  currentBatchRun = run;
+  elements.batchExportActions.hidden = !run;
+  renderBatchRuns();
+  if (!run || !Array.isArray(run.items)) {
+    elements.batchRunMatrix.replaceChildren(node('div', 'faq-empty-state', 'No batch run selected'));
+    return;
+  }
+  const heading = node('div', 'batch-result-heading');
+  heading.append(
+    node('h3', '', run.name || 'Question set'),
+    node('span', '', `${run.items.length} questions · ${run.created_at || ''}`),
+  );
+  const tableWrap = node('div', 'batch-table-wrap');
+  const table = node('table', 'batch-answer-table');
+  const thead = document.createElement('thead');
+  const header = document.createElement('tr');
+  ['Question', 'Answer', 'Evidence', ''].forEach((label) => header.append(node('th', '', label)));
+  thead.append(header);
+  const tbody = document.createElement('tbody');
+  run.items.forEach((item, index) => {
+    const row = document.createElement('tr');
+    row.append(node('th', 'batch-question-cell', item.question || `Question ${index + 1}`));
+
+    const answerCell = document.createElement('td');
+    const answer = node('p', 'batch-answer-text', item.answer || (item.unanswered ? 'No answer found in this collection.' : 'No answer returned.'));
+    answerCell.append(answer);
+    row.append(answerCell);
+
+    const evidenceCell = document.createElement('td');
+    const sources = Array.isArray(item.sources) ? item.sources : [];
+    const status = node('span', item.unanswered ? 'batch-state is-unanswered' : 'batch-state', item.unanswered ? 'Unanswered' : `${formatBatchConfidence(item.confidence)}`);
+    evidenceCell.append(status);
+    if (sources.length) {
+      const evidence = node('div', 'batch-evidence-list');
+      evidence.append(...sources.map((source) => batchSourceLink(source, run.collection)));
+      evidenceCell.append(evidence);
+    }
+    row.append(evidenceCell);
+
+    const actionCell = document.createElement('td');
+    const rerun = node('button', 'button button-outline batch-rerun-button', batchBusyIndex === index ? 'Rerunning…' : 'Rerun');
+    rerun.type = 'button';
+    rerun.disabled = batchBusyIndex !== null;
+    rerun.addEventListener('click', () => rerunBatchQuestion(index));
+    actionCell.append(rerun);
+    row.append(actionCell);
+    tbody.append(row);
+  });
+  table.append(thead, tbody);
+  tableWrap.append(table);
+  elements.batchRunMatrix.replaceChildren(heading, tableWrap);
+}
+
+function formatBatchConfidence(confidence) {
+  if (typeof confidence === 'number') {
+    const percent = confidence <= 1 ? confidence * 100 : confidence;
+    return `Confidence ${Math.round(percent)}%`;
+  }
+  if (typeof confidence === 'string' && confidence) return `Confidence ${confidence}`;
+  return 'Evidence-backed';
+}
+
+async function loadBatchRun(runId) {
+  const run = await request(`/api/batch-answers/${encodeURIComponent(runId)}?collection=${encodeURIComponent(currentCollection)}`);
+  renderBatchRun(run);
+}
+
+async function refreshBatchRuns() {
+  const payload = await request(`/api/batch-answers?collection=${encodeURIComponent(currentCollection)}`);
+  batchRuns = payload.runs || [];
+  if (currentBatchRun && currentBatchRun.collection !== currentCollection) currentBatchRun = null;
+  renderBatchRuns();
+  if (currentBatchRun && !batchRuns.some((item) => item.id === currentBatchRun.id)) currentBatchRun = null;
+  if (currentBatchRun) {
+    const updated = await request(`/api/batch-answers/${encodeURIComponent(currentBatchRun.id)}?collection=${encodeURIComponent(currentCollection)}`);
+    renderBatchRun(updated);
+  } else if (batchRuns.length) {
+    await loadBatchRun(batchRuns[0].id);
+  } else {
+    renderBatchRun(null);
+  }
+}
+
+async function rerunBatchQuestion(questionIndex) {
+  if (!currentBatchRun) return;
+  batchBusyIndex = questionIndex;
+  renderBatchRun(currentBatchRun);
+  showBatchFeedback('Rerunning this question against the selected collection…');
+  try {
+    const run = await request(`/api/batch-answers/${encodeURIComponent(currentBatchRun.id)}/questions/${questionIndex}/rerun`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ collection: currentCollection, offline: elements.batchOffline.checked }),
+    });
+    batchBusyIndex = null;
+    renderBatchRun(run);
+    showBatchFeedback('Question rerun and saved.');
+    await refreshBatchRuns();
+  } catch (error) {
+    batchBusyIndex = null;
+    renderBatchRun(currentBatchRun);
+    showBatchFeedback(error.message, 'error');
+  }
+}
+
+async function downloadBatchExport(format) {
+  if (!currentBatchRun) return;
+  showBatchFeedback(`Preparing ${format.toUpperCase()} export…`);
+  try {
+    const response = await fetch(
+      `/api/batch-answers/${encodeURIComponent(currentBatchRun.id)}/export?collection=${encodeURIComponent(currentCollection)}&format=${encodeURIComponent(format)}`,
+    );
+    if (!response.ok) {
+      let message = `Export failed (${response.status})`;
+      try {
+        const payload = await response.json();
+        message = payload.detail || message;
+      } catch {}
+      throw new Error(message);
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = node('a');
+    link.href = url;
+    link.download = `answer-pack.${format === 'markdown' ? 'md' : format}`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showBatchFeedback(`${format.toUpperCase()} answer pack downloaded.`);
+  } catch (error) {
+    showBatchFeedback(error.message, 'error');
+  }
 }
 
 async function refreshCollections() {
@@ -794,6 +1018,58 @@ elements.downloadComparison.addEventListener('click', () => {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+elements.showWorkspaceView.addEventListener('click', () => setWorkspaceView('workspace'));
+elements.showFaqView.addEventListener('click', () => setWorkspaceView('faq'));
+elements.showBatchAnswersView.addEventListener('click', () => {
+  document.querySelector('.workspace').classList.remove('show-faq-builder');
+  document.querySelector('#faq-builder').hidden = true;
+  setWorkspaceView('batch');
+});
+
+window.addEventListener('collectionchange', () => {
+  currentBatchRun = null;
+  batchRuns = [];
+  refreshBatchRuns().catch((error) => showBatchFeedback(error.message, 'error'));
+});
+
+elements.batchAnswerForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const file = elements.batchQuestionSet.files[0];
+  if (!file) return;
+  setButtonBusy(elements.batchRunButton, true, 'Running…');
+  showBatchFeedback('Reading the question set and retrieving evidence…');
+  try {
+    const questionSet = await file.text();
+    const run = await request('/api/batch-answers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        collection: currentCollection,
+        filename: file.name,
+        question_set: questionSet,
+        offline: elements.batchOffline.checked,
+      }),
+    });
+    elements.batchQuestionSet.value = '';
+    currentBatchRun = run;
+    showBatchFeedback(`Saved ${run.items.length} answers in “${run.name}”.`);
+    await refreshBatchRuns();
+  } catch (error) {
+    showBatchFeedback(error.message, 'error');
+  } finally {
+    setButtonBusy(elements.batchRunButton, false, 'Run question set');
+  }
+});
+
+elements.batchRefreshRuns.addEventListener('click', () => {
+  refreshBatchRuns().catch((error) => showBatchFeedback(error.message, 'error'));
+});
+
+elements.batchExportActions.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-batch-export]');
+  if (button) downloadBatchExport(button.dataset.batchExport);
 });
 
 async function initializeWorkspace() {

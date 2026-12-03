@@ -91,6 +91,22 @@ Replace `DOCUMENT_A_ID` and `DOCUMENT_B_ID` with the IDs shown by `local-rag doc
 
 The comparison retrieves passages independently for each document. It includes filenames, section references, and source links. `--evidence-only` skips model synthesis while preserving the evidence comparison and Markdown export.
 
+## Batch answers
+
+Run a JSON or YAML question set against a named collection. A directory passed to --collection is imported into a managed collection named after the directory. Each run and its citations are saved in the same SQLite database as the collection.
+
+    uv run batch-answers run examples/batch_answers/questions.yaml \
+      --collection examples/batch_answers/demo --offline \
+      --export /tmp/batch-answers.html
+
+The answer pack marks questions without relevant evidence as unanswered. Exports support .md, .csv, and .html. Markdown and HTML link directly to local source files, with PDF page links where available. To reopen or update a saved run, use batch-answers list --collection demo, batch-answers rerun RUN_ID QUESTION_NUMBER --collection demo, or batch-answers export RUN_ID --collection demo --format html --out answers.html.
+
+Run the end-to-end smoke command to execute the CLI with a temporary database and open its HTML report:
+
+    uv run python scripts/smoke_batch_answers.py
+
+The browser workspace has a Batch answers view. Choose a collection, upload a .yaml, .yml, or .json question set, then inspect saved runs, rerun an individual question, or download Markdown, CSV, and HTML.
+
 ## Cancellation policy walkthrough
 
 Run the walkthrough to import the two sample policies, compare their changed cancellation clause, open each source citation, and export a Markdown comparison:

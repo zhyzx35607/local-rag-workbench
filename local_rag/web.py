@@ -8,8 +8,8 @@ import os
 import threading
 from io import BytesIO
 from pathlib import Path
-from uuid import uuid4
 from urllib.parse import quote
+from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
@@ -72,6 +72,18 @@ class TableAskRequest(BaseModel):
     question: str
     sheet: str | None = None
     column_mapping: dict[str, str] = Field(default_factory=dict)
+
+
+class BatchAnswerRequest(BaseModel):
+    collection: str = "default"
+    filename: str = "questions.yaml"
+    question_set: str
+    offline: bool = False
+
+
+class BatchQuestionRerunRequest(BaseModel):
+    collection: str = "default"
+    offline: bool = False
 
 
 def database_path() -> str:
@@ -385,6 +397,86 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "content_type": "text/markdown;charset=utf-8",
             }
         raise HTTPException(status_code=400, detail="Format must be html or markdown")
+
+    @app.get("/api/batch-answers")
+    def batch_answer_runs(name: str = Query(default="default", alias="collection")) -> dict[str, object]:
+        from rag_workbench.batch_answers import list_runs
+
+        get_collection(name)
+        return {"runs": list_runs(collection.for_collection(name))}
+
+    @app.post("/api/batch-answers")
+    def create_batch_answer_run(request: BatchAnswerRequest) -> dict[str, object]:
+        from rag_workbench.batch_answers import parse_question_set, run_batch
+
+        selected = get_collection(request.collection)
+        try:
+            question_set = parse_question_set(request.question_set, request.filename)
+            return run_batch(
+                selected,
+                question_set["questions"],
+                name=question_set["name"],
+                offline=request.offline,
+            )
+        except (TypeError, ValueError) as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+    @app.get("/api/batch-answers/{run_id}")
+    def batch_answer_run(
+        run_id: str,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, object]:
+        from rag_workbench.batch_answers import get_run
+
+        selected = get_collection(name)
+        run = get_run(selected, run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="Batch run not found")
+        return run
+
+    @app.post("/api/batch-answers/{run_id}/questions/{question_index}/rerun")
+    def rerun_batch_answer_question(
+        run_id: str,
+        question_index: int,
+        request: BatchQuestionRerunRequest,
+    ) -> dict[str, object]:
+        from rag_workbench.batch_answers import rerun_question
+
+        selected = get_collection(request.collection)
+        try:
+            return rerun_question(selected, run_id, question_index, offline=request.offline)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+    @app.get("/api/batch-answers/{run_id}/export")
+    def export_batch_answer_run(
+        run_id: str,
+        format: str = Query(...),
+        name: str = Query(default="default", alias="collection"),
+    ) -> Response:
+        from rag_workbench.batch_answers import export_run, get_run
+
+        selected = get_collection(name)
+        run = get_run(selected, run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="Batch run not found")
+        try:
+            content = export_run(run, format)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        content_types = {
+            "markdown": ("text/markdown; charset=utf-8", "answer-pack.md"),
+            "md": ("text/markdown; charset=utf-8", "answer-pack.md"),
+            "csv": ("text/csv; charset=utf-8", "answer-pack.csv"),
+            "html": ("text/html; charset=utf-8", "answer-pack.html"),
+            "htm": ("text/html; charset=utf-8", "answer-pack.html"),
+        }
+        content_type, filename = content_types[format.lower()]
+        return Response(
+            content,
+            media_type=content_type,
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
     @app.post("/api/compare")
     def compare(request: CompareRequest) -> dict[str, object]:
