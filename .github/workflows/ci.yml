@@ -36,3 +36,5 @@ jobs:
         run: uv run --no-sync python scripts/smoke-study-cards.py
       - name: Check installed command
         run: uv run --no-sync local-rag --help
+      - name: Check batch-answer command
+        run: uv run --no-sync batch-answers --help

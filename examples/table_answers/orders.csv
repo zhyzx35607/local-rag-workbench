@@ -1,0 +1,9 @@
+Order ID,Region,Sales,Units,Channel
+1001,North,1200.50,3,Web
+1002,South,850.00,2,Retail
+1003,East,2100.00,5,Web
+1004,West,450.25,1,Retail
+1005,North,675.00,2,Web
+1006,South,1250.00,4,Partner
+1007,East,990.00,2,Retail
+1008,West,1650.00,3,Partner

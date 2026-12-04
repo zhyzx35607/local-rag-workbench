@@ -10,8 +10,11 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
 dependencies = [
+  "duckdb>=1.2,<2",
   "fastapi>=0.115,<1",
+  "openpyxl>=3.1,<4",
   "pypdf>=5,<7",
+  "PyYAML>=6,<7",
   "uvicorn[standard]>=0.30,<1",
 ]
 
@@ -29,6 +32,7 @@ dev = ["pytest>=8,<9"]
 local-rag = "local_rag.cli:main"
 rag-workbench = "local_rag.cli:main"
 rag-workbench-ocr = "rag_workbench.ocr_ingest:main"
+batch-answers = "rag_workbench.batch_answers.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["local_rag", "rag_workbench"]

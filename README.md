@@ -15,6 +15,14 @@ rag-workbench serve
 
 The first command creates `demo` and indexes the example refund policy. Repeating `collection add` checks for changed files and reindexes only those documents. Import a different folder the same way. Use `collection remove demo path/to/file.md` to remove one document, and `collection list`, `rename`, or `delete` to manage collections. Supported files are PDF, Markdown, and plain text.
 
+Limit evidence by filename, extension, or file modification date when asking:
+
+```sh
+rag-workbench ask demo "What are the refund rules?" --file refund-policy.md --type md --after 2025-01-01 --before 2025-12-31 --format json
+```
+
+In the browser workspace, select a collection, import local files, and use the collection and source filters beside the question. The file list shows indexing progress and provides a remove action; citations remain links to the matching source passages.
+
 The workspace also lets you choose two indexed documents, enter a question, and select **Compare**. Each side retrieves evidence only from its selected document. Citations open the source passage, and **Download Markdown** saves the comparison. When a model endpoint is configured, the workspace can include a synthesis with citations from both documents. Without a configured model, it presents the evidence side by side and identifies an empty evidence side.
 
 ## Build a source-linked study deck
@@ -79,6 +87,22 @@ uv run local-rag compare DOCUMENT_A_ID DOCUMENT_B_ID "What cancellation fee appl
 Replace `DOCUMENT_A_ID` and `DOCUMENT_B_ID` with the IDs shown by `local-rag documents`.
 
 The comparison retrieves passages independently for each document. It includes filenames, section references, and source links. `--evidence-only` skips model synthesis while preserving the evidence comparison and Markdown export.
+
+## Batch answers
+
+Run a JSON or YAML question set against a named collection. A directory passed to --collection is imported into a managed collection named after the directory. Each run and its citations are saved in the same SQLite database as the collection.
+
+    uv run batch-answers run examples/batch_answers/questions.yaml \
+      --collection examples/batch_answers/demo --offline \
+      --export /tmp/batch-answers.html
+
+The answer pack marks questions without relevant evidence as unanswered. Exports support .md, .csv, and .html. Markdown and HTML link directly to local source files, with PDF page links where available. To reopen or update a saved run, use batch-answers list --collection demo, batch-answers rerun RUN_ID QUESTION_NUMBER --collection demo, or batch-answers export RUN_ID --collection demo --format html --out answers.html.
+
+Run the end-to-end smoke command to execute the CLI with a temporary database and open its HTML report:
+
+    uv run python scripts/smoke_batch_answers.py
+
+The browser workspace has a Batch answers view. Choose a collection, upload a .yaml, .yml, or .json question set, then inspect saved runs, rerun an individual question, or download Markdown, CSV, and HTML.
 
 ## Cancellation policy walkthrough
 

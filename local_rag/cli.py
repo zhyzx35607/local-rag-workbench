@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 import threading
 import webbrowser
 from pathlib import Path
@@ -142,8 +143,21 @@ def _selected_document_ids(collection: Collection, names: list[str]) -> list[int
 
 
 def main(argv: list[str] | None = None) -> None:
+    arguments = list(argv) if argv is not None else sys.argv[1:]
+    if arguments and arguments[0] == "batch-answers":
+        from rag_workbench.batch_answers.cli import main as batch_answers_main
+
+        batch_answers_main(arguments[1:])
+        return
+
     parser = _parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(arguments)
+    if args.command == "table":
+        from rag_workbench.table_answers.__main__ import main as table_main
+
+        table_arguments = ["--help"] if args.table_help else args.table_arguments
+        table_main(table_arguments)
+        return
     database = Collection(database_path())
 
     try:
@@ -205,7 +219,14 @@ def main(argv: list[str] | None = None) -> None:
                 names = {item["name"] for item in database.list_collections()}
                 if args.name not in names:
                     database.create_collection(args.name)
-                result = import_path(_collection(database, args.name), args.path)
+
+                def report_progress(current: str, completed: int, total: int) -> None:
+                    if current:
+                        print(f"[{completed}/{total}] Processed {current}", file=sys.stderr, flush=True)
+
+                result = import_path(
+                    _collection(database, args.name), args.path, report_progress
+                )
                 print(json.dumps(result, indent=2))
             elif args.collection_command == "remove":
                 result = _collection(database, args.name).remove_document(args.path)

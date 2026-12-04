@@ -452,8 +452,15 @@ class Collection:
                 parameters.append(document_id)
             if file:
                 where.append("(d.path = ? OR d.title = ? OR d.path LIKE ? ESCAPE '\\')")
-                escaped_file = file.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-                parameters.extend([file, file, f"%/{escaped_file}"])
+                file_path = Path(file).expanduser()
+                file_value = file_path.as_posix()
+                canonical_path = (
+                    str(file_path.resolve())
+                    if file_path.is_absolute() or len(file_path.parts) > 1
+                    else file
+                )
+                escaped_file = file_value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                parameters.extend([canonical_path, file, f"%/{escaped_file}"])
             if file_type:
                 where.append("d.file_type = ?")
                 parameters.append(file_type.lower().lstrip("."))

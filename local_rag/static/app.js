@@ -47,11 +47,43 @@ const elements = {
   comparisonEvidenceA: document.querySelector('#comparison-evidence-a'),
   comparisonEvidenceB: document.querySelector('#comparison-evidence-b'),
   downloadComparison: document.querySelector('#download-comparison'),
+  tableUploadForm: document.querySelector('#table-upload-form'),
+  tableFile: document.querySelector('#table-file'),
+  tablePreviewButton: document.querySelector('#table-preview-button'),
+  tableFeedback: document.querySelector('#table-feedback'),
+  tableControls: document.querySelector('#table-controls'),
+  tableSheetLabel: document.querySelector('#table-sheet-label'),
+  tableSheet: document.querySelector('#table-sheet'),
+  tableSummary: document.querySelector('#table-summary'),
+  tableColumnMappings: document.querySelector('#table-column-mappings'),
+  tablePreview: document.querySelector('#table-preview'),
+  tableAskForm: document.querySelector('#table-ask-form'),
+  tableQuestion: document.querySelector('#table-question'),
+  tableAskButton: document.querySelector('#table-ask-button'),
+  tableAnswer: document.querySelector('#table-answer'),
+  showWorkspaceView: document.querySelector('#show-workspace-view'),
+  showFaqView: document.querySelector('#show-faq-view'),
+  showBatchAnswersView: document.querySelector('#show-batch-answers-view'),
+  batchPanel: document.querySelector('#batch-answers'),
+  batchQuestionSet: document.querySelector('#batch-question-set'),
+  batchOffline: document.querySelector('#batch-offline'),
+  batchAnswerForm: document.querySelector('#batch-answer-form'),
+  batchRunButton: document.querySelector('#batch-run-button'),
+  batchFeedback: document.querySelector('#batch-feedback'),
+  batchRunList: document.querySelector('#batch-run-list'),
+  batchRunMatrix: document.querySelector('#batch-run-matrix'),
+  batchRefreshRuns: document.querySelector('#batch-refresh-runs'),
+  batchExportActions: document.querySelector('#batch-export-actions'),
 };
 
 let currentCollection = localStorage.getItem('local-rag-current-collection') || 'default';
 let currentComparisonMarkdown = '';
 let comparisonBusy = false;
+let currentTableFile = null;
+let currentTableId = null;
+let currentBatchRun = null;
+let batchRuns = [];
+let batchBusyIndex = null;
 
 function node(tag, className, text) {
   const element = document.createElement(tag);
@@ -123,6 +155,114 @@ function showEmpty(container, title, detail) {
   container.replaceChildren(empty);
 }
 
+function renderTablePreview(preview) {
+  const sheets = preview.sheets || [];
+  elements.tableSheet.replaceChildren(...sheets.map((sheet) => {
+    const option = node('option', '', sheet);
+    option.value = sheet;
+    return option;
+  }));
+  elements.tableSheetLabel.hidden = sheets.length < 2;
+  elements.tableSheet.value = preview.sheet || sheets[0] || '';
+  elements.tableSummary.textContent = `${preview.row_count} rows · ${preview.columns.length} columns`;
+
+  elements.tableColumnMappings.replaceChildren(...preview.columns.map((column) => {
+    const label = node('label', 'table-column-mapping');
+    const heading = node('span', 'table-column-heading');
+    heading.append(node('strong', '', column.name), node('small', '', column.type || 'text'));
+    const input = node('input', 'table-column-alias');
+    input.type = 'text';
+    input.value = column.name;
+    input.dataset.sourceColumn = column.name;
+    input.setAttribute('aria-label', `Question name for ${column.name}`);
+    label.append(heading, input);
+    return label;
+  }));
+
+  const columns = preview.columns.map((column) => column.name);
+  const header = node('tr');
+  header.append(...columns.map((name) => {
+    const cell = node('th', '', name);
+    cell.scope = 'col';
+    return cell;
+  }));
+  const head = node('thead');
+  head.append(header);
+  const body = node('tbody');
+  (preview.preview || []).forEach((row) => {
+    const rowElement = node('tr');
+    rowElement.append(...columns.map((name) => node('td', '', row[name] ?? '')));
+    body.append(rowElement);
+  });
+  const table = node('table', 'table-preview-grid');
+  table.append(head, body);
+  elements.tablePreview.replaceChildren(table);
+  elements.tableControls.hidden = false;
+  elements.tableFeedback.hidden = true;
+}
+
+function showTableFeedback(message, kind = 'success') {
+  elements.tableFeedback.textContent = message;
+  elements.tableFeedback.dataset.kind = kind;
+  elements.tableFeedback.hidden = !message;
+}
+
+function renderTableAnswer(result) {
+  const content = document.createDocumentFragment();
+  content.append(node('p', 'table-answer-text', result.answer || 'No answer was returned.'));
+
+  if (result.calculation) {
+    const calculation = node('section', 'table-calculation');
+    calculation.append(node('h3', 'table-calculation-title', 'Executed calculation'));
+    const description = [result.calculation.operation, result.calculation.metric]
+      .filter(Boolean).join(' · ');
+    if (description) calculation.append(node('p', 'table-calculation-description', description));
+    if (result.calculation.parameters?.length) {
+      calculation.append(node('p', 'table-calculation-description', `Parameters: ${JSON.stringify(result.calculation.parameters)}`));
+    }
+    if (result.calculation.sql) calculation.append(node('pre', 'table-sql', result.calculation.sql));
+    content.append(calculation);
+  }
+
+  if (result.rows?.length) {
+    const columns = (result.columns || Object.keys(result.rows[0])).map((column) =>
+      typeof column === 'string' ? column : column.name,
+    );
+    const header = node('tr');
+    header.append(...columns.map((name) => node('th', '', name)));
+    const tableHead = node('thead');
+    tableHead.append(header);
+    const tableBody = node('tbody');
+    result.rows.forEach((row) => {
+      const rowElement = node('tr');
+      rowElement.append(...columns.map((name) => node('td', '', row[name] ?? '')));
+      tableBody.append(rowElement);
+    });
+    const table = node('table', 'table-preview-grid table-result-grid');
+    table.append(tableHead, tableBody);
+    const tableWrap = node('div', 'table-scroll');
+    tableWrap.append(table);
+    content.append(tableWrap);
+  }
+
+  if (result.csv_url) {
+    const download = node('a', 'button button-outline table-download', 'Download result CSV');
+    download.href = result.csv_url;
+    download.download = '';
+    content.append(download);
+  }
+
+  if (result.source_rows?.length) {
+    const sources = node('div', 'table-sources');
+    sources.append(node('h3', '', `Contributing source rows (${result.source_rows.length})`));
+    const sourceList = node('div', 'source-list');
+    sourceList.append(...result.source_rows.map((source) => makeSourceCard(source, true)));
+    sources.append(sourceList);
+    content.append(sources);
+  }
+  elements.tableAnswer.replaceChildren(content);
+}
+
 function renderStatus(status) {
   elements.connection.textContent = 'Connected';
   elements.connection.dataset.state = 'ready';
@@ -147,7 +287,223 @@ async function refreshStatus() {
 
 function collectionChanged() {
   localStorage.setItem('local-rag-current-collection', currentCollection);
+  elements.answerArea.replaceChildren();
+  const answerPlaceholder = node('div', 'answer-placeholder');
+  answerPlaceholder.append(
+    node('span', 'answer-spark', '✳'),
+    node('p', '', 'Your answer will appear here with links to its source passages.'),
+  );
+  elements.answerArea.append(answerPlaceholder);
+  showEmpty(elements.searchResults, 'Search your imported passages', 'Results include the original document location.');
   window.dispatchEvent(new CustomEvent('collectionchange', { detail: { collection: currentCollection } }));
+}
+
+function setWorkspaceView(view) {
+  const showFaq = view === 'faq';
+  const showBatch = view === 'batch';
+  document.querySelector('.workspace').classList.toggle('show-batch-answers', showBatch);
+  elements.batchPanel.hidden = !showBatch;
+  elements.showWorkspaceView.classList.toggle('is-active', !showFaq && !showBatch);
+  elements.showWorkspaceView.setAttribute('aria-pressed', String(!showFaq && !showBatch));
+  elements.showFaqView.classList.toggle('is-active', showFaq);
+  elements.showFaqView.setAttribute('aria-pressed', String(showFaq));
+  elements.showBatchAnswersView.classList.toggle('is-active', showBatch);
+  elements.showBatchAnswersView.setAttribute('aria-pressed', String(showBatch));
+  if (showBatch) {
+    document.querySelector('#page-title').textContent = 'Answer the same questions across your collection.';
+    document.querySelector('.welcome-row .eyebrow').textContent = 'BATCH ANSWERS';
+    document.querySelector('.welcome-copy').textContent = 'Save cited answers, rerun one question, and export the result.';
+    refreshBatchRuns().catch((error) => showBatchFeedback(error.message, 'error'));
+  } else if (!showFaq) {
+    document.querySelector('#page-title').textContent = 'Find the answer in your files.';
+    document.querySelector('.welcome-row .eyebrow').textContent = 'DOCUMENT WORKSPACE';
+    document.querySelector('.welcome-copy').textContent = 'Search your collection or ask a question. Every answer links back to its source.';
+  }
+}
+
+function showBatchFeedback(message, kind = 'success') {
+  elements.batchFeedback.textContent = message;
+  elements.batchFeedback.dataset.kind = kind;
+  elements.batchFeedback.hidden = !message;
+}
+
+function batchSourceLink(source, runCollection) {
+  const card = node('div', 'batch-source');
+  const title = source.title || source.document || 'Untitled source';
+  const location = formatLocation(source.location);
+  const sourceAnchor = node('a', 'batch-source-title', title);
+  sourceAnchor.href = source.url || `/source/${encodeURIComponent(source.id)}?collection=${encodeURIComponent(runCollection)}`;
+  sourceAnchor.target = '_blank';
+  sourceAnchor.rel = 'noreferrer';
+  card.append(sourceAnchor);
+  if (source.page) {
+    const pageAnchor = node('a', 'batch-page-link', `Page ${source.page}`);
+    pageAnchor.href = source.file_type === 'pdf'
+      ? `/source/${encodeURIComponent(source.id)}/pdf?collection=${encodeURIComponent(runCollection)}#page=${encodeURIComponent(source.page)}&toolbar=0&view=FitH`
+      : sourceAnchor.href;
+    pageAnchor.target = '_blank';
+    pageAnchor.rel = 'noreferrer';
+    card.append(pageAnchor);
+  } else {
+    card.append(node('span', 'batch-source-location', location));
+  }
+  if (source.excerpt) card.append(node('p', 'batch-source-excerpt', source.excerpt));
+  return card;
+}
+
+function renderBatchRuns() {
+  if (!batchRuns.length) {
+    elements.batchRunList.replaceChildren(node('p', 'faq-muted', 'No saved runs in this collection yet.'));
+    return;
+  }
+  elements.batchRunList.replaceChildren(...batchRuns.map((summary) => {
+    const button = node('button', 'batch-run-option');
+    button.type = 'button';
+    button.classList.toggle('is-selected', currentBatchRun?.id === summary.id);
+    button.append(
+      node('strong', '', summary.name || 'Question set'),
+      node('span', '', `${summary.count ?? summary.questions ?? 0} questions`),
+      node('small', '', summary.created_at || ''),
+    );
+    button.addEventListener('click', () => loadBatchRun(summary.id));
+    return button;
+  }));
+}
+
+function renderBatchRun(run) {
+  currentBatchRun = run;
+  elements.batchExportActions.hidden = !run;
+  renderBatchRuns();
+  if (!run || !Array.isArray(run.items)) {
+    elements.batchRunMatrix.replaceChildren(node('div', 'faq-empty-state', 'No batch run selected'));
+    return;
+  }
+  const heading = node('div', 'batch-result-heading');
+  heading.append(
+    node('h3', '', run.name || 'Question set'),
+    node('span', '', `${run.items.length} questions · ${run.created_at || ''}`),
+  );
+  const tableWrap = node('div', 'batch-table-wrap');
+  const table = node('table', 'batch-answer-table');
+  const thead = document.createElement('thead');
+  const header = document.createElement('tr');
+  ['Question', 'Answer', 'Evidence', ''].forEach((label) => header.append(node('th', '', label)));
+  thead.append(header);
+  const tbody = document.createElement('tbody');
+  run.items.forEach((item, index) => {
+    const row = document.createElement('tr');
+    row.append(node('th', 'batch-question-cell', item.question || `Question ${index + 1}`));
+
+    const answerCell = document.createElement('td');
+    const answer = node('p', 'batch-answer-text', item.answer || (item.unanswered ? 'No answer found in this collection.' : 'No answer returned.'));
+    answerCell.append(answer);
+    row.append(answerCell);
+
+    const evidenceCell = document.createElement('td');
+    const sources = Array.isArray(item.sources) ? item.sources : [];
+    const status = node('span', item.unanswered ? 'batch-state is-unanswered' : 'batch-state', item.unanswered ? 'Unanswered' : `${formatBatchConfidence(item.confidence)}`);
+    evidenceCell.append(status);
+    if (sources.length) {
+      const evidence = node('div', 'batch-evidence-list');
+      evidence.append(...sources.map((source) => batchSourceLink(source, run.collection)));
+      evidenceCell.append(evidence);
+    }
+    row.append(evidenceCell);
+
+    const actionCell = document.createElement('td');
+    const rerun = node('button', 'button button-outline batch-rerun-button', batchBusyIndex === index ? 'Rerunning…' : 'Rerun');
+    rerun.type = 'button';
+    rerun.disabled = batchBusyIndex !== null;
+    rerun.addEventListener('click', () => rerunBatchQuestion(index));
+    actionCell.append(rerun);
+    row.append(actionCell);
+    tbody.append(row);
+  });
+  table.append(thead, tbody);
+  tableWrap.append(table);
+  elements.batchRunMatrix.replaceChildren(heading, tableWrap);
+}
+
+function formatBatchConfidence(confidence) {
+  if (typeof confidence === 'number') {
+    const percent = confidence <= 1 ? confidence * 100 : confidence;
+    return `Confidence ${Math.round(percent)}%`;
+  }
+  if (typeof confidence === 'string' && confidence) return `Confidence ${confidence}`;
+  return 'Evidence-backed';
+}
+
+async function loadBatchRun(runId) {
+  const run = await request(`/api/batch-answers/${encodeURIComponent(runId)}?collection=${encodeURIComponent(currentCollection)}`);
+  renderBatchRun(run);
+}
+
+async function refreshBatchRuns() {
+  const payload = await request(`/api/batch-answers?collection=${encodeURIComponent(currentCollection)}`);
+  batchRuns = payload.runs || [];
+  if (currentBatchRun && currentBatchRun.collection !== currentCollection) currentBatchRun = null;
+  renderBatchRuns();
+  if (currentBatchRun && !batchRuns.some((item) => item.id === currentBatchRun.id)) currentBatchRun = null;
+  if (currentBatchRun) {
+    const updated = await request(`/api/batch-answers/${encodeURIComponent(currentBatchRun.id)}?collection=${encodeURIComponent(currentCollection)}`);
+    renderBatchRun(updated);
+  } else if (batchRuns.length) {
+    await loadBatchRun(batchRuns[0].id);
+  } else {
+    renderBatchRun(null);
+  }
+}
+
+async function rerunBatchQuestion(questionIndex) {
+  if (!currentBatchRun) return;
+  batchBusyIndex = questionIndex;
+  renderBatchRun(currentBatchRun);
+  showBatchFeedback('Rerunning this question against the selected collection…');
+  try {
+    const run = await request(`/api/batch-answers/${encodeURIComponent(currentBatchRun.id)}/questions/${questionIndex}/rerun`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ collection: currentCollection, offline: elements.batchOffline.checked }),
+    });
+    batchBusyIndex = null;
+    renderBatchRun(run);
+    showBatchFeedback('Question rerun and saved.');
+    await refreshBatchRuns();
+  } catch (error) {
+    batchBusyIndex = null;
+    renderBatchRun(currentBatchRun);
+    showBatchFeedback(error.message, 'error');
+  }
+}
+
+async function downloadBatchExport(format) {
+  if (!currentBatchRun) return;
+  showBatchFeedback(`Preparing ${format.toUpperCase()} export…`);
+  try {
+    const response = await fetch(
+      `/api/batch-answers/${encodeURIComponent(currentBatchRun.id)}/export?collection=${encodeURIComponent(currentCollection)}&format=${encodeURIComponent(format)}`,
+    );
+    if (!response.ok) {
+      let message = `Export failed (${response.status})`;
+      try {
+        const payload = await response.json();
+        message = payload.detail || message;
+      } catch {}
+      throw new Error(message);
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = node('a');
+    link.href = url;
+    link.download = `answer-pack.${format === 'markdown' ? 'md' : format}`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showBatchFeedback(`${format.toUpperCase()} answer pack downloaded.`);
+  } catch (error) {
+    showBatchFeedback(error.message, 'error');
+  }
 }
 
 async function refreshCollections() {
@@ -211,10 +567,12 @@ async function refreshDocuments() {
   fillSelector(elements.documentA, previousA, 0);
   fillSelector(elements.documentB, previousB, 1);
   const previousFile = elements.filterFile.value;
+  const previousType = elements.filterType.value;
   const filePlaceholder = node('option', '', 'All files');
   filePlaceholder.value = '';
   elements.filterFile.replaceChildren(filePlaceholder);
   const typeValues = [...new Set(documents.map((document) => {
+    if (document.file_type) return String(document.file_type).toLowerCase().replace(/^\./, '');
     const path = document.path || document.title || '';
     return path.includes('.') ? path.split('.').pop().toLowerCase() : '';
   }).filter(Boolean))].sort();
@@ -230,6 +588,7 @@ async function refreshDocuments() {
     elements.filterType.append(option);
   });
   elements.filterFile.value = documents.some((document) => (document.path || document.title) === previousFile) ? previousFile : '';
+  elements.filterType.value = typeValues.includes(previousType) ? previousType : '';
 
   if (!documents.length) {
     showEmpty(elements.documentList, 'No indexed documents', 'Import one or more documents to build your collection.');
@@ -453,6 +812,80 @@ elements.importForm.addEventListener('submit', async (event) => {
   }
 });
 
+elements.tableFile.addEventListener('change', () => {
+  currentTableFile = elements.tableFile.files?.[0] || null;
+  currentTableId = null;
+  elements.tableControls.hidden = true;
+  elements.tableAnswer.replaceChildren();
+  showTableFeedback('');
+});
+
+elements.tableUploadForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const file = elements.tableFile.files?.[0];
+  if (!file) return;
+  setButtonBusy(elements.tablePreviewButton, true, 'Reading table…');
+  elements.tableAnswer.replaceChildren();
+  elements.tableControls.hidden = true;
+  showTableFeedback('');
+  try {
+    const preview = await request(`/api/tables?filename=${encodeURIComponent(file.name)}`, {
+      method: 'POST',
+      body: file,
+    });
+    currentTableFile = file;
+    currentTableId = preview.table_id;
+    renderTablePreview(preview);
+  } catch (error) {
+    showTableFeedback(error.message, 'error');
+  } finally {
+    setButtonBusy(elements.tablePreviewButton, false, 'Preview table');
+  }
+});
+
+elements.tableSheet.addEventListener('change', async () => {
+  if (!currentTableId || !elements.tableSheet.value) return;
+  elements.tablePreview.replaceChildren(node('div', 'loading-state', 'Reading sheet…'));
+  try {
+    const preview = await request(
+      `/api/tables/${encodeURIComponent(currentTableId)}/preview?sheet=${encodeURIComponent(elements.tableSheet.value)}`,
+    );
+    renderTablePreview(preview);
+  } catch (error) {
+    showTableFeedback(error.message, 'error');
+  }
+});
+
+elements.tableAskForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const question = elements.tableQuestion.value.trim();
+  if (!currentTableId || !question) return;
+  const columnMapping = Object.fromEntries(
+    [...elements.tableColumnMappings.querySelectorAll('.table-column-alias')]
+      .map((input) => [input.value.trim(), input.dataset.sourceColumn])
+      .filter(([alias, sourceColumn]) => alias && alias !== sourceColumn),
+  );
+  setButtonBusy(elements.tableAskButton, true, 'Calculating…');
+  elements.tableAnswer.replaceChildren(node('div', 'loading-state', 'Calculating from source rows…'));
+  try {
+    const result = await request('/api/tables/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        table_id: currentTableId,
+        sheet: elements.tableSheet.value || null,
+        question,
+        column_mapping: columnMapping,
+      }),
+    });
+    renderTableAnswer(result);
+  } catch (error) {
+    elements.tableAnswer.replaceChildren(node('p', 'table-feedback table-feedback-error', error.message));
+  } finally {
+    setButtonBusy(elements.tableAskButton, false, 'Calculate answer');
+  }
+});
+
 elements.searchForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const query = elements.searchQuery.value.trim();
@@ -585,6 +1018,58 @@ elements.downloadComparison.addEventListener('click', () => {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+elements.showWorkspaceView.addEventListener('click', () => setWorkspaceView('workspace'));
+elements.showFaqView.addEventListener('click', () => setWorkspaceView('faq'));
+elements.showBatchAnswersView.addEventListener('click', () => {
+  document.querySelector('.workspace').classList.remove('show-faq-builder');
+  document.querySelector('#faq-builder').hidden = true;
+  setWorkspaceView('batch');
+});
+
+window.addEventListener('collectionchange', () => {
+  currentBatchRun = null;
+  batchRuns = [];
+  refreshBatchRuns().catch((error) => showBatchFeedback(error.message, 'error'));
+});
+
+elements.batchAnswerForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const file = elements.batchQuestionSet.files[0];
+  if (!file) return;
+  setButtonBusy(elements.batchRunButton, true, 'Running…');
+  showBatchFeedback('Reading the question set and retrieving evidence…');
+  try {
+    const questionSet = await file.text();
+    const run = await request('/api/batch-answers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        collection: currentCollection,
+        filename: file.name,
+        question_set: questionSet,
+        offline: elements.batchOffline.checked,
+      }),
+    });
+    elements.batchQuestionSet.value = '';
+    currentBatchRun = run;
+    showBatchFeedback(`Saved ${run.items.length} answers in “${run.name}”.`);
+    await refreshBatchRuns();
+  } catch (error) {
+    showBatchFeedback(error.message, 'error');
+  } finally {
+    setButtonBusy(elements.batchRunButton, false, 'Run question set');
+  }
+});
+
+elements.batchRefreshRuns.addEventListener('click', () => {
+  refreshBatchRuns().catch((error) => showBatchFeedback(error.message, 'error'));
+});
+
+elements.batchExportActions.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-batch-export]');
+  if (button) downloadBatchExport(button.dataset.batchExport);
 });
 
 async function initializeWorkspace() {

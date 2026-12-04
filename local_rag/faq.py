@@ -62,6 +62,7 @@ def build_faq(
     selected_documents: list[int] | None = None,
     *,
     limit: int = 5,
+    offline: bool = False,
 ) -> dict[str, Any]:
     """Answer supplied questions from a collection and retain each citation passage."""
     cleaned_questions = [question.strip() for question in questions if question.strip()]
@@ -88,7 +89,7 @@ def build_faq(
             )
             continue
 
-        config = generation_config()
+        config = None if offline else generation_config()
         notice = None
         mode = "extractive"
         if config:
