@@ -10,6 +10,7 @@ from typing import Any
 
 import duckdb
 from openpyxl import load_workbook
+from openpyxl.utils import get_column_letter
 
 
 class TableAnswerError(ValueError):
@@ -215,6 +216,64 @@ def inspect_table(path: str | Path, sheet: str | None = None, limit: int = 10) -
     }
 
 
+def browse_table(
+    path: str | Path,
+    sheet: str | None = None,
+    offset: int = 0,
+    limit: int = 100,
+) -> dict[str, Any]:
+    """Return a page of source rows with their physical CSV or worksheet row numbers."""
+    if offset < 0:
+        raise TableAnswerError("The row offset cannot be negative.")
+    if limit < 1 or limit > 1000:
+        raise TableAnswerError("The page size must be between 1 and 1000 rows.")
+    table = _load_table(path, sheet)
+    rows = [
+        {**_source_values(table, row), "source_row": int(row["__source_row"])}
+        for row in table.rows[offset:offset + limit]
+    ]
+    return {
+        "file": table.path.name,
+        "format": table.path.suffix.casefold().lstrip("."),
+        "sheets": table.sheets,
+        "sheet": table.sheet,
+        "columns": [{"name": name, "type": table.types[name]} for name in table.columns],
+        "row_count": len(table.rows),
+        "offset": offset,
+        "limit": limit,
+        "rows": rows,
+    }
+
+
+def source_row(path: str | Path, row: int, sheet: str | None = None) -> dict[str, Any]:
+    """Resolve one physical source row and its individual cell coordinates."""
+    if row < 2:
+        raise TableAnswerError("Source row numbers start at row 2 because row 1 contains column names.")
+    table = _load_table(path, sheet)
+    values = next(
+        (item for item in table.rows if int(item["__source_row"]) == row),
+        None,
+    )
+    if values is None:
+        raise TableAnswerError(f"Source row {row} was not found in '{table.path.name}'.")
+    cell_values = _source_values(table, values)
+    cells = [
+        {
+            "column": name,
+            "coordinate": f"{get_column_letter(index)}{row}",
+            "value": cell_values[name],
+        }
+        for index, name in enumerate(table.columns, start=1)
+    ]
+    return {
+        "file": table.path.name,
+        "sheet": table.sheet,
+        "row": row,
+        "values": cell_values,
+        "cells": cells,
+    }
+
+
 def _quote(identifier: str) -> str:
     return '"' + identifier.replace('"', '""') + '"'
 
@@ -378,12 +437,128 @@ def _where_clause(plan: _Plan) -> tuple[str, list[Any]]:
     pieces = []
     values = []
     for clause in filters:
-        if isinstance(clause.value, str) and clause.sql_operator in {"=", "!="}:
+        if clause.sql_operator == "IS NULL":
+            pieces.append(f"{_quote(clause.column)} IS NULL")
+        elif clause.sql_operator == "IS NOT NULL":
+            pieces.append(f"{_quote(clause.column)} IS NOT NULL")
+        elif clause.sql_operator == "CONTAINS":
+            pieces.append(f"contains(lower({_quote(clause.column)}), lower(?))")
+            values.append(clause.value)
+        elif isinstance(clause.value, str) and clause.sql_operator in {"=", "!="}:
             pieces.append(f"lower({_quote(clause.column)}) {clause.sql_operator} lower(?)")
+            values.append(clause.value)
         else:
             pieces.append(f"{_quote(clause.column)} {clause.sql_operator} ?")
-        values.append(clause.value)
+            values.append(clause.value)
     return " WHERE " + " AND ".join(pieces), values
+
+
+def _structured_filters(filters: list[dict[str, Any]] | None, table: _Table) -> list[_Filter]:
+    supported = {
+        "=": "=", "==": "=", "eq": "=", "equals": "=",
+        "!=": "!=", "<>": "!=", "ne": "!=", "not equal": "!=",
+        ">": ">", "gt": ">", ">=": ">=", "gte": ">=",
+        "<": "<", "lt": "<", "<=": "<=", "lte": "<=",
+        "contains": "CONTAINS",
+        "is blank": "IS NULL", "is empty": "IS NULL", "blank": "IS NULL",
+        "is not blank": "IS NOT NULL", "is not empty": "IS NOT NULL", "not blank": "IS NOT NULL",
+    }
+    normalized = {key.casefold(): value for key, value in supported.items()}
+    result = []
+    for item in filters or []:
+        if not isinstance(item, dict):
+            raise TableAnswerError("Each filter must name a column, operator, and value.")
+        column = str(item.get("column", ""))
+        if column not in table.columns:
+            raise TableAnswerError(f"Column '{column}' was not found. Available columns: {', '.join(table.columns)}")
+        operator = str(item.get("operator", "=")).strip().casefold()
+        sql_operator = normalized.get(operator)
+        if sql_operator is None:
+            raise TableAnswerError(f"Filter operator '{operator}' is not supported.")
+        if sql_operator in {"IS NULL", "IS NOT NULL"}:
+            result.append(_Filter(column, operator, None, sql_operator))
+            continue
+
+        value = item.get("value")
+        if value is None or (isinstance(value, str) and not value.strip()):
+            raise TableAnswerError(f"Filter value for '{column}' cannot be blank.")
+        if table.types[column] == "NUMBER":
+            if sql_operator == "CONTAINS":
+                raise TableAnswerError(f"Contains filters require a text column. '{column}' is numeric.")
+            value = parse_number(value)
+            if value is None:
+                raise TableAnswerError(f"'{item.get('value')}' is not a number for column '{column}'.")
+        elif sql_operator not in {"=", "!=", "CONTAINS"}:
+            raise TableAnswerError(f"Numeric comparisons require a numeric column. '{column}' contains text.")
+        else:
+            value = str(value).strip()
+        result.append(_Filter(column, operator, value, sql_operator))
+    return result
+
+
+def calculate_table(
+    path: str | Path,
+    sheet: str | None = None,
+    operation: str = "sum",
+    metric: str | None = None,
+    group_by: str | None = None,
+    filters: list[dict[str, Any]] | None = None,
+    out: str | Path | None = None,
+) -> dict[str, Any]:
+    """Run a structured exact calculation and retain each contributing source row."""
+    table = _load_table(path, sheet, require_selection=True)
+    selected_operation = operation.strip().casefold()
+    if selected_operation == "average":
+        selected_operation = "avg"
+    if selected_operation not in {"count", "sum", "avg", "rows"}:
+        raise TableAnswerError("Choose rows, count, sum, or average.")
+    selected_metric = metric.strip() if metric and metric.strip() else None
+    if selected_operation in {"sum", "avg"} and not selected_metric:
+        raise TableAnswerError(f"Choose a numeric column for {selected_operation}.")
+    if selected_metric:
+        if selected_metric not in table.columns:
+            raise TableAnswerError(f"Column '{selected_metric}' was not found. Available columns: {', '.join(table.columns)}")
+        if selected_operation in {"sum", "avg"} and table.types[selected_metric] != "NUMBER":
+            raise TableAnswerError(f"Column '{selected_metric}' contains text. Choose a numeric column for this calculation.")
+    selected_group = group_by.strip() if group_by and group_by.strip() else None
+    if selected_group and selected_group not in table.columns:
+        raise TableAnswerError(f"Column '{selected_group}' was not found. Available columns: {', '.join(table.columns)}")
+
+    plan = _Plan(
+        selected_operation,
+        metric=selected_metric,
+        group_by=selected_group,
+        filters=_structured_filters(filters, table),
+    )
+    executed = _execute(table, plan)
+    calculation = {
+        "operation": plan.operation,
+        "metric": plan.metric,
+        "group_by": plan.group_by,
+        "filters": [
+            {"column": item.column, "operator": item.operator, "value": item.value}
+            for item in plan.filters or []
+        ],
+        "sql": executed["sql"],
+        "parameters": executed["parameters"],
+    }
+    result: dict[str, Any] = {
+        "status": "answered",
+        "answer": _answer_text(plan, executed["rows"]),
+        "calculation": calculation,
+        "columns": executed["columns"],
+        "rows": executed["rows"],
+        "source_rows": executed["source_rows"],
+        "sheet": table.sheet,
+        "file": table.path.name,
+    }
+    if out is not None:
+        target = Path(out)
+        if target.suffix.casefold() != ".csv":
+            target.mkdir(parents=True, exist_ok=True)
+            target = target / "result.csv"
+        result["csv_path"] = str(write_csv(result, target))
+    return result
 
 
 def _source_values(table: _Table, row: dict[str, Any]) -> dict[str, Any]:
@@ -410,7 +585,10 @@ def _execute(table: _Table, plan: _Plan) -> dict[str, Any]:
             if plan.group_by:
                 selections.append(_quote(plan.group_by))
                 groups.append(_quote(plan.group_by))
-            selections.extend([f"{aggregate} AS \"result\"", 'list("__source_row" ORDER BY "__source_row") AS "__source_rows"'])
+            source_rows = 'list("__source_row" ORDER BY "__source_row")'
+            if plan.metric and plan.operation in {"sum", "avg", "count"}:
+                source_rows += f" FILTER (WHERE {_quote(plan.metric)} IS NOT NULL)"
+            selections.extend([f"{aggregate} AS \"result\"", f'{source_rows} AS "__source_rows"'])
             sql = f"SELECT {', '.join(selections)} FROM source_rows{where_sql}"
             if groups:
                 sql += f" GROUP BY {', '.join(groups)} ORDER BY {_quote(plan.group_by)}"
@@ -441,6 +619,7 @@ def _execute(table: _Table, plan: _Plan) -> dict[str, Any]:
                 row = {name: value for name, value in zip(table.columns, record[:-1])}
                 source_row = int(record[-1])
                 row["Source row"] = source_row
+                row["source_row"] = source_row
                 row["source_rows"] = [source_row]
                 rows.append(row)
         source_ids = sorted({source_row for row in rows for source_row in row["source_rows"]})
@@ -537,4 +716,13 @@ def answer_table(
     return result
 
 
-__all__ = ["TableAnswerError", "answer_table", "inspect_table", "parse_number", "write_csv"]
+__all__ = [
+    "TableAnswerError",
+    "answer_table",
+    "browse_table",
+    "calculate_table",
+    "inspect_table",
+    "parse_number",
+    "source_row",
+    "write_csv",
+]

@@ -1,10 +1,17 @@
 import csv
 from pathlib import Path
 
+import pytest
 from openpyxl import Workbook
 
-from rag_workbench.table_answers import answer_table, inspect_table, parse_number
-
+from rag_workbench.table_answers import (
+    answer_table,
+    browse_table,
+    calculate_table,
+    inspect_table,
+    parse_number,
+    source_row,
+)
 
 EXAMPLES = Path(__file__).parents[3] / "examples" / "table_answers"
 
@@ -56,6 +63,91 @@ def test_sheet_selection_preview_and_numeric_parsing(tmp_path):
     sparse = tmp_path / "sparse.csv"
     sparse.write_text("Amount,Region\n10,East\n,West\n20,East\n", encoding="utf-8")
     assert answer_table(sparse, "What is total amount?")["rows"][0]["result"] == 30
+
+
+def test_structured_browse_calculation_and_source_cells():
+    page = browse_table(EXAMPLES / "orders.xlsx", sheet="Orders", offset=2, limit=2)
+    assert page["row_count"] == 8
+    assert [row["source_row"] for row in page["rows"]] == [4, 5]
+
+    result = calculate_table(
+        EXAMPLES / "orders.xlsx",
+        sheet="Orders",
+        operation="sum",
+        metric="Sales",
+        group_by="Region",
+        filters=[{"column": "Region", "operator": "!=", "value": "North"}],
+    )
+    totals = {row["Region"]: row["result"] for row in result["rows"]}
+    assert totals == {"East": 3090.0, "South": 2100.0, "West": 2100.25}
+    assert {source["row"] for source in result["source_rows"]} == {3, 4, 5, 7, 8, 9}
+    assert result["calculation"]["sql"].startswith("SELECT")
+    average = calculate_table(
+        EXAMPLES / "orders.xlsx",
+        sheet="Orders",
+        operation="average",
+        metric="Sales",
+        filters=[{"column": "Region", "operator": "=", "value": "East"}],
+    )
+    assert average["rows"][0]["result"] == 1545
+
+    source = source_row(EXAMPLES / "orders.xlsx", 4, sheet="Orders")
+    sales = next(cell for cell in source["cells"] if cell["column"] == "Sales")
+    assert source["sheet"] == "Orders"
+    assert sales["coordinate"] == "C4"
+    assert sales["value"] == 2100
+
+
+def test_structured_rows_and_numeric_calculations_keep_blank_cells(tmp_path):
+    path = tmp_path / "sparse.csv"
+    path.write_text("Amount,Region\n10,East\n,West\n20,East\n", encoding="utf-8")
+
+    rows = calculate_table(
+        path,
+        operation="rows",
+        filters=[{"column": "Amount", "operator": "is blank"}],
+    )
+    assert rows["rows"][0]["source_rows"] == [3]
+    filled = calculate_table(
+        path,
+        operation="rows",
+        filters=[{"column": "Amount", "operator": "is not blank"}],
+    )
+    assert [row["source_row"] for row in filled["rows"]] == [2, 4]
+    east = calculate_table(
+        path,
+        operation="rows",
+        filters=[{"column": "Region", "operator": "contains", "value": "east"}],
+    )
+    assert [row["source_row"] for row in east["rows"]] == [2, 4]
+    west = calculate_table(
+        path,
+        operation="rows",
+        filters=[{"column": "Region", "operator": "=", "value": "West"}],
+        out=tmp_path / "rows.csv",
+    )
+    assert [(row["source_row"], row["Amount"]) for row in browse_table(path)["rows"]] == [
+        (2, 10), (3, None), (4, 20),
+    ]
+    assert west["rows"][0]["source_rows"] == [3]
+    assert Path(west["csv_path"]).is_file()
+
+    total = calculate_table(path, operation="sum", metric="Amount")
+    assert total["rows"][0]["result"] == 30
+    assert {source["row"] for source in total["source_rows"]} == {2, 4}
+    count = calculate_table(path, operation="count", metric="Amount")
+    assert count["rows"][0]["result"] == 2
+    assert {source["row"] for source in count["source_rows"]} == {2, 4}
+    record_count = calculate_table(path, operation="count")
+    assert record_count["rows"][0]["result"] == 3
+    with pytest.raises(ValueError, match="contains text"):
+        calculate_table(path, operation="sum", metric="Region")
+    with pytest.raises(ValueError, match="not a number"):
+        calculate_table(
+            path,
+            operation="rows",
+            filters=[{"column": "Amount", "operator": ">", "value": "unknown"}],
+        )
 
 
 def test_ambiguous_column_reference_asks_for_clarification(tmp_path):
