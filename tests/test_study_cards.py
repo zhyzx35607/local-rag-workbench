@@ -35,14 +35,25 @@ def test_deck_and_card_edits_survive_reopening_the_database(tmp_path, monkeypatc
     assert reopened is not None
     assert reopened["cards"][0]["question"] == "What powers photosynthesis in plants?"
     assert reopened["cards"][0]["status"] == "known"
-    assert reopened["cards"][0]["sources"][0]["location"]
-    assert reopened["cards"][0]["sources"][0]["url"].startswith("/source/")
+    source = reopened["cards"][0]["sources"][0]
+    passage = collection.passage(source["id"])
+    assert passage is not None
+    assert passage.title == source["title"]
+    assert passage.location == source["location"]
+    assert source["url"] == f"/source/{source['id']}?collection=biology"
+
+    deleted = study_cards.delete_card(collection, deck["id"], card["id"])
+    assert deleted is not None
+    assert deleted["cards"] == []
+    reopened_after_delete = study_cards.get_deck(collection, deck["id"])
+    assert reopened_after_delete is not None
+    assert reopened_after_delete["cards"] == []
 
 
 def test_legacy_deck_database_migrates_for_practice_statuses(tmp_path):
     database_path = tmp_path / "legacy.sqlite3"
     database = Collection(database_path)
-    collection = database.create_collection("biology")
+    database.create_collection("biology")
     with sqlite3.connect(database_path) as connection:
         connection.executescript(
             """CREATE TABLE study_decks (
@@ -63,8 +74,8 @@ def test_legacy_deck_database_migrates_for_practice_statuses(tmp_path):
                );"""
         )
         connection.execute(
-            "INSERT INTO study_decks(id, collection_id, topic) VALUES ('legacy', ?, 'plants')",
-            (collection["id"],),
+            """INSERT INTO study_decks(id, collection_id, topic)
+               SELECT 'legacy', id, 'plants' FROM collections WHERE name='biology'"""
         )
         connection.execute(
             "INSERT INTO study_cards(id, deck_id, position, question, answer, sources_json) "

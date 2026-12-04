@@ -324,6 +324,24 @@ def update_card(
         return _read_deck(connection, deck_id, collection.collection_name)
 
 
+def delete_card(collection: Collection, deck_id: str, card_id: str) -> dict[str, Any] | None:
+    with _connect(collection.database_path) as connection:
+        deleted = connection.execute(
+            """DELETE FROM study_cards WHERE id=? AND deck_id=?
+               AND EXISTS (SELECT 1 FROM study_decks d JOIN collections c ON c.id=d.collection_id
+                           WHERE d.id=? AND c.name=?)""",
+            (card_id, deck_id, deck_id, collection.collection_name),
+        )
+        if not deleted.rowcount:
+            return None
+        connection.execute(
+            """UPDATE study_decks SET updated_at=CURRENT_TIMESTAMP WHERE id=?
+               AND collection_id=?""",
+            (deck_id, _collection_id(connection, collection.collection_name)),
+        )
+        return _read_deck(connection, deck_id, collection.collection_name)
+
+
 def _sources(card: dict[str, Any]) -> list[dict[str, Any]]:
     sources = card.get("sources", [])
     return sources if isinstance(sources, list) else []
