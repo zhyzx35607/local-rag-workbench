@@ -1,4 +1,8 @@
+import json
+import os
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -6,7 +10,6 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from local_rag.answer import answer_question
-from local_rag.ingest import import_path
 from local_rag.storage import Collection
 
 
@@ -40,11 +43,30 @@ def test_ocr_import_mixed_pdf_keeps_native_text_and_scanned_page_evidence(tmp_pa
     with source.open("wb") as output:
         writer.write(output)
 
-    collection = Collection(tmp_path / "collection.sqlite3")
-    result = import_path(collection, source, ocr=True)
+    database_path = tmp_path / "collection.sqlite3"
+    environment = os.environ.copy()
+    environment["LOCAL_RAG_DB"] = str(database_path)
+    command = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "rag_workbench.ocr_ingest",
+            "ingest",
+            str(source),
+            "--collection",
+            "ocr-test",
+        ],
+        cwd=Path(__file__).parents[1],
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    result = json.loads(command.stdout)
     assert result["imported"] == 1
     assert result["errors"] == []
 
+    collection = Collection(database_path).for_collection("ocr-test")
     native = collection.search("setup code amber")[0]
     assert native.location == "Page 1"
     assert native.page == 1

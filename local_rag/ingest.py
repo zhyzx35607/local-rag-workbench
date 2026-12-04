@@ -113,16 +113,18 @@ def _ocr_modules():
         pdfium = importlib.import_module("pypdfium2")
     except ImportError as error:
         raise ValueError(
-            "OCR needs the optional Python packages. Install them with "
-            "`pip install 'local-rag-workbench[ocr]'`, then install Tesseract OCR "
-            "for your operating system."
+            "OCR needs the optional Python packages. From the project checkout, "
+            "install them with `uv sync --extra ocr` or "
+            "`python -m pip install '.[ocr]'`, then install Tesseract OCR."
         ) from error
 
     executable = pytesseract.pytesseract.tesseract_cmd
     if not shutil.which(executable):
         raise ValueError(
-            "OCR needs the Tesseract executable. Install Tesseract OCR for your "
-            "operating system, then retry the import."
+            "OCR needs the Tesseract executable. On Debian or Ubuntu, run "
+            "`sudo apt install tesseract-ocr`; on macOS, run `brew install "
+            "tesseract`. On Windows, install Tesseract OCR and add its install "
+            "directory to PATH, then retry the import."
         )
     return pytesseract, pdfium
 

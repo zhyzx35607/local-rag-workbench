@@ -55,23 +55,17 @@ Pass `--require-configured-model` to fail instead of falling back to the local c
 
 ## Scanned PDFs
 
-During upload, enable **Recognize scanned pages (OCR)** to index page images with local Tesseract. Upload progress reports the current file while OCR and indexing run. The resulting citations open the scanned page with recognized text; OCR word boxes are highlighted when available. Embedded PDF text remains usable, so mixed PDFs keep their selectable text and OCR only fills pages without text.
+Install local Tesseract with English language data and the project's OCR extra to recognize scanned pages. Enable **Recognize scanned pages with local OCR** in the import form. Progress appears while files are processed, and citations open the scanned page with recognized text and OCR word-region highlighting when coordinates are available. Embedded PDF text stays usable, and OCR fills pages without text.
 
-Install Tesseract and its English language data before enabling OCR. On Debian or Ubuntu, run `sudo apt install tesseract-ocr`; on macOS, run `brew install tesseract`. On Windows, install Tesseract OCR and add its installation folder to `PATH`. Install the project’s OCR extra into the same Python environment used by the workspace. From a checkout, use `uv sync --extra ocr`; with pip, use:
-
-```sh
-python -m pip install '.[ocr]'
-```
-
-If Tesseract is missing, the upload screen explains that local installation is required. OCR can also be run from the command line:
+For platform-specific installation commands and a browser walkthrough using the self-authored two-page image-only sample, see [the scanned PDF guide](examples/ocr_ingest/README.md). OCR can also be run from the command line:
 
 ```sh
-python -m rag_workbench.ocr_ingest ingest examples/ocr_ingest/scanned-manual.pdf --collection ocr-demo
+uv run python -m rag_workbench.ocr_ingest ingest examples/ocr_ingest/scanned-manual.pdf --collection ocr-demo
 ```
 
-The bundled `scanned-manual.pdf` is a two-page image-only manual. Its replacement filter part number, **RF-2084**, appears only on page 2. Start the workspace with the same local database, open `http://127.0.0.1:8000`, select **ocr-demo**, and ask **“What is the replacement filter part number?”**. Open the answer’s **Page 2** citation to see the recognized passage on the scanned page.
+The answer retrieval and page citation work without a configured model endpoint. Configure the same OpenAI-compatible model endpoint described below if you want a generated answer.
 
-To receive a generated answer, configure the same OpenAI-compatible model endpoint described below before starting the workspace. Without a model endpoint, the workspace still retrieves the passage and shows the cited page.
+Run the local upload-to-citation smoke workflow with `uv run --extra ocr python scripts/smoke_ocr_workflow.py`.
 
 For development, run the CLI through uv without installing a tool:
 
