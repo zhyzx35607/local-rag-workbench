@@ -67,6 +67,25 @@ class FaqExportRequest(BaseModel):
     format: str
 
 
+class TableAskRequest(BaseModel):
+    table_id: str
+    question: str
+    sheet: str | None = None
+    column_mapping: dict[str, str] = Field(default_factory=dict)
+
+
+class BatchAnswerRequest(BaseModel):
+    collection: str = "default"
+    filename: str = "questions.yaml"
+    question_set: str
+    offline: bool = False
+
+
+class BatchQuestionRerunRequest(BaseModel):
+    collection: str = "default"
+    offline: bool = False
+
+
 class StudyCardsRequest(BaseModel):
     collection: str = "default"
     topic: str

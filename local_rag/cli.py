@@ -94,6 +94,16 @@ def _parser() -> argparse.ArgumentParser:
     faq_build_parser.add_argument("--out", type=Path, required=True, help="Output .html or .md file")
     faq_build_parser.add_argument("--source", action="append", default=[], help="Limit evidence to a document title or path; repeat to select multiple documents")
 
+    table_parser = commands.add_parser(
+        "table",
+        help="Ask exact questions about a CSV or Excel workbook",
+        add_help=False,
+    )
+    table_parser.add_argument("-h", "--help", dest="table_help", action="store_true")
+    table_parser.add_argument("table_arguments", nargs=argparse.REMAINDER)
+
+    commands.add_parser("batch-answers", help="Run and export saved question-set answer packs")
+
     study_parser = commands.add_parser("study-cards", help="Create or export a source-linked study deck")
     study_parser.add_argument("action", nargs="?", choices=("create", "export"), default="create")
     study_parser.add_argument("deck_id", nargs="?", help="Saved deck ID when exporting")

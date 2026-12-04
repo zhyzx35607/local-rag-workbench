@@ -43,11 +43,11 @@ def test_anki_tsv_quotes_tabs_newlines_and_keeps_source_references():
         "topic": "Plant care",
         "cards": [
             {
-                "question": 'What did the guide call "deep watering"?\tExplain.',
-                "answer": "Water slowly.\nKeep soil moist.",
+                "question": '¿Qué llamó el guía "deep watering"?\tExplain.',
+                "answer": "Riega lentamente.\nKeep soil moist.",
                 "status": "kept",
                 "sources": [{
-                    "title": 'Gardener\'s "Field Notes"',
+                    "title": 'Jardín\'s "Field Notes"',
                     "location": "Heading: Soil\tWater",
                     "url": "/source/42?collection=plants",
                 }],
@@ -62,6 +62,14 @@ def test_anki_tsv_quotes_tabs_newlines_and_keeps_source_references():
     assert len(records) == 1
     assert len(records[0]) == 2
     assert records[0][0] == deck["cards"][0]["question"]
-    assert "Water slowly.<br>Keep soil moist." in records[0][1]
-    assert "Gardener&#x27;s &quot;Field Notes&quot;" in records[0][1]
+    assert "Riega lentamente.<br>Keep soil moist." in records[0][1]
+    assert "Jardín&#x27;s &quot;Field Notes&quot;" in records[0][1]
     assert "/source/42?collection=plants" in records[0][1]
+
+    markdown, _, content_type = study_cards.export_deck(deck, "markdown")
+    assert content_type == "text/markdown;charset=utf-8"
+    assert "¿Qué llamó el guía" in markdown
+    assert "Riega lentamente." in markdown
+    assert "Jardín's \"Field Notes\"" in markdown
+    assert " · Heading: Soil\tWater" in markdown
+    assert "/source/42?collection=plants" in markdown

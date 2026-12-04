@@ -124,6 +124,10 @@ def verify_browser(base_url: str, deck: dict) -> bool:
         browser = playwright.chromium.launch(headless=True)
         page = browser.new_page()
         page.goto(base_url, wait_until="networkidle")
+        collection_select = page.locator("#collection-select")
+        if collection_select.is_disabled():
+            raise AssertionError("Workspace did not load its collections")
+        collection_select.select_option(deck["collection"])
         page.get_by_role("button", name="Study cards").click()
         page.locator(".study-deck-open").filter(has_text=deck["topic"]).click()
         first_card = page.locator(".study-card").first
