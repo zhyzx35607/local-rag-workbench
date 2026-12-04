@@ -74,6 +74,15 @@ class TableAskRequest(BaseModel):
     column_mapping: dict[str, str] = Field(default_factory=dict)
 
 
+class TableCalculateRequest(BaseModel):
+    table_id: str
+    sheet: str | None = None
+    operation: str
+    metric: str | None = None
+    group_by: str | None = None
+    filters: list[dict[str, object]] = Field(default_factory=list)
+
+
 class BatchAnswerRequest(BaseModel):
     collection: str = "default"
     filename: str = "questions.yaml"
@@ -127,6 +136,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     def get_table(table_id: str) -> dict[str, object]:
         table = app.state.table_uploads.get(table_id)
+        if table is None:
+            table = collection.table_record_by_id(table_id)
+            if table is not None:
+                table = {"path": Path(table["path"]), "filename": table["filename"]}
         if table is None:
             raise HTTPException(status_code=404, detail="Table upload not found. Upload the file again to continue.")
         return table
@@ -196,6 +209,80 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 for document in selected.documents()
             ]
         }
+
+    @app.get("/api/collections/{name}/tables")
+    def collection_tables(name: str) -> dict[str, object]:
+        selected = get_collection(name)
+        tables = [
+            {
+                "table_id": table["table_id"],
+                "filename": table["filename"],
+                "format": table["format"],
+                "row_count": table.get("row_count", 0),
+                "sheets": table.get("sheets", []),
+                "sheet": table.get("sheet"),
+            }
+            for table in selected.tables()
+        ]
+        return {"tables": tables}
+
+    @app.post("/api/collections/{name}/tables")
+    async def import_table(
+        name: str,
+        request: Request,
+        filename: str = Query(..., min_length=1),
+    ) -> dict[str, object]:
+        from rag_workbench.table_answers import TableAnswerError, inspect_table
+
+        suffix = Path(filename).suffix.casefold()
+        if suffix not in {".csv", ".xlsx"}:
+            raise HTTPException(status_code=400, detail="Choose a CSV or XLSX file")
+        content = await request.body()
+        if not content:
+            raise HTTPException(status_code=400, detail="The selected table is empty")
+
+        selected = get_collection(name)
+        files_directory = table_directory / "files"
+        files_directory.mkdir(parents=True, exist_ok=True)
+        temporary_path = files_directory / f"{uuid4().hex}{suffix}"
+        temporary_path.write_bytes(content)
+        try:
+            preview = inspect_table(temporary_path)
+            metadata = {
+                "row_count": preview["row_count"],
+                "sheets": preview["sheets"],
+                "sheet": preview["sheet"],
+                "columns": preview["columns"],
+            }
+            record = selected.add_table(
+                uuid4().hex,
+                temporary_path,
+                Path(filename).name,
+                suffix.lstrip("."),
+                metadata,
+            )
+        except (OSError, TableAnswerError, ValueError) as error:
+            temporary_path.unlink(missing_ok=True)
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+        previous_path = record.get("previous_path")
+        if previous_path and Path(previous_path) != temporary_path:
+            Path(previous_path).unlink(missing_ok=True)
+        return {
+            "table_id": record["table_id"],
+            "filename": Path(filename).name,
+            **preview,
+        }
+
+    @app.delete("/api/collections/{name}/tables/{table_id}")
+    def remove_table(name: str, table_id: str) -> dict[str, object]:
+        selected = get_collection(name)
+        try:
+            record = selected.remove_table(table_id)
+        except ValueError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        Path(record["path"]).unlink(missing_ok=True)
+        return {"removed": table_id, "filename": record["filename"]}
 
     @app.delete("/api/documents")
     def remove_document(
@@ -267,6 +354,102 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(error)) from error
         return {"table_id": table_id, "filename": table["filename"], **preview}
 
+    @app.get("/api/tables/{table_id}/rows")
+    def table_rows(
+        table_id: str,
+        sheet: str | None = None,
+        offset: int = Query(default=0, ge=0),
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> dict[str, object]:
+        from rag_workbench.table_answers import TableAnswerError, browse_table
+
+        table = get_table(table_id)
+        try:
+            page = browse_table(table["path"], sheet=sheet, offset=offset, limit=limit)
+        except TableAnswerError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        columns = [column["name"] for column in page["columns"]]
+        rows = []
+        for row in page["rows"]:
+            source_row = row["source_row"]
+            base_url = f"/table-source/{quote(table_id, safe='')}/{source_row}"
+            sheet_query = f"?sheet={quote(str(page.get('sheet') or ''), safe='')}" if page.get("sheet") else ""
+            rows.append({
+                **row,
+                "source_url": f"{base_url}{sheet_query}",
+                "cell_urls": {
+                    name: f"{base_url}{sheet_query}{'&' if sheet_query else '?'}cell={quote(name, safe='')}"
+                    for name in columns
+                },
+            })
+        return {"table_id": table_id, "filename": table["filename"], **page, "rows": rows}
+
+    @app.post("/api/tables/calculate")
+    def calculate_table(request: TableCalculateRequest) -> dict[str, object]:
+        from rag_workbench.table_answers import TableAnswerError, calculate_table as run_calculation
+
+        table = get_table(request.table_id)
+        result_id = uuid4().hex
+        result_path = table_directory / "results" / f"{result_id}.csv"
+        try:
+            result = run_calculation(
+                table["path"],
+                sheet=request.sheet,
+                operation=request.operation,
+                metric=request.metric,
+                group_by=request.group_by,
+                filters=request.filters,
+                out=result_path,
+            )
+        except TableAnswerError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+        referenced_cells = []
+        for name in (request.group_by, request.metric):
+            if name and name not in referenced_cells:
+                referenced_cells.append(name)
+        for clause in request.filters:
+            column = clause.get("column")
+            if isinstance(column, str) and column not in referenced_cells:
+                referenced_cells.append(column)
+
+        source_rows = result.get("source_rows", [])
+        filename = table["filename"]
+        sheet = result.get("sheet")
+        linked_sources = []
+        for source in source_rows:
+            row_number = source["row"]
+            source_url = f"/table-source/{quote(request.table_id, safe='')}/{row_number}"
+            query = f"?sheet={quote(str(sheet), safe='')}" if sheet else ""
+            cell_urls = {
+                column: f"{source_url}{query}{'&' if query else '?'}cell={quote(column, safe='')}"
+                for column in referenced_cells
+            }
+            linked_url = next(iter(cell_urls.values()), f"{source_url}{query}")
+            linked_sources.append({
+                **source,
+                "id": f"{request.table_id}-{row_number}",
+                "title": filename,
+                "location": f"{sheet + ' · ' if sheet else ''}Row {row_number}",
+                "url": linked_url,
+                "cells": referenced_cells,
+                "cell_urls": cell_urls,
+                "excerpt": ", ".join(f"{name}: {value}" for name, value in source.get("values", {}).items()),
+            })
+        app.state.table_results[result_id] = {
+            "csv_path": result.get("csv_path"),
+            "table_id": request.table_id,
+            "filename": filename,
+            "sheet": sheet,
+            "source_rows": {int(source["row"]): source for source in source_rows},
+        }
+        return {
+            **{key: value for key, value in result.items() if key != "csv_path"},
+            "result_id": result_id,
+            "csv_url": f"/api/table-results/{result_id}.csv" if result.get("csv_path") else None,
+            "source_rows": linked_sources,
+        }
+
     @app.post("/api/tables/ask")
     def ask_table(request: TableAskRequest) -> dict[str, object]:
         from rag_workbench.table_answers import TableAnswerError, answer_table
@@ -327,25 +510,50 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         return FileResponse(path, media_type="text/csv", filename=f"table-answer-{result_id}.csv")
 
     @app.get("/table-source/{result_id}/{row_number}", response_class=HTMLResponse, include_in_schema=False)
-    def table_source(result_id: str, row_number: int) -> HTMLResponse:
+    def table_source(
+        result_id: str,
+        row_number: int,
+        sheet: str | None = None,
+        cell: str | None = None,
+    ) -> HTMLResponse:
+        source_sheet = sheet
         result = app.state.table_results.get(result_id)
         source = result and result["source_rows"].get(row_number)
+        filename = result.get("filename") if result else None
+        if source is None:
+            table = collection.table_record_by_id(result_id)
+            if table is None:
+                raise HTTPException(status_code=404, detail="Source row not found")
+            from rag_workbench.table_answers import TableAnswerError, source_row
+
+            try:
+                source = source_row(table["path"], row_number, sheet=source_sheet)
+            except TableAnswerError as error:
+                raise HTTPException(status_code=404, detail=str(error)) from error
+            filename = table["filename"]
         if source is None:
             raise HTTPException(status_code=404, detail="Source row not found")
-        title = html.escape(str(result["filename"]))
-        sheet = html.escape(str(result.get("sheet") or "CSV"))
+        title = html.escape(str(filename))
+        sheet_title = html.escape(str(source_sheet or (result or {}).get("sheet") or "CSV"))
         values = source.get("values", {})
-        cells = "".join(
-            f"<tr><th>{html.escape(str(name))}</th><td>{html.escape(str(value))}</td></tr>"
-            for name, value in values.items()
-        )
+        cell_rows = []
+        for index, (name, value) in enumerate(values.items()):
+            selected = cell == name
+            class_name = " class='source-cell-selected'" if selected else ""
+            cell_rows.append(
+                f"<tr id='cell-{index}'{class_name}><th>{html.escape(str(name))}</th>"
+                f"<td>{html.escape('' if value is None else str(value))}</td></tr>"
+            )
+        cells = "".join(cell_rows)
+        cell_label = f" · Cell {html.escape(cell)}" if cell else ""
         return HTMLResponse(
             "<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
             f"<title>Source row {row_number} · {title}</title>"
             "<style>body{font:15px system-ui,sans-serif;max-width:800px;margin:48px auto;padding:0 20px;color:#17241f}"
             "h1{font-size:24px}p{color:#68756c}table{width:100%;border-collapse:collapse;margin-top:22px}"
-            "th,td{text-align:left;padding:10px;border:1px solid #dfe5df}th{width:30%;background:#f4f6f3}</style>"
-            f"<body><main><p>{title} · {sheet}</p><h1>Source row {row_number}</h1>"
+            "th,td{text-align:left;padding:10px;border:1px solid #dfe5df}th{width:30%;background:#f4f6f3}"
+            ".source-cell-selected th,.source-cell-selected td{background:#fff1c8;border-color:#d49c25}</style>"
+            f"<body><main><p>{title} · {sheet_title}</p><h1>Source row {row_number}{cell_label}</h1>"
             f"<table><tbody>{cells}</tbody></table></main></body></html>"
         )
 

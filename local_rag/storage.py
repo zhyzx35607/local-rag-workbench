@@ -110,6 +110,16 @@ class Collection:
                     page_number INTEGER,
                     region_json TEXT
                 );
+                CREATE TABLE IF NOT EXISTS collection_tables (
+                    table_id TEXT PRIMARY KEY,
+                    collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+                    filename TEXT NOT NULL,
+                    format TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    metadata_json TEXT NOT NULL DEFAULT '{}',
+                    imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(collection_id, filename COLLATE NOCASE)
+                );
                 CREATE VIRTUAL TABLE IF NOT EXISTS passages_fts USING fts5(content, tokenize='unicode61');
                 """
             )
@@ -240,10 +250,17 @@ class Collection:
     def delete_collection(self, name: str) -> None:
         if name == "default":
             raise ValueError("The default collection cannot be deleted")
+        table_paths: list[str] = []
         with self._connect() as connection:
             row = connection.execute("SELECT id FROM collections WHERE name = ?", (name,)).fetchone()
             if row is None:
                 raise ValueError(f"Collection '{name}' does not exist")
+            table_paths = [
+                item["path"]
+                for item in connection.execute(
+                    "SELECT path FROM collection_tables WHERE collection_id = ?", (row["id"],)
+                )
+            ]
             passage_ids = [
                 item["id"]
                 for item in connection.execute(
@@ -256,6 +273,8 @@ class Collection:
                 "DELETE FROM passages_fts WHERE rowid = ?", [(item,) for item in passage_ids]
             )
             connection.execute("DELETE FROM collections WHERE id = ?", (row["id"],))
+        for path in table_paths:
+            Path(path).unlink(missing_ok=True)
 
     def for_collection(self, name: str) -> Collection:
         return Collection(self.database_path, name)
@@ -390,6 +409,100 @@ class Collection:
                 (collection_id,),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def add_table(
+        self,
+        table_id: str,
+        path: str | Path,
+        filename: str,
+        file_format: str,
+        metadata: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Register an uploaded table in this collection, replacing the same filename."""
+        canonical_path = str(Path(path).expanduser().resolve())
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            existing = connection.execute(
+                """SELECT table_id, path FROM collection_tables
+                   WHERE collection_id = ? AND filename = ? COLLATE NOCASE""",
+                (collection_id, filename),
+            ).fetchone()
+            previous_path = existing["path"] if existing else None
+            selected_id = existing["table_id"] if existing else table_id
+            if existing:
+                connection.execute(
+                    """UPDATE collection_tables SET path = ?, format = ?, metadata_json = ?,
+                       imported_at = CURRENT_TIMESTAMP WHERE table_id = ?""",
+                    (canonical_path, file_format, json.dumps(metadata), selected_id),
+                )
+            else:
+                connection.execute(
+                    """INSERT INTO collection_tables
+                       (table_id, collection_id, filename, format, path, metadata_json)
+                       VALUES (?, ?, ?, ?, ?, ?)""",
+                    (selected_id, collection_id, filename, file_format, canonical_path, json.dumps(metadata)),
+                )
+        return {"table_id": selected_id, "previous_path": previous_path, "path": canonical_path}
+
+    def tables(self) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            rows = connection.execute(
+                """SELECT table_id, filename, format, path, metadata_json, imported_at
+                   FROM collection_tables WHERE collection_id = ?
+                   ORDER BY filename COLLATE NOCASE""",
+                (collection_id,),
+            ).fetchall()
+        tables = []
+        for row in rows:
+            metadata = json.loads(row["metadata_json"])
+            tables.append({
+                "table_id": row["table_id"],
+                "filename": row["filename"],
+                "format": row["format"],
+                "path": row["path"],
+                "imported_at": row["imported_at"],
+                **metadata,
+            })
+        return tables
+
+    def table_record(self, table_id: str) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            row = connection.execute(
+                """SELECT table_id, collection_id, filename, format, path, metadata_json
+                   FROM collection_tables WHERE collection_id = ? AND table_id = ?""",
+                (collection_id, table_id),
+            ).fetchone()
+        return self._table_row(row) if row else None
+
+    def table_record_by_id(self, table_id: str) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                """SELECT t.table_id, t.collection_id, c.name AS collection, t.filename,
+                          t.format, t.path, t.metadata_json
+                   FROM collection_tables t JOIN collections c ON c.id = t.collection_id
+                   WHERE t.table_id = ?""",
+                (table_id,),
+            ).fetchone()
+        return self._table_row(row) if row else None
+
+    @staticmethod
+    def _table_row(row: sqlite3.Row) -> dict[str, Any]:
+        return {**dict(row), "metadata": json.loads(row["metadata_json"])}
+
+    def remove_table(self, table_id: str) -> dict[str, Any]:
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            row = connection.execute(
+                """SELECT table_id, filename, path FROM collection_tables
+                   WHERE collection_id = ? AND table_id = ?""",
+                (collection_id, table_id),
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"Table '{table_id}' does not exist in collection '{self.collection_name}'")
+            connection.execute("DELETE FROM collection_tables WHERE table_id = ?", (table_id,))
+        return dict(row)
 
     def document(self, document_id: int) -> dict[str, object] | None:
         with self._connect() as connection:

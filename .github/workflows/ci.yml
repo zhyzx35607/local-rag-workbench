@@ -34,6 +34,8 @@ jobs:
         run: uv run --no-sync python scripts/compare_walkthrough.py
       - name: Exercise source-linked study cards
         run: uv run --no-sync python scripts/smoke-study-cards.py
+      - name: Exercise spreadsheet table explorer
+        run: uv run --no-sync python scripts/smoke-table-explorer.py
       - name: Check installed command
         run: uv run --no-sync local-rag --help
       - name: Check batch-answer command

@@ -23,6 +23,19 @@ rag-workbench ask demo "What are the refund rules?" --file refund-policy.md --ty
 
 In the browser workspace, select a collection, import local files, and use the collection and source filters beside the question. The file list shows indexing progress and provides a remove action; citations remain links to the matching source passages.
 
+## Explore spreadsheet tables
+
+Open **Tables** in the workspace to import a CSV or XLSX file into the selected collection. Choose a worksheet, browse its rows, filter records, and calculate counts, sums, averages, or grouped totals. Each result links to its source rows and referenced cells, and the visible result can be downloaded as CSV.
+
+Run the same exact calculations from the CLI:
+
+```sh
+rag-workbench table-query examples/table_explorer/expenses.xlsx --sheet Expenses --operation sum --metric Amount --filter Category=Travel
+rag-workbench table-query examples/table_explorer/sales.xlsx --sheet Sales --operation sum --metric Revenue --group-by Region --out sales-by-region.csv
+```
+
+Use `--operation rows` to export filtered records, and repeat `--filter` to combine conditions. Filters accept comparisons such as `Amount>=100` and blank-cell checks such as `Category is blank`. `examples/table_explorer/` includes expense and sales workbooks with multiple worksheets. Run `uv run python scripts/smoke-table-explorer.py` to verify CLI calculations, collection import, filtering, grouped totals, source-cell navigation, and CSV downloads.
+
 The workspace also lets you choose two indexed documents, enter a question, and select **Compare**. Each side retrieves evidence only from its selected document. Citations open the source passage, and **Download Markdown** saves the comparison. When a model endpoint is configured, the workspace can include a synthesis with citations from both documents. Without a configured model, it presents the evidence side by side and identifies an empty evidence side.
 
 ## Build a source-linked study deck

@@ -36,7 +36,7 @@ def _collection(database: Collection, name: str) -> Collection:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="rag-workbench", description="Local document search and Q&A")
+    parser = argparse.ArgumentParser(prog="rag-workbench", description="Local document search, exact table calculations, and Q&A")
     commands = parser.add_subparsers(dest="command", required=True)
 
     serve_parser = commands.add_parser("serve", help="Start the browser workspace")
@@ -102,6 +102,19 @@ def _parser() -> argparse.ArgumentParser:
     table_parser.add_argument("-h", "--help", dest="table_help", action="store_true")
     table_parser.add_argument("table_arguments", nargs=argparse.REMAINDER)
 
+    table_query = commands.add_parser(
+        "table-query",
+        help="Filter and calculate exact values from a CSV or Excel workbook",
+    )
+    table_query.add_argument("file", type=Path)
+    table_query.add_argument("--sheet", help="Excel worksheet name")
+    table_query.add_argument("--operation", choices=("rows", "count", "sum", "avg", "average"), required=True)
+    table_query.add_argument("--metric", help="Numeric column for sum or average")
+    table_query.add_argument("--group-by", help="Column to group the result by")
+    table_query.add_argument("--filter", action="append", default=[], metavar="COLUMN=VALUE", help="Filter rows, for example Region=West or Amount>=100")
+    table_query.add_argument("--out", type=Path, help="Write result rows to a CSV file")
+    table_query.add_argument("--format", choices=("text", "json"), default="text")
+
     commands.add_parser("batch-answers", help="Run and export saved question-set answer packs")
 
     study_parser = commands.add_parser("study-cards", help="Create or export a source-linked study deck")
@@ -152,6 +165,51 @@ def _selected_document_ids(collection: Collection, names: list[str]) -> list[int
     return selected
 
 
+def _table_filter(value: str) -> dict[str, object]:
+    blank_match = re.fullmatch(r"\s*(.+?)\s+is\s+(not\s+)?blank\s*", value, re.IGNORECASE)
+    if blank_match:
+        return {
+            "column": blank_match.group(1).strip(),
+            "operator": "is not blank" if blank_match.group(2) else "is blank",
+            "value": None,
+        }
+    match = re.fullmatch(r"\s*(.+?)\s*(>=|<=|!=|<>|=|>|<)\s*(.*?)\s*", value)
+    if not match or not match.group(3):
+        raise ValueError(f"Invalid table filter '{value}'. Use COLUMN=VALUE or COLUMN is blank.")
+    return {"column": match.group(1).strip(), "operator": match.group(2), "value": match.group(3).strip()}
+
+
+def _run_table_query(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    from rag_workbench.table_answers import TableAnswerError, calculate_table
+
+    try:
+        filters = [_table_filter(value) for value in args.filter]
+        operation = "avg" if args.operation == "average" else args.operation
+        result = calculate_table(
+            args.file,
+            sheet=args.sheet,
+            operation=operation,
+            metric=args.metric,
+            group_by=args.group_by,
+            filters=filters,
+            out=args.out,
+        )
+    except (TableAnswerError, ValueError) as error:
+        parser.error(str(error))
+    if args.format == "json":
+        print(json.dumps(result, indent=2, ensure_ascii=False, default=str))
+        return
+    print(result["answer"])
+    if result.get("calculation"):
+        print(f"Calculation: {result['calculation']['operation']}")
+    for source in result.get("source_rows", []):
+        cells = ", ".join(f"{name}={value}" for name, value in source.get("values", {}).items())
+        location = f"{args.sheet} · " if args.sheet else ""
+        print(f"Source: {args.file.name} · {location}row {source['row']} · {cells}")
+    if result.get("csv_path"):
+        print(f"Result CSV: {result['csv_path']}")
+
+
 def main(argv: list[str] | None = None) -> None:
     arguments = list(argv) if argv is not None else sys.argv[1:]
     if arguments and arguments[0] == "batch-answers":
@@ -162,6 +220,9 @@ def main(argv: list[str] | None = None) -> None:
 
     parser = _parser()
     args = parser.parse_args(arguments)
+    if args.command == "table-query":
+        _run_table_query(args, parser)
+        return
     if args.command == "table":
         from rag_workbench.table_answers.__main__ import main as table_main
 
