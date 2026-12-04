@@ -11,6 +11,8 @@ from dataclasses import dataclass
 
 from .storage import _QUERY_STOP_WORDS, Collection, Passage, passage_json
 
+GENERATION_USER_AGENT = "local-rag-workbench/1.0.0"
+
 
 @dataclass(frozen=True)
 class GenerationConfig:
@@ -79,7 +81,10 @@ def _chat_completion(config: GenerationConfig, messages: list[dict[str, str]]) -
             url = f"{config.base_url}/chat/completions"
         payload = {"model": config.model, "messages": messages, "temperature": 0.2}
 
-    headers = {"Content-Type": "application/json"}
+    headers = {
+        "Content-Type": "application/json",
+        "User-Agent": GENERATION_USER_AGENT,
+    }
     if config.api_key:
         headers["Authorization"] = f"Bearer {config.api_key}"
     request = urllib.request.Request(

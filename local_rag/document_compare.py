@@ -7,7 +7,7 @@ import re
 import urllib.error
 import urllib.request
 
-from .answer import GenerationConfig, generation_config
+from .answer import GENERATION_USER_AGENT, GenerationConfig, generation_config
 from .storage import Collection, Passage, passage_json
 
 
@@ -47,7 +47,10 @@ def _model_synthesis(
         )
         payload = {"model": config.model, "messages": messages, "temperature": 0.2}
 
-    headers = {"Content-Type": "application/json"}
+    headers = {
+        "Content-Type": "application/json",
+        "User-Agent": GENERATION_USER_AGENT,
+    }
     if config.api_key:
         headers["Authorization"] = f"Bearer {config.api_key}"
     request = urllib.request.Request(

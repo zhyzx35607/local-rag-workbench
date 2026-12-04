@@ -141,6 +141,8 @@ export LOCAL_RAG_MODEL=llama3.2
 
 For an authenticated service, also set `LOCAL_RAG_API_KEY`. The equivalent `OPENAI_BASE_URL`, `OPENAI_MODEL`, and `OPENAI_API_KEY` variables are accepted. Configured model answers include links to their cited passages.
 
+For hosted OpenAI-compatible providers, set `LOCAL_RAG_MODEL` (or `OPENAI_MODEL`) to a model ID enabled for your account. If you omit it while using an API key, the workbench defaults to `gpt-4o-mini`, which may not be available through every provider.
+
 ## Build an evidence-linked FAQ
 
 Create a named collection, import the handbook sample, and build a shareable FAQ:
