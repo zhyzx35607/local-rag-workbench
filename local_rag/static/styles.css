@@ -97,6 +97,7 @@ button { cursor: pointer; }
 .study-card-deck-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .study-card-deck-actions .button { min-height: 32px; font-size: 10px; }
 .study-card-list { display: flex; flex-direction: column; gap: 10px; }
+.study-card-list[hidden], .study-card-practice[hidden], .study-card-practice-complete[hidden] { display: none; }
 .study-card { padding: 15px; border: 1px solid #e5eae5; border-radius: 8px; background: #fff; }
 .study-card[data-status="discarded"] { background: #fafafa; opacity: .72; }
 .study-card-topline { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
@@ -116,6 +117,16 @@ button { cursor: pointer; }
 .study-card-actions .is-selected { color: #fff; border-color: var(--green); background: var(--green); }
 .study-card-save-state { align-self: center; color: #8a958d; font-size: 9px; }
 .study-card-save-state[data-state="saved"] { color: #627b68; }
+.study-card-delete { color: #a74338; border-color: #eadbd8; }
+.study-card-practice { max-width: 720px; margin: 10px auto 0; }
+.study-card-practice-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.study-card-practice-heading h4, .study-card-practice-complete h4 { margin: 4px 0; color: #394a3e; font-size: 16px; }
+.study-card-practice-question { margin: 14px 0 20px; color: #35463a; font-size: 20px; line-height: 1.5; white-space: pre-wrap; }
+.study-card-practice-answer { margin: 0 0 13px; padding: 15px; border-radius: 7px; background: #f7f9f7; }
+.study-card-practice-answer-text { margin: 0; color: #3e4b42; font-size: 13px; line-height: 1.7; white-space: pre-wrap; }
+.study-card-practice-actions { display: flex; justify-content: space-between; gap: 10px; margin-top: 14px; }
+.study-card-practice-complete { padding: 22px; border: 1px solid #e5eae5; border-radius: 8px; background: #f7f9f7; text-align: center; }
+.study-card-practice-complete p { margin: 8px 0 17px; color: #68766c; font-size: 12px; }
 .faq-builder-heading { align-items: flex-start; gap: 24px; }
 .faq-builder-heading h2 { margin-bottom: 7px; }
 .faq-builder-copy { max-width: 560px; margin: 0; color: var(--muted); font-size: 11px; line-height: 1.55; }

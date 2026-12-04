@@ -133,7 +133,7 @@
             </div>
             <div class="study-card-build-row">
               <p id="study-card-feedback" class="study-card-feedback" role="status" hidden></p>
-              <button id="study-card-build-button" class="button button-green" type="submit"><span>Generate deck</span></button>
+              <button id="study-card-build-button" class="button button-green" type="submit"><span>Create study deck</span></button>
             </div>
           </form>
 
@@ -158,12 +158,29 @@
             </div>
             <div class="study-card-deck-actions">
               <button id="study-card-back" class="button button-outline" type="button">All decks</button>
+              <button id="study-card-start-practice" class="button button-green" type="button">Practice deck</button>
               <button id="study-card-export-tsv" class="button button-outline" type="button">Export Anki TSV</button>
               <button id="study-card-export-markdown" class="button button-outline" type="button">Export Markdown</button>
             </div>
           </div>
           <p id="study-card-deck-feedback" class="study-card-feedback" role="status" hidden></p>
           <div id="study-card-list" class="study-card-list" aria-live="polite"></div>
+          <section id="study-card-practice" class="study-card-practice" aria-labelledby="study-card-practice-title" hidden>
+            <div class="study-card-practice-heading">
+              <div>
+                <p class="eyebrow">PRACTICE</p>
+                <h4 id="study-card-practice-title"></h4>
+                <p id="study-card-practice-progress" class="faq-muted" aria-live="polite"></p>
+              </div>
+              <button id="study-card-edit-deck" class="button button-outline" type="button">Edit cards</button>
+            </div>
+            <article id="study-card-practice-card" class="study-card practice-card"></article>
+            <div id="study-card-practice-complete" class="study-card-practice-complete" hidden>
+              <h4>Practice complete</h4>
+              <p id="study-card-practice-summary"></p>
+              <button id="study-card-practice-again" class="button button-outline" type="button">Practice again</button>
+            </div>
+          </section>
         </section>
       </section>
 

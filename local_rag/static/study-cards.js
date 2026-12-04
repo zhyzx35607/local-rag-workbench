@@ -17,6 +17,15 @@ const studyElements = {
   deckFeedback: document.querySelector('#study-card-deck-feedback'),
   list: document.querySelector('#study-card-list'),
   back: document.querySelector('#study-card-back'),
+  startPractice: document.querySelector('#study-card-start-practice'),
+  practice: document.querySelector('#study-card-practice'),
+  practiceTitle: document.querySelector('#study-card-practice-title'),
+  practiceProgress: document.querySelector('#study-card-practice-progress'),
+  practiceCard: document.querySelector('#study-card-practice-card'),
+  practiceComplete: document.querySelector('#study-card-practice-complete'),
+  practiceSummary: document.querySelector('#study-card-practice-summary'),
+  practiceAgain: document.querySelector('#study-card-practice-again'),
+  editDeck: document.querySelector('#study-card-edit-deck'),
   exportTsv: document.querySelector('#study-card-export-tsv'),
   exportMarkdown: document.querySelector('#study-card-export-markdown'),
 };
@@ -24,6 +33,7 @@ const studyElements = {
 let studyCollection = localStorage.getItem('local-rag-current-collection') || 'default';
 let studyDocuments = [];
 let currentDeck = null;
+let practiceSession = null;
 const cardSaveQueues = new Map();
 
 function studyNode(tag, className, text) {
@@ -105,23 +115,42 @@ function sourceLink(source) {
   return link;
 }
 
+function cardStatusLabel(status) {
+  if (status === 'discarded') return 'Discarded';
+  if (status === 'known') return 'Known';
+  if (status === 'again') return 'Again';
+  return 'Kept';
+}
+
 function updateDeckMeta() {
   if (!currentDeck) return;
-  const kept = currentDeck.cards.filter((card) => card.status === 'kept').length;
-  studyElements.deckMeta.textContent = `${currentDeck.cards.length} cards · ${kept} kept · Changes save automatically`;
+  const active = currentDeck.cards.filter((card) => card.status !== 'discarded');
+  const known = active.filter((card) => card.status === 'known').length;
+  const discarded = currentDeck.cards.length - active.length;
+  const parts = [`${active.length} active`, `${known} known`];
+  if (discarded) parts.push(`${discarded} discarded`);
+  parts.push('Changes save automatically');
+  studyElements.deckMeta.textContent = parts.join(' · ');
 }
 
 function renderStudyDeck() {
   if (!currentDeck) return;
+  practiceSession = null;
   studyElements.createView.hidden = true;
   studyElements.deckView.hidden = false;
+  studyElements.list.hidden = false;
+  studyElements.practice.hidden = true;
   studyElements.deckTitle.textContent = currentDeck.topic;
   updateDeckMeta();
+  if (!currentDeck.cards.length) {
+    studyElements.list.replaceChildren(studyNode('p', 'faq-muted', 'This deck has no cards. Create another deck from your documents.'));
+    return;
+  }
   studyElements.list.replaceChildren(...currentDeck.cards.map((card, index) => {
     const article = studyNode('article', 'study-card');
     article.dataset.status = card.status || 'kept';
     const topline = studyNode('div', 'study-card-topline');
-    const state = studyNode('span', 'study-card-state', card.status === 'discarded' ? 'Discarded' : 'Kept');
+    const state = studyNode('span', 'study-card-state', cardStatusLabel(card.status));
     topline.append(studyNode('span', 'study-card-index', `Card ${index + 1}`), state);
 
     const questionLabel = studyNode('label', 'study-card-question', 'Question');
@@ -135,13 +164,15 @@ function renderStudyDeck() {
 
     const answerArea = studyNode('section', 'study-card-answer');
     answerArea.hidden = true;
+    const answerLabel = studyNode('label', 'study-card-answer-label', 'Answer');
     const answer = document.createElement('textarea');
     answer.rows = 3;
     answer.maxLength = 10000;
     answer.value = card.answer;
     answer.setAttribute('aria-label', `Answer for card ${index + 1}`);
     answer.addEventListener('change', () => saveCard(card, article, question, answer));
-    answerArea.append(answer);
+    answerLabel.append(answer);
+    answerArea.append(answerLabel);
     if (card.sources?.length) {
       const links = studyNode('div', 'study-card-sources');
       card.sources.forEach((source) => links.append(sourceLink(source)));
@@ -165,49 +196,80 @@ function renderStudyDeck() {
     discard.type = 'button';
     discard.classList.toggle('is-selected', article.dataset.status === 'discarded');
     discard.addEventListener('click', () => saveCard(card, article, question, answer, 'discarded'));
+    const remove = studyNode('button', 'button button-outline study-card-delete', 'Delete');
+    remove.type = 'button';
+    remove.addEventListener('click', () => deleteCard(card, article));
     const saveState = studyNode('span', 'study-card-save-state', 'Saved');
     saveState.dataset.state = 'saved';
-    actions.append(reveal, keep, discard, saveState);
+    actions.append(reveal, keep, discard, remove, saveState);
 
     article.append(topline, questionLabel, answerArea, actions);
     return article;
   }));
 }
 
-async function saveCard(card, article, question, answer, status = article.dataset.status) {
+async function persistCard(card, updates) {
   const deckId = currentDeck?.id;
-  if (!deckId) return;
-  const saveState = article.querySelector('.study-card-save-state');
-  showStudyFeedback(studyElements.deckFeedback, '');
-  saveState.textContent = 'Saving…';
-  saveState.dataset.state = 'saving';
-  article.dataset.status = status;
-  article.querySelector('.study-card-state').textContent = status === 'discarded' ? 'Discarded' : 'Kept';
-  article.querySelectorAll('.study-card-actions .button').forEach((button) => {
-    if (button.textContent === 'Keep') button.classList.toggle('is-selected', status === 'kept');
-    if (button.textContent === 'Discard') button.classList.toggle('is-selected', status === 'discarded');
-  });
-  const body = { question: question.value, answer: answer.value, status };
+  if (!deckId) throw new Error('Open a saved deck before editing cards.');
   const previous = cardSaveQueues.get(card.id) || Promise.resolve();
   const pending = previous.catch(() => {}).then(async () => {
+    const body = {
+      question: updates.question ?? card.question,
+      answer: updates.answer ?? card.answer,
+      status: updates.status ?? card.status ?? 'kept',
+    };
     const deck = await studyRequest(
       `/api/study-cards/${encodeURIComponent(deckId)}/cards/${encodeURIComponent(card.id)}?collection=${encodeURIComponent(studyCollection)}`,
       { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
     );
     if (currentDeck?.id === deckId) currentDeck = deck;
-    card.question = body.question;
-    card.answer = body.answer;
-    card.status = body.status;
+    Object.assign(card, body);
+    return deck;
+  });
+  cardSaveQueues.set(card.id, pending);
+  return pending;
+}
+
+async function saveCard(card, article, question, answer, status = article.dataset.status) {
+  const saveState = article.querySelector('.study-card-save-state');
+  showStudyFeedback(studyElements.deckFeedback, '');
+  saveState.textContent = 'Saving…';
+  saveState.dataset.state = 'saving';
+  article.dataset.status = status;
+  article.querySelector('.study-card-state').textContent = cardStatusLabel(status);
+  article.querySelectorAll('.study-card-actions .button').forEach((button) => {
+    if (button.textContent === 'Keep') button.classList.toggle('is-selected', status === 'kept');
+    if (button.textContent === 'Discard') button.classList.toggle('is-selected', status === 'discarded');
+  });
+  try {
+    await persistCard(card, { question: question.value, answer: answer.value, status });
     saveState.textContent = 'Saved';
     saveState.dataset.state = 'saved';
     updateDeckMeta();
-  }).catch((error) => {
+  } catch (error) {
     saveState.textContent = 'Retry save';
     saveState.dataset.state = 'error';
     showStudyFeedback(studyElements.deckFeedback, error.message, 'error');
-  });
-  cardSaveQueues.set(card.id, pending);
-  await pending;
+  }
+}
+
+async function deleteCard(card, article) {
+  const deckId = currentDeck?.id;
+  if (!deckId) return;
+  const remove = article.querySelector('.study-card-delete');
+  remove.disabled = true;
+  showStudyFeedback(studyElements.deckFeedback, '');
+  try {
+    await (cardSaveQueues.get(card.id) || Promise.resolve());
+    currentDeck = await studyRequest(
+      `/api/study-cards/${encodeURIComponent(deckId)}/cards/${encodeURIComponent(card.id)}?collection=${encodeURIComponent(studyCollection)}`,
+      { method: 'DELETE' },
+    );
+    renderStudyDeck();
+  } catch (error) {
+    remove.disabled = false;
+    showStudyFeedback(studyElements.deckFeedback, error.message, 'error');
+  }
 }
 
 async function loadDeck(deckId) {
@@ -245,9 +307,104 @@ async function refreshStudyDecks() {
 
 function showDeckList() {
   currentDeck = null;
+  practiceSession = null;
   studyElements.deckView.hidden = true;
   studyElements.createView.hidden = false;
   refreshStudyDecks();
+}
+
+function startPractice() {
+  const cards = currentDeck?.cards.filter((card) => card.status !== 'discarded') || [];
+  if (!cards.length) {
+    showStudyFeedback(studyElements.deckFeedback, 'This deck has no active cards to practice.', 'error');
+    return;
+  }
+  practiceSession = {
+    deckId: currentDeck.id,
+    cardIds: cards.map((card) => card.id),
+    index: 0,
+    reviewed: 0,
+    known: 0,
+    again: 0,
+    revealed: false,
+  };
+  renderPractice();
+}
+
+function renderPractice() {
+  if (!practiceSession || !currentDeck) return;
+  const session = practiceSession;
+  studyElements.list.hidden = true;
+  studyElements.practice.hidden = false;
+  studyElements.practiceTitle.textContent = currentDeck.topic;
+  studyElements.practiceComplete.hidden = session.index < session.cardIds.length;
+  studyElements.practiceCard.hidden = session.index >= session.cardIds.length;
+  if (session.index >= session.cardIds.length) {
+    studyElements.practiceProgress.textContent = `${session.reviewed} of ${session.cardIds.length} cards reviewed`;
+    studyElements.practiceSummary.textContent = `${session.known} known · ${session.again} to review again`;
+    return;
+  }
+
+  const card = currentDeck.cards.find((candidate) => candidate.id === session.cardIds[session.index]);
+  if (!card) return;
+  studyElements.practiceProgress.textContent = `Card ${session.index + 1} of ${session.cardIds.length} · ${session.reviewed} marked · ${session.known} known`;
+  const article = studyElements.practiceCard;
+  article.replaceChildren();
+  article.dataset.status = card.status || 'kept';
+  article.append(
+    studyNode('p', 'study-card-index', `Card ${session.index + 1}`),
+    studyNode('h4', 'study-card-practice-question', card.question),
+  );
+
+  const answerArea = studyNode('section', 'study-card-practice-answer');
+  answerArea.hidden = true;
+  answerArea.append(studyNode('p', 'study-card-practice-answer-text', card.answer));
+  if (card.sources?.length) {
+    const links = studyNode('div', 'study-card-sources');
+    card.sources.forEach((source) => links.append(sourceLink(source)));
+    answerArea.append(links);
+  }
+
+  const reveal = studyNode('button', 'button button-outline', 'Reveal answer');
+  reveal.type = 'button';
+  reveal.setAttribute('aria-expanded', 'false');
+  reveal.addEventListener('click', () => {
+    answerArea.hidden = false;
+    reveal.hidden = true;
+    session.revealed = true;
+    actions.hidden = false;
+    article.classList.add('is-revealed');
+    reveal.setAttribute('aria-expanded', 'true');
+  });
+  const actions = studyNode('div', 'study-card-practice-actions');
+  actions.hidden = true;
+  const again = studyNode('button', 'button button-outline', 'Again');
+  again.type = 'button';
+  again.addEventListener('click', () => markPracticeCard(card, 'again'));
+  const known = studyNode('button', 'button button-green', 'Known');
+  known.type = 'button';
+  known.addEventListener('click', () => markPracticeCard(card, 'known'));
+  actions.append(again, known);
+  article.append(reveal, answerArea, actions);
+}
+
+async function markPracticeCard(card, status) {
+  const session = practiceSession;
+  if (!session || session.deckId !== currentDeck?.id) return;
+  const buttons = studyElements.practiceCard.querySelectorAll('button');
+  buttons.forEach((button) => { button.disabled = true; });
+  showStudyFeedback(studyElements.deckFeedback, '');
+  try {
+    await persistCard(card, { status });
+    session.reviewed += 1;
+    session[status] += 1;
+    session.index += 1;
+    renderPractice();
+    updateDeckMeta();
+  } catch (error) {
+    buttons.forEach((button) => { button.disabled = false; });
+    showStudyFeedback(studyElements.deckFeedback, error.message, 'error');
+  }
 }
 
 async function exportStudyDeck(format) {
@@ -300,13 +457,16 @@ studyElements.form.addEventListener('submit', async (event) => {
     showStudyFeedback(studyElements.feedback, error.message, 'error');
   } finally {
     studyElements.buildButton.disabled = false;
-    studyElements.buildButton.querySelector('span').textContent = 'Generate deck';
+    studyElements.buildButton.querySelector('span').textContent = 'Create study deck';
   }
 });
 
 studyElements.refreshSources.addEventListener('click', refreshStudySources);
 studyElements.refreshDecks.addEventListener('click', refreshStudyDecks);
 studyElements.back.addEventListener('click', showDeckList);
+studyElements.startPractice.addEventListener('click', startPractice);
+studyElements.editDeck.addEventListener('click', renderStudyDeck);
+studyElements.practiceAgain.addEventListener('click', startPractice);
 studyElements.exportTsv.addEventListener('click', () => exportStudyDeck('tsv'));
 studyElements.exportMarkdown.addEventListener('click', () => exportStudyDeck('markdown'));
 window.addEventListener('studycardsview', () => {
@@ -316,6 +476,7 @@ window.addEventListener('studycardsview', () => {
 window.addEventListener('collectionchange', (event) => {
   studyCollection = event.detail?.collection || studyElements.collection.value || 'default';
   currentDeck = null;
+  practiceSession = null;
   studyElements.deckView.hidden = true;
   studyElements.createView.hidden = false;
   refreshStudySources();
