@@ -121,6 +121,7 @@ button { cursor: pointer; }
 .study-card-practice { max-width: 720px; margin: 10px auto 0; }
 .study-card-practice-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
 .study-card-practice-heading h4, .study-card-practice-complete h4 { margin: 4px 0; color: #394a3e; font-size: 16px; }
+.study-card-progress { display: block; width: min(420px, 100%); height: 6px; margin-top: 10px; accent-color: var(--green); }
 .study-card-practice-question { margin: 14px 0 20px; color: #35463a; font-size: 20px; line-height: 1.5; white-space: pre-wrap; }
 .study-card-practice-answer { margin: 0 0 13px; padding: 15px; border-radius: 7px; background: #f7f9f7; }
 .study-card-practice-answer-text { margin: 0; color: #3e4b42; font-size: 13px; line-height: 1.7; white-space: pre-wrap; }

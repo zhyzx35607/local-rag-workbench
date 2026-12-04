@@ -21,6 +21,7 @@ const studyElements = {
   practice: document.querySelector('#study-card-practice'),
   practiceTitle: document.querySelector('#study-card-practice-title'),
   practiceProgress: document.querySelector('#study-card-practice-progress'),
+  progressBar: document.querySelector('#study-card-progress'),
   practiceCard: document.querySelector('#study-card-practice-card'),
   practiceComplete: document.querySelector('#study-card-practice-complete'),
   practiceSummary: document.querySelector('#study-card-practice-summary'),
@@ -326,7 +327,6 @@ function startPractice() {
     reviewed: 0,
     known: 0,
     again: 0,
-    revealed: false,
   };
   renderPractice();
 }
@@ -337,6 +337,8 @@ function renderPractice() {
   studyElements.list.hidden = true;
   studyElements.practice.hidden = false;
   studyElements.practiceTitle.textContent = currentDeck.topic;
+  studyElements.progressBar.max = session.cardIds.length;
+  studyElements.progressBar.value = session.index;
   studyElements.practiceComplete.hidden = session.index < session.cardIds.length;
   studyElements.practiceCard.hidden = session.index >= session.cardIds.length;
   if (session.index >= session.cardIds.length) {
@@ -371,7 +373,6 @@ function renderPractice() {
   reveal.addEventListener('click', () => {
     answerArea.hidden = false;
     reveal.hidden = true;
-    session.revealed = true;
     actions.hidden = false;
     article.classList.add('is-revealed');
     reveal.setAttribute('aria-expanded', 'true');
