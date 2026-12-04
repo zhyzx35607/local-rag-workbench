@@ -217,10 +217,10 @@ class Collection:
             raise ValueError("Collection names cannot contain slashes")
         try:
             with self._connect() as connection:
-                connection.execute("INSERT INTO collections(name) VALUES (?)", (name,))
+                cursor = connection.execute("INSERT INTO collections(name) VALUES (?)", (name,))
         except sqlite3.IntegrityError as error:
             raise ValueError(f"Collection '{name}' already exists") from error
-        return {"name": name, "documents": 0, "passages": 0}
+        return {"id": int(cursor.lastrowid), "name": name, "documents": 0, "passages": 0}
 
     def rename_collection(self, old_name: str, new_name: str) -> dict[str, Any]:
         new_name = new_name.strip()
