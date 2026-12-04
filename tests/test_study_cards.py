@@ -1,5 +1,6 @@
 import csv
 import io
+import sqlite3
 
 from local_rag.ingest import import_path
 from local_rag.storage import Collection
@@ -27,14 +28,56 @@ def test_deck_and_card_edits_survive_reopening_the_database(tmp_path, monkeypatc
         card["id"],
         question="What powers photosynthesis in plants?",
         answer="Sunlight provides the energy.",
-        status="kept",
+        status="known",
     )
 
     reopened = study_cards.get_deck(Collection(database_path, "biology"), deck["id"])
     assert reopened is not None
     assert reopened["cards"][0]["question"] == "What powers photosynthesis in plants?"
+    assert reopened["cards"][0]["status"] == "known"
     assert reopened["cards"][0]["sources"][0]["location"]
     assert reopened["cards"][0]["sources"][0]["url"].startswith("/source/")
+
+
+def test_legacy_deck_database_migrates_for_practice_statuses(tmp_path):
+    database_path = tmp_path / "legacy.sqlite3"
+    database = Collection(database_path)
+    collection = database.create_collection("biology")
+    with sqlite3.connect(database_path) as connection:
+        connection.executescript(
+            """CREATE TABLE study_decks (
+                   id TEXT PRIMARY KEY,
+                   collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+                   topic TEXT NOT NULL,
+                   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+               );
+               CREATE TABLE study_cards (
+                   id TEXT PRIMARY KEY,
+                   deck_id TEXT NOT NULL REFERENCES study_decks(id) ON DELETE CASCADE,
+                   position INTEGER NOT NULL,
+                   question TEXT NOT NULL,
+                   answer TEXT NOT NULL,
+                   status TEXT NOT NULL DEFAULT 'kept' CHECK(status IN ('kept', 'discarded')),
+                   sources_json TEXT NOT NULL
+               );"""
+        )
+        connection.execute(
+            "INSERT INTO study_decks(id, collection_id, topic) VALUES ('legacy', ?, 'plants')",
+            (collection["id"],),
+        )
+        connection.execute(
+            "INSERT INTO study_cards(id, deck_id, position, question, answer, sources_json) "
+            "VALUES ('card', 'legacy', 0, 'What powers photosynthesis?', 'Sunlight.', '[]')"
+        )
+
+    reopened_collection = Collection(database_path, "biology")
+    deck = study_cards.update_card(
+        reopened_collection, "legacy", "card", question="What powers photosynthesis?",
+        answer="Sunlight.", status="again",
+    )
+    assert deck is not None
+    assert deck["cards"][0]["status"] == "again"
 
 
 def test_anki_tsv_quotes_tabs_newlines_and_keeps_source_references():
@@ -45,7 +88,7 @@ def test_anki_tsv_quotes_tabs_newlines_and_keeps_source_references():
             {
                 "question": '¿Qué llamó el guía "deep watering"?\tExplain.',
                 "answer": "Riega lentamente.\nKeep soil moist.",
-                "status": "kept",
+                "status": "known",
                 "sources": [{
                     "title": 'Jardín\'s "Field Notes"',
                     "location": "Heading: Soil\tWater",

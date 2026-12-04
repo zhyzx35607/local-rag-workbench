@@ -287,7 +287,7 @@ def main() -> None:
                 ], environment)
                 with tsv_path.open(encoding="utf-8", newline="") as exported:
                     tsv_rows = list(csv.reader(exported, delimiter="\t"))
-                if not tsv_rows or not tsv_rows[0][0].endswith("(reviewed)"):
+                if not tsv_rows or not tsv_rows[0][0].endswith("(reviewed — reviewed)"):
                     raise AssertionError("CLI export did not include the saved card edit")
                 for card in reopened["cards"]:
                     if not card["answer"].strip() or not card["sources"]:

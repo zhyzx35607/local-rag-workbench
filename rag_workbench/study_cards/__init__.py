@@ -16,6 +16,49 @@ from local_rag.answer import _chat_completion, generation_config
 from local_rag.storage import Collection, Passage, passage_json
 
 
+CARD_STATUSES = frozenset({"kept", "discarded", "known", "again"})
+
+
+def _create_cards_table(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        """CREATE TABLE study_cards (
+            id TEXT PRIMARY KEY,
+            deck_id TEXT NOT NULL REFERENCES study_decks(id) ON DELETE CASCADE,
+            position INTEGER NOT NULL,
+            question TEXT NOT NULL,
+            answer TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'kept'
+                CHECK(status IN ('kept', 'discarded', 'known', 'again')),
+            sources_json TEXT NOT NULL
+        )"""
+    )
+
+
+def _migrate_card_statuses(connection: sqlite3.Connection) -> None:
+    row = connection.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='study_cards'"
+    ).fetchone()
+    schema = (row["sql"] or "").lower() if row else ""
+    if "'known'" in schema and "'again'" in schema:
+        return
+
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        connection.execute("ALTER TABLE study_cards RENAME TO study_cards_legacy")
+        _create_cards_table(connection)
+        connection.execute(
+            """INSERT INTO study_cards(id, deck_id, position, question, answer, status, sources_json)
+               SELECT id, deck_id, position, question, answer, status, sources_json
+               FROM study_cards_legacy"""
+        )
+        connection.execute("DROP TABLE study_cards_legacy")
+        connection.execute("CREATE INDEX IF NOT EXISTS study_cards_deck ON study_cards(deck_id, position)")
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+
+
 def _connect(database_path: str) -> sqlite3.Connection:
     connection = sqlite3.connect(database_path, timeout=30, uri=database_path.startswith("file:"))
     connection.row_factory = sqlite3.Row
@@ -36,13 +79,15 @@ def _connect(database_path: str) -> sqlite3.Connection:
             position INTEGER NOT NULL,
             question TEXT NOT NULL,
             answer TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'kept' CHECK(status IN ('kept', 'discarded')),
+            status TEXT NOT NULL DEFAULT 'kept'
+                CHECK(status IN ('kept', 'discarded', 'known', 'again')),
             sources_json TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS study_decks_collection ON study_decks(collection_id, updated_at);
         CREATE INDEX IF NOT EXISTS study_cards_deck ON study_cards(deck_id, position);
         """
     )
+    _migrate_card_statuses(connection)
     return connection
 
 
@@ -260,8 +305,8 @@ def update_card(
         raise ValueError("Question and answer cannot be empty")
     if len(question) > 2000 or len(answer) > 10000:
         raise ValueError("Question or answer is too long")
-    if status not in {"kept", "discarded"}:
-        raise ValueError("Card status must be kept or discarded")
+    if status not in CARD_STATUSES:
+        raise ValueError("Card status must be kept, discarded, known, or again")
     with _connect(collection.database_path) as connection:
         updated = connection.execute(
             """UPDATE study_cards SET question=?, answer=?, status=? WHERE id=? AND deck_id=?
@@ -286,8 +331,8 @@ def _sources(card: dict[str, Any]) -> list[dict[str, Any]]:
 
 def deck_markdown(deck: dict[str, Any]) -> str:
     lines = [f"# Study deck: {deck['topic']}", ""]
-    kept_cards = [card for card in deck["cards"] if card.get("status", "kept") == "kept"]
-    for index, card in enumerate(kept_cards, 1):
+    exportable_cards = [card for card in deck["cards"] if card.get("status", "kept") != "discarded"]
+    for index, card in enumerate(exportable_cards, 1):
         lines.extend([f"## {index}. {card['question']}", "", str(card["answer"]), ""])
         sources = _sources(card)
         if sources:
@@ -319,7 +364,7 @@ def deck_tsv(deck: dict[str, Any]) -> str:
     output = io.StringIO(newline="")
     writer = csv.writer(output, delimiter="\t", quotechar='"', quoting=csv.QUOTE_MINIMAL, lineterminator="\n")
     for card in deck["cards"]:
-        if card.get("status", "kept") == "kept":
+        if card.get("status", "kept") != "discarded":
             writer.writerow([card["question"], _anki_back(card)])
     return output.getvalue()
 
