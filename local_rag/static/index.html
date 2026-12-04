@@ -44,6 +44,7 @@
 
       <nav class="workspace-nav" aria-label="Workspace views">
         <button id="show-workspace-view" class="workspace-nav-button is-active" type="button" aria-pressed="true">Document workspace</button>
+        <button id="show-tables-view" class="workspace-nav-button" type="button" aria-pressed="false">Tables</button>
         <button id="show-faq-view" class="workspace-nav-button" type="button" aria-pressed="false">FAQ Builder</button>
         <button id="show-batch-answers-view" class="workspace-nav-button" type="button" aria-pressed="false">Batch answers</button>
         <button id="show-study-cards-view" class="workspace-nav-button" type="button" aria-pressed="false">Study cards</button>
@@ -268,47 +269,102 @@
         <p class="feedback" id="import-feedback" role="status" hidden></p>
       </section>
 
-      <section class="panel table-panel" aria-labelledby="table-title">
+      <section class="panel table-explorer-panel" id="tables-view" aria-labelledby="tables-title" hidden>
         <div class="panel-heading table-panel-heading">
           <div>
-            <p class="eyebrow">EXACT TABLE ANSWERS</p>
-            <h2 id="table-title">Ask questions about a table</h2>
-            <p class="table-intro">Upload CSV or Excel data to calculate answers directly from its rows. Document questions remain available below.</p>
+            <p class="eyebrow">COLLECTION TABLES</p>
+            <h2 id="tables-title">Browse rows and calculate exact results</h2>
+            <p class="table-intro">Tables stay with the selected collection. Calculations use source cells and link back to each contributing row.</p>
           </div>
+          <button id="refresh-tables-button" class="button button-outline" type="button">Refresh tables</button>
         </div>
         <form id="table-upload-form" class="table-upload-form">
-          <label class="table-file-label" for="table-file">CSV or Excel workbook</label>
+          <label class="table-file-label" for="table-file">Add a CSV or XLSX workbook</label>
           <input id="table-file" name="file" type="file" accept=".csv,.xlsx" required>
-          <button id="table-preview-button" class="button button-dark" type="submit"><span>Preview table</span></button>
+          <button id="table-preview-button" class="button button-dark" type="submit"><span>Import table</span></button>
         </form>
         <p id="table-feedback" class="table-feedback" role="status" hidden></p>
-        <div id="table-controls" class="table-controls" hidden>
-          <div class="table-options">
-            <label id="table-sheet-label" for="table-sheet">Sheet
-              <select id="table-sheet"></select>
-            </label>
-            <span id="table-summary" class="table-summary"></span>
+        <div class="table-explorer-layout">
+          <aside class="table-library" aria-labelledby="table-library-title">
+            <div class="table-section-heading">
+              <h3 id="table-library-title">Tables in this collection</h3>
+            </div>
+            <div id="table-list" class="table-list" aria-live="polite">
+              <p class="faq-muted">Loading tables…</p>
+            </div>
+          </aside>
+          <div id="table-controls" class="table-controls" hidden>
+            <div class="table-options">
+              <label id="table-sheet-label" for="table-sheet">Sheet
+                <select id="table-sheet"></select>
+              </label>
+              <span id="table-summary" class="table-summary"></span>
+            </div>
+            <section class="table-column-preview" aria-labelledby="table-columns-title">
+              <div class="table-section-heading">
+                <h3 id="table-columns-title">Columns</h3>
+                <span>Type and sample value</span>
+              </div>
+              <div id="table-column-preview-list" class="table-column-preview-list"></div>
+            </section>
+            <section class="table-data-section" aria-labelledby="table-preview-title">
+              <div class="table-section-heading">
+                <h3 id="table-preview-title">Source rows</h3>
+                <span id="table-page-summary"></span>
+              </div>
+              <div id="table-preview" class="table-scroll"></div>
+              <div class="table-page-controls">
+                <button id="table-page-previous" class="button button-outline" type="button" disabled>Previous</button>
+                <button id="table-page-next" class="button button-outline" type="button" disabled>Next</button>
+              </div>
+            </section>
+            <form id="table-calculate-form" class="table-calculate-form">
+              <div class="table-section-heading">
+                <h3>Calculate from the selected sheet</h3>
+                <span>Values are calculated from source rows</span>
+              </div>
+              <div class="table-calculate-fields">
+                <label>Operation
+                  <select id="table-operation">
+                    <option value="sum">Sum</option>
+                    <option value="avg">Average</option>
+                    <option value="count">Count rows</option>
+                    <option value="rows">Show filtered rows</option>
+                  </select>
+                </label>
+                <label id="table-metric-label">Numeric column
+                  <select id="table-metric" required></select>
+                </label>
+                <label>Group by <span class="table-optional">optional</span>
+                  <select id="table-group-by"></select>
+                </label>
+              </div>
+              <fieldset class="table-filter-fields">
+                <legend>Filter rows <span class="table-optional">optional</span></legend>
+                <label>Column
+                  <select id="table-filter-column"></select>
+                </label>
+                <label>Condition
+                  <select id="table-filter-operator">
+                    <option value="=">is</option>
+                    <option value="!=">is not</option>
+                    <option value=">">greater than</option>
+                    <option value=">=">at least</option>
+                    <option value="<">less than</option>
+                    <option value="<=">at most</option>
+                  </select>
+                </label>
+                <label>Value
+                  <input id="table-filter-value" type="text" placeholder="e.g. West or 100">
+                </label>
+              </fieldset>
+              <div class="table-plan-row">
+                <p id="table-plan" class="table-plan" aria-live="polite"></p>
+                <button id="table-calculate-button" class="button button-green" type="submit"><span>Calculate</span></button>
+              </div>
+            </form>
+            <div id="table-answer" class="table-answer" aria-live="polite"></div>
           </div>
-          <section class="table-mapping-section" aria-labelledby="table-mapping-title">
-            <div class="table-section-heading">
-              <h3 id="table-mapping-title">Column names</h3>
-              <span>Choose names to use in your questions</span>
-            </div>
-            <div id="table-column-mappings" class="table-column-mappings"></div>
-          </section>
-          <section class="table-data-section" aria-labelledby="table-preview-title">
-            <div class="table-section-heading">
-              <h3 id="table-preview-title">Data preview</h3>
-              <span>Showing the first rows</span>
-            </div>
-            <div id="table-preview" class="table-scroll"></div>
-          </section>
-          <form id="table-ask-form" class="table-ask-form">
-            <label for="table-question">Your question</label>
-            <textarea id="table-question" rows="2" placeholder="What is total sales by region?" required></textarea>
-            <button id="table-ask-button" class="button button-green" type="submit"><span>Calculate answer</span></button>
-          </form>
-          <div id="table-answer" class="table-answer" aria-live="polite"></div>
         </div>
       </section>
 

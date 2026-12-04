@@ -55,12 +55,27 @@ const elements = {
   tableSheetLabel: document.querySelector('#table-sheet-label'),
   tableSheet: document.querySelector('#table-sheet'),
   tableSummary: document.querySelector('#table-summary'),
-  tableColumnMappings: document.querySelector('#table-column-mappings'),
   tablePreview: document.querySelector('#table-preview'),
-  tableAskForm: document.querySelector('#table-ask-form'),
-  tableQuestion: document.querySelector('#table-question'),
-  tableAskButton: document.querySelector('#table-ask-button'),
+  tableColumnPreviewList: document.querySelector('#table-column-preview-list'),
   tableAnswer: document.querySelector('#table-answer'),
+  showTablesView: document.querySelector('#show-tables-view'),
+  showStudyCardsView: document.querySelector('#show-study-cards-view'),
+  tablesPanel: document.querySelector('#tables-view'),
+  tableList: document.querySelector('#table-list'),
+  refreshTablesButton: document.querySelector('#refresh-tables-button'),
+  tablePageSummary: document.querySelector('#table-page-summary'),
+  tablePreviousButton: document.querySelector('#table-page-previous'),
+  tableNextButton: document.querySelector('#table-page-next'),
+  tableCalculateForm: document.querySelector('#table-calculate-form'),
+  tableOperation: document.querySelector('#table-operation'),
+  tableMetricLabel: document.querySelector('#table-metric-label'),
+  tableMetric: document.querySelector('#table-metric'),
+  tableGroupBy: document.querySelector('#table-group-by'),
+  tableFilterColumn: document.querySelector('#table-filter-column'),
+  tableFilterOperator: document.querySelector('#table-filter-operator'),
+  tableFilterValue: document.querySelector('#table-filter-value'),
+  tablePlan: document.querySelector('#table-plan'),
+  tableCalculateButton: document.querySelector('#table-calculate-button'),
   showWorkspaceView: document.querySelector('#show-workspace-view'),
   showFaqView: document.querySelector('#show-faq-view'),
   showBatchAnswersView: document.querySelector('#show-batch-answers-view'),
@@ -79,11 +94,16 @@ const elements = {
 let currentCollection = localStorage.getItem('local-rag-current-collection') || 'default';
 let currentComparisonMarkdown = '';
 let comparisonBusy = false;
-let currentTableFile = null;
 let currentTableId = null;
+let currentTable = null;
+let currentTables = [];
+let currentTableSheet = null;
+let currentTableOffset = 0;
 let currentBatchRun = null;
 let batchRuns = [];
 let batchBusyIndex = null;
+
+const TABLE_PAGE_SIZE = 50;
 
 function node(tag, className, text) {
   const element = document.createElement(tag);
@@ -155,56 +175,204 @@ function showEmpty(container, title, detail) {
   container.replaceChildren(empty);
 }
 
-function renderTablePreview(preview) {
-  const sheets = preview.sheets || [];
-  elements.tableSheet.replaceChildren(...sheets.map((sheet) => {
-    const option = node('option', '', sheet);
-    option.value = sheet;
-    return option;
-  }));
-  elements.tableSheetLabel.hidden = sheets.length < 2;
-  elements.tableSheet.value = preview.sheet || sheets[0] || '';
-  elements.tableSummary.textContent = `${preview.row_count} rows · ${preview.columns.length} columns`;
-
-  elements.tableColumnMappings.replaceChildren(...preview.columns.map((column) => {
-    const label = node('label', 'table-column-mapping');
-    const heading = node('span', 'table-column-heading');
-    heading.append(node('strong', '', column.name), node('small', '', column.type || 'text'));
-    const input = node('input', 'table-column-alias');
-    input.type = 'text';
-    input.value = column.name;
-    input.dataset.sourceColumn = column.name;
-    input.setAttribute('aria-label', `Question name for ${column.name}`);
-    label.append(heading, input);
-    return label;
-  }));
-
-  const columns = preview.columns.map((column) => column.name);
-  const header = node('tr');
-  header.append(...columns.map((name) => {
-    const cell = node('th', '', name);
-    cell.scope = 'col';
-    return cell;
-  }));
-  const head = node('thead');
-  head.append(header);
-  const body = node('tbody');
-  (preview.preview || []).forEach((row) => {
-    const rowElement = node('tr');
-    rowElement.append(...columns.map((name) => node('td', '', row[name] ?? '')));
-    body.append(rowElement);
-  });
-  const table = node('table', 'table-preview-grid');
-  table.append(head, body);
-  elements.tablePreview.replaceChildren(table);
-  elements.tableControls.hidden = false;
-  elements.tableFeedback.hidden = true;
-}
-
 function showTableFeedback(message, kind = 'success') {
   elements.tableFeedback.textContent = message;
   elements.tableFeedback.dataset.kind = kind;
   elements.tableFeedback.hidden = !message;
+}
+
+function tablePath(collection) {
+  return `/api/collections/${encodeURIComponent(collection)}/tables`;
+}
+
+function tableColumns(columns) {
+  return (columns || []).map((column) => typeof column === 'string' ? column : column.name);
+}
+
+function setSelectOptions(select, options, firstLabel = '') {
+  const entries = [];
+  if (firstLabel) entries.push(new Option(firstLabel, ''));
+  options.forEach((option) => {
+    const value = typeof option === 'string' ? option : option.name;
+    const label = typeof option === 'string' ? option : `${option.name} · ${option.type || 'TEXT'}`;
+    entries.push(new Option(label, value));
+  });
+  select.replaceChildren(...entries);
+}
+
+function renderTableColumns(columns, previewRows) {
+  elements.tableColumnPreviewList.replaceChildren(...columns.map((column) => {
+    const item = node('div', 'table-column-chip');
+    const sample = previewRows?.[0]?.[column.name];
+    item.append(
+      node('strong', '', column.name),
+      node('span', '', `${column.type || 'TEXT'} · ${sample === null || sample === undefined || sample === '' ? 'Blank sample' : sample}`),
+    );
+    return item;
+  }));
+}
+
+function renderTableList(tables) {
+  if (!tables.length) {
+    elements.tableList.replaceChildren(node('p', 'faq-muted', 'No tables in this collection yet. Add a CSV or XLSX workbook above.'));
+    return;
+  }
+  elements.tableList.replaceChildren(...tables.map((table) => {
+    const button = node('button', 'table-library-item');
+    button.type = 'button';
+    button.classList.toggle('is-selected', currentTableId === table.table_id);
+    button.append(
+      node('strong', '', table.filename),
+      node('span', '', `${table.format.toUpperCase()} · ${table.row_count ?? '—'} rows`),
+    );
+    button.addEventListener('click', () => selectTable(table));
+    return button;
+  }));
+}
+
+async function refreshTableList(preferredId = currentTableId) {
+  elements.tableList.replaceChildren(node('p', 'faq-muted', 'Loading tables…'));
+  const payload = await request(`${tablePath(currentCollection)}`);
+  const tables = payload.tables || [];
+  currentTables = tables;
+  currentTable = tables.find((table) => table.table_id === preferredId) || null;
+  currentTableId = currentTable?.table_id || null;
+  renderTableList(tables);
+  if (currentTable) {
+    await loadTablePreview(currentTableSheet || currentTable.sheet || undefined);
+  } else if (tables.length) {
+    await selectTable(tables[0]);
+  } else {
+    elements.tableControls.hidden = true;
+    elements.tableAnswer.replaceChildren();
+  }
+}
+
+async function selectTable(table) {
+  currentTable = table;
+  currentTableId = table.table_id;
+  currentTableSheet = table.sheet || null;
+  currentTableOffset = 0;
+  renderTableList(currentTables);
+  await loadTablePreview(table.sheet || undefined);
+}
+
+function updateTablePlan() {
+  const operation = elements.tableOperation.value;
+  const metric = elements.tableMetric.value;
+  const groupBy = elements.tableGroupBy.value;
+  const filterColumn = elements.tableFilterColumn.value;
+  const filterValue = elements.tableFilterValue.value.trim();
+  const labels = { sum: 'Sum', avg: 'Average', count: 'Count rows', rows: 'Show matching rows' };
+  const parts = [labels[operation] || 'Calculate'];
+  if (metric && ['sum', 'avg'].includes(operation)) parts[0] += ` of ${metric}`;
+  if (groupBy) parts.push(`grouped by ${groupBy}`);
+  if (filterColumn && filterValue) {
+    const operator = elements.tableFilterOperator.selectedOptions[0]?.textContent || 'is';
+    parts.push(`where ${filterColumn} ${operator} “${filterValue}”`);
+  }
+  elements.tablePlan.textContent = `${parts.join(' · ')}.`;
+  const needsMetric = ['sum', 'avg'].includes(operation);
+  elements.tableMetricLabel.hidden = !needsMetric;
+  elements.tableMetric.required = needsMetric;
+  elements.tableCalculateButton.disabled = needsMetric && !metric;
+}
+
+function renderTableRows(payload) {
+  const columns = tableColumns(payload.columns);
+  const header = node('tr');
+  header.append(node('th', '', 'Source row'));
+  columns.forEach((name) => header.append(node('th', '', name)));
+  const head = node('thead');
+  head.append(header);
+  const body = node('tbody');
+  (payload.rows || []).forEach((sourceRow) => {
+    const row = node('tr');
+    const numberCell = node('td');
+    const sourceLink = node('a', 'table-source-link', `Row ${sourceRow.source_row}`);
+    sourceLink.href = sourceRow.source_url || `/table-source/${encodeURIComponent(currentTableId)}/${encodeURIComponent(sourceRow.source_row)}?sheet=${encodeURIComponent(elements.tableSheet.value || '')}`;
+    sourceLink.target = '_blank';
+    sourceLink.rel = 'noreferrer';
+    numberCell.append(sourceLink);
+    row.append(numberCell);
+    columns.forEach((name) => {
+      const cell = node('td');
+      const value = sourceRow[name];
+      const isBlank = value === null || value === undefined || value === '';
+      const link = node('a', `table-cell-link${isBlank ? ' is-blank' : ''}`, isBlank ? '—' : String(value));
+      if (isBlank) link.setAttribute('aria-label', `Blank cell in ${name}, row ${sourceRow.source_row}`);
+      link.href = sourceRow.cell_urls?.[name] || sourceRow.source_url || `/table-source/${encodeURIComponent(currentTableId)}/${encodeURIComponent(sourceRow.source_row)}?sheet=${encodeURIComponent(elements.tableSheet.value || '')}&cell=${encodeURIComponent(name)}`;
+      link.target = '_blank';
+      link.rel = 'noreferrer';
+      cell.append(link);
+      row.append(cell);
+    });
+    body.append(row);
+  });
+  if (!payload.rows?.length) {
+    const empty = node('tr');
+    const cell = node('td', 'table-empty-cell', 'No rows are available on this page.');
+    cell.colSpan = columns.length + 1;
+    empty.append(cell);
+    body.append(empty);
+  }
+  const table = node('table', 'table-preview-grid');
+  table.append(head, body);
+  elements.tablePreview.replaceChildren(table);
+  const start = payload.row_count ? payload.offset + 1 : 0;
+  const end = Math.min(payload.offset + payload.rows.length, payload.row_count);
+  elements.tablePageSummary.textContent = `${start}–${end} of ${payload.row_count} rows`;
+  elements.tablePreviousButton.disabled = payload.offset <= 0;
+  elements.tableNextButton.disabled = payload.offset + payload.limit >= payload.row_count;
+}
+
+async function loadTableRows() {
+  if (!currentTableId) return;
+  const query = new URLSearchParams({
+    offset: String(currentTableOffset),
+    limit: String(TABLE_PAGE_SIZE),
+  });
+  if (elements.tableSheet.value) query.set('sheet', elements.tableSheet.value);
+  elements.tablePreview.replaceChildren(node('div', 'loading-state', 'Loading rows…'));
+  const payload = await request(`/api/tables/${encodeURIComponent(currentTableId)}/rows?${query}`);
+  renderTableRows(payload);
+}
+
+async function loadTablePreview(sheet) {
+  if (!currentTableId) return;
+  const query = new URLSearchParams();
+  if (sheet) query.set('sheet', sheet);
+  const suffix = query.size ? `?${query}` : '';
+  const preview = await request(`/api/tables/${encodeURIComponent(currentTableId)}/preview${suffix}`);
+  const sheets = preview.sheets || [];
+  setSelectOptions(elements.tableSheet, sheets);
+  elements.tableSheetLabel.hidden = preview.format !== 'xlsx';
+  elements.tableSheet.value = preview.sheet || sheets[0] || '';
+  currentTableSheet = preview.sheet || null;
+  elements.tableSummary.textContent = `${preview.filename} · ${preview.row_count} rows · ${preview.columns.length} columns`;
+  renderTableColumns(preview.columns, preview.preview || []);
+  const numericColumns = preview.columns.filter((column) => column.type === 'NUMBER');
+  setSelectOptions(elements.tableMetric, numericColumns);
+  setSelectOptions(elements.tableGroupBy, preview.columns, 'No grouping');
+  setSelectOptions(elements.tableFilterColumn, preview.columns, 'No filter');
+  for (const option of elements.tableOperation.options) {
+    if (option.value === 'sum' || option.value === 'avg') option.disabled = numericColumns.length === 0;
+  }
+  if (!numericColumns.length && ['sum', 'avg'].includes(elements.tableOperation.value)) {
+    elements.tableOperation.value = 'count';
+  }
+  elements.tableControls.hidden = false;
+  elements.tableFeedback.hidden = true;
+  currentTableOffset = 0;
+  updateTablePlan();
+  await loadTableRows();
+}
+
+function tableSourceUrl(source, cell) {
+  if (source.cell_urls?.[cell]) return source.cell_urls[cell];
+  const base = source.url || '#';
+  const separator = base.includes('?') ? '&' : '?';
+  return cell ? `${base}${separator}cell=${encodeURIComponent(cell)}` : base;
 }
 
 function renderTableAnswer(result) {
@@ -213,14 +381,10 @@ function renderTableAnswer(result) {
 
   if (result.calculation) {
     const calculation = node('section', 'table-calculation');
-    calculation.append(node('h3', 'table-calculation-title', 'Executed calculation'));
-    const description = [result.calculation.operation, result.calculation.metric]
+    calculation.append(node('h3', 'table-calculation-title', 'Calculated from source rows'));
+    const description = [result.calculation.operation, result.calculation.metric, result.calculation.group_by]
       .filter(Boolean).join(' · ');
     if (description) calculation.append(node('p', 'table-calculation-description', description));
-    if (result.calculation.parameters?.length) {
-      calculation.append(node('p', 'table-calculation-description', `Parameters: ${JSON.stringify(result.calculation.parameters)}`));
-    }
-    if (result.calculation.sql) calculation.append(node('pre', 'table-sql', result.calculation.sql));
     content.append(calculation);
   }
 
@@ -235,7 +399,7 @@ function renderTableAnswer(result) {
     const tableBody = node('tbody');
     result.rows.forEach((row) => {
       const rowElement = node('tr');
-      rowElement.append(...columns.map((name) => node('td', '', row[name] ?? '')));
+      rowElement.append(...columns.map((name) => node('td', '', row[name] === null || row[name] === undefined || row[name] === '' ? '—' : row[name])));
       tableBody.append(rowElement);
     });
     const table = node('table', 'table-preview-grid table-result-grid');
@@ -253,10 +417,30 @@ function renderTableAnswer(result) {
   }
 
   if (result.source_rows?.length) {
-    const sources = node('div', 'table-sources');
-    sources.append(node('h3', '', `Contributing source rows (${result.source_rows.length})`));
-    const sourceList = node('div', 'source-list');
-    sourceList.append(...result.source_rows.map((source) => makeSourceCard(source, true)));
+    const sources = node('section', 'table-sources');
+    sources.append(node('h3', '', `Source evidence · ${result.source_rows.length} rows`));
+    const sourceList = node('div', 'table-source-list');
+    result.source_rows.forEach((source) => {
+      const row = node('article', 'table-source-row');
+      const rowLink = node('a', 'table-source-row-link', `${source.title || currentTable?.filename || 'Source table'} · ${source.location || `Row ${source.row}`}`);
+      rowLink.href = source.url || '#';
+      rowLink.target = '_blank';
+      rowLink.rel = 'noreferrer';
+      row.append(rowLink);
+      const cells = source.cells || [];
+      if (cells.length) {
+        const cellLinks = node('div', 'table-source-cells');
+        cells.forEach((cellName) => {
+          const link = node('a', 'table-source-cell-link', `${cellName}: ${source.values?.[cellName] ?? ''}`);
+          link.href = tableSourceUrl(source, cellName);
+          link.target = '_blank';
+          link.rel = 'noreferrer';
+          cellLinks.append(link);
+        });
+        row.append(cellLinks);
+      }
+      sourceList.append(row);
+    });
     sources.append(sourceList);
     content.append(sources);
   }
@@ -301,20 +485,46 @@ function collectionChanged() {
 function setWorkspaceView(view) {
   const showFaq = view === 'faq';
   const showBatch = view === 'batch';
-  document.querySelector('.workspace').classList.toggle('show-batch-answers', showBatch);
+  const showTables = view === 'tables';
+  const showStudyCards = view === 'study-cards';
+  const workspace = document.querySelector('.workspace');
+  workspace.classList.toggle('show-faq-builder', showFaq);
+  workspace.classList.toggle('show-study-cards', showStudyCards);
+  workspace.classList.toggle('show-batch-answers', showBatch);
+  workspace.classList.toggle('show-tables', showTables);
+  document.querySelector('#faq-builder').hidden = !showFaq;
+  document.querySelector('#study-cards-view').hidden = !showStudyCards;
   elements.batchPanel.hidden = !showBatch;
-  elements.showWorkspaceView.classList.toggle('is-active', !showFaq && !showBatch);
-  elements.showWorkspaceView.setAttribute('aria-pressed', String(!showFaq && !showBatch));
+  elements.tablesPanel.hidden = !showTables;
+  elements.showWorkspaceView.classList.toggle('is-active', !showFaq && !showBatch && !showTables && !showStudyCards);
+  elements.showWorkspaceView.setAttribute('aria-pressed', String(!showFaq && !showBatch && !showTables && !showStudyCards));
+  elements.showTablesView.classList.toggle('is-active', showTables);
+  elements.showTablesView.setAttribute('aria-pressed', String(showTables));
   elements.showFaqView.classList.toggle('is-active', showFaq);
   elements.showFaqView.setAttribute('aria-pressed', String(showFaq));
   elements.showBatchAnswersView.classList.toggle('is-active', showBatch);
   elements.showBatchAnswersView.setAttribute('aria-pressed', String(showBatch));
+  elements.showStudyCardsView.classList.toggle('is-active', showStudyCards);
+  elements.showStudyCardsView.setAttribute('aria-pressed', String(showStudyCards));
   if (showBatch) {
     document.querySelector('#page-title').textContent = 'Answer the same questions across your collection.';
     document.querySelector('.welcome-row .eyebrow').textContent = 'BATCH ANSWERS';
     document.querySelector('.welcome-copy').textContent = 'Save cited answers, rerun one question, and export the result.';
     refreshBatchRuns().catch((error) => showBatchFeedback(error.message, 'error'));
-  } else if (!showFaq) {
+  } else if (showTables) {
+    document.querySelector('#page-title').textContent = 'Explore tables in your collection.';
+    document.querySelector('.welcome-row .eyebrow').textContent = 'TABLES';
+    document.querySelector('.welcome-copy').textContent = 'Browse spreadsheet rows, calculate filtered summaries, and open the source cells.';
+    refreshTableList().catch((error) => showTableFeedback(error.message, 'error'));
+  } else if (showStudyCards) {
+    document.querySelector('#page-title').textContent = 'Practice what your sources teach.';
+    document.querySelector('.welcome-row .eyebrow').textContent = 'STUDY CARDS';
+    document.querySelector('.welcome-copy').textContent = 'Build a saved deck from selected documents, then review answers with their supporting passages.';
+  } else if (showFaq) {
+    document.querySelector('#page-title').textContent = 'Build and share an evidence-linked FAQ.';
+    document.querySelector('.welcome-row .eyebrow').textContent = 'FAQ BUILDER';
+    document.querySelector('.welcome-copy').textContent = 'Select sources, review grounded answers, and download an FAQ people can read on its own.';
+  } else {
     document.querySelector('#page-title').textContent = 'Find the answer in your files.';
     document.querySelector('.welcome-row .eyebrow').textContent = 'DOCUMENT WORKSPACE';
     document.querySelector('.welcome-copy').textContent = 'Search your collection or ask a question. Every answer links back to its source.';
@@ -813,10 +1023,6 @@ elements.importForm.addEventListener('submit', async (event) => {
 });
 
 elements.tableFile.addEventListener('change', () => {
-  currentTableFile = elements.tableFile.files?.[0] || null;
-  currentTableId = null;
-  elements.tableControls.hidden = true;
-  elements.tableAnswer.replaceChildren();
   showTableFeedback('');
 });
 
@@ -824,66 +1030,92 @@ elements.tableUploadForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const file = elements.tableFile.files?.[0];
   if (!file) return;
-  setButtonBusy(elements.tablePreviewButton, true, 'Reading table…');
+  setButtonBusy(elements.tablePreviewButton, true, 'Importing…');
   elements.tableAnswer.replaceChildren();
-  elements.tableControls.hidden = true;
   showTableFeedback('');
   try {
-    const preview = await request(`/api/tables?filename=${encodeURIComponent(file.name)}`, {
+    const table = await request(`${tablePath(currentCollection)}?filename=${encodeURIComponent(file.name)}`, {
       method: 'POST',
       body: file,
     });
-    currentTableFile = file;
-    currentTableId = preview.table_id;
-    renderTablePreview(preview);
+    elements.tableFile.value = '';
+    currentTable = table;
+    currentTableId = table.table_id;
+    currentTableSheet = table.sheet || null;
+    await refreshTableList(table.table_id);
+    showTableFeedback(`Imported ${table.filename} into “${currentCollection}”.`);
   } catch (error) {
     showTableFeedback(error.message, 'error');
   } finally {
-    setButtonBusy(elements.tablePreviewButton, false, 'Preview table');
+    setButtonBusy(elements.tablePreviewButton, false, 'Import table');
   }
 });
 
 elements.tableSheet.addEventListener('change', async () => {
-  if (!currentTableId || !elements.tableSheet.value) return;
-  elements.tablePreview.replaceChildren(node('div', 'loading-state', 'Reading sheet…'));
+  if (!currentTableId) return;
+  currentTableOffset = 0;
   try {
-    const preview = await request(
-      `/api/tables/${encodeURIComponent(currentTableId)}/preview?sheet=${encodeURIComponent(elements.tableSheet.value)}`,
-    );
-    renderTablePreview(preview);
+    await loadTablePreview(elements.tableSheet.value || undefined);
   } catch (error) {
     showTableFeedback(error.message, 'error');
   }
 });
 
-elements.tableAskForm.addEventListener('submit', async (event) => {
+elements.tableCalculateForm.addEventListener('input', updateTablePlan);
+elements.tableCalculateForm.addEventListener('change', updateTablePlan);
+elements.tableOperation.addEventListener('change', updateTablePlan);
+
+elements.tablePreviousButton.addEventListener('click', async () => {
+  currentTableOffset = Math.max(0, currentTableOffset - TABLE_PAGE_SIZE);
+  try {
+    await loadTableRows();
+  } catch (error) {
+    showTableFeedback(error.message, 'error');
+  }
+});
+
+elements.tableNextButton.addEventListener('click', async () => {
+  currentTableOffset += TABLE_PAGE_SIZE;
+  try {
+    await loadTableRows();
+  } catch (error) {
+    showTableFeedback(error.message, 'error');
+  }
+});
+
+elements.tableCalculateForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-  const question = elements.tableQuestion.value.trim();
-  if (!currentTableId || !question) return;
-  const columnMapping = Object.fromEntries(
-    [...elements.tableColumnMappings.querySelectorAll('.table-column-alias')]
-      .map((input) => [input.value.trim(), input.dataset.sourceColumn])
-      .filter(([alias, sourceColumn]) => alias && alias !== sourceColumn),
-  );
-  setButtonBusy(elements.tableAskButton, true, 'Calculating…');
+  if (!currentTableId) return;
+  const filterColumn = elements.tableFilterColumn.value;
+  const filterValue = elements.tableFilterValue.value.trim();
+  const filters = filterColumn && filterValue
+    ? [{ column: filterColumn, operator: elements.tableFilterOperator.value, value: filterValue }]
+    : [];
+  setButtonBusy(elements.tableCalculateButton, true, 'Calculating…');
   elements.tableAnswer.replaceChildren(node('div', 'loading-state', 'Calculating from source rows…'));
   try {
-    const result = await request('/api/tables/ask', {
+    const result = await request('/api/tables/calculate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         table_id: currentTableId,
         sheet: elements.tableSheet.value || null,
-        question,
-        column_mapping: columnMapping,
+        operation: elements.tableOperation.value,
+        metric: elements.tableMetric.value || null,
+        group_by: elements.tableGroupBy.value || null,
+        filters,
       }),
     });
     renderTableAnswer(result);
   } catch (error) {
     elements.tableAnswer.replaceChildren(node('p', 'table-feedback table-feedback-error', error.message));
   } finally {
-    setButtonBusy(elements.tableAskButton, false, 'Calculate answer');
+    setButtonBusy(elements.tableCalculateButton, false, 'Calculate');
   }
+});
+
+elements.refreshTablesButton.addEventListener('click', () => {
+  refreshTableList().catch((error) => showTableFeedback(error.message, 'error'));
 });
 
 elements.searchForm.addEventListener('submit', async (event) => {
@@ -1022,15 +1254,23 @@ elements.downloadComparison.addEventListener('click', () => {
 
 elements.showWorkspaceView.addEventListener('click', () => setWorkspaceView('workspace'));
 elements.showFaqView.addEventListener('click', () => setWorkspaceView('faq'));
+elements.showTablesView.addEventListener('click', () => setWorkspaceView('tables'));
+elements.showStudyCardsView.addEventListener('click', () => setWorkspaceView('study-cards'));
 elements.showBatchAnswersView.addEventListener('click', () => {
-  document.querySelector('.workspace').classList.remove('show-faq-builder');
-  document.querySelector('#faq-builder').hidden = true;
   setWorkspaceView('batch');
 });
 
 window.addEventListener('collectionchange', () => {
   currentBatchRun = null;
   batchRuns = [];
+  currentTable = null;
+  currentTableId = null;
+  currentTables = [];
+  currentTableSheet = null;
+  currentTableOffset = 0;
+  elements.tableControls.hidden = true;
+  elements.tableAnswer.replaceChildren();
+  refreshTableList(null).catch((error) => showTableFeedback(error.message, 'error'));
   refreshBatchRuns().catch((error) => showBatchFeedback(error.message, 'error'));
 });
 
