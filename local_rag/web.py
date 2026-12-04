@@ -687,6 +687,19 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Study card not found")
         return deck
 
+    @app.delete("/api/study-cards/{deck_id}/cards/{card_id}")
+    def remove_study_card(
+        deck_id: str,
+        card_id: str,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, object]:
+        from rag_workbench.study_cards import delete_card
+
+        deck = delete_card(get_collection(name), deck_id, card_id)
+        if deck is None:
+            raise HTTPException(status_code=404, detail="Study card not found")
+        return deck
+
     @app.get("/api/study-cards/{deck_id}/export")
     def export_study_card_deck(
         deck_id: str,

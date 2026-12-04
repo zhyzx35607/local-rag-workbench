@@ -94,6 +94,24 @@ def _parser() -> argparse.ArgumentParser:
     faq_build_parser.add_argument("--out", type=Path, required=True, help="Output .html or .md file")
     faq_build_parser.add_argument("--source", action="append", default=[], help="Limit evidence to a document title or path; repeat to select multiple documents")
 
+    study_parser = commands.add_parser("study", help="Create, practice, and export source-linked study decks")
+    study_commands = study_parser.add_subparsers(dest="study_action", required=True)
+    study_create = study_commands.add_parser("create", help="Generate a saved deck from selected documents")
+    study_create.add_argument("--collection", default="default", help="Collection to study")
+    study_create.add_argument("--source", action="append", default=[], required=True, help="Selected document title or path; repeat to select multiple documents")
+    study_create.add_argument("--topic", required=True, help="Topic to turn into study cards")
+    study_create.add_argument("--count", type=int, default=8, help="Maximum cards to generate (1-20)")
+
+    study_practice = study_commands.add_parser("practice", help="Practice a saved deck in the terminal")
+    study_practice.add_argument("deck_id", help="Saved deck ID")
+    study_practice.add_argument("--collection", default="default", help="Collection containing the deck")
+
+    study_export = study_commands.add_parser("export", help="Export saved cards for Anki or Markdown")
+    study_export.add_argument("deck_id", help="Saved deck ID")
+    study_export.add_argument("--collection", default="default", help="Collection containing the deck")
+    study_export.add_argument("--format", choices=("tsv", "markdown"), default="tsv")
+    study_export.add_argument("--out", type=Path, help="Output file; omit to write the export to stdout")
+
     table_parser = commands.add_parser(
         "table",
         help="Ask exact questions about a CSV or Excel workbook",
@@ -351,6 +369,58 @@ def main(argv: list[str] | None = None) -> None:
             args.out.write_text(output, encoding="utf-8")
             unanswered = sum(bool(item["unanswered"]) for item in result["items"])
             print(f"Wrote {args.out} with {len(result['items'])} questions ({len(result['items']) - unanswered} answered, {unanswered} unanswered).")
+        elif args.command == "study":
+            from rag_workbench.study_cards import create_deck, export_deck, get_deck, update_card
+
+            study_collection = _collection(database, args.collection)
+            if args.study_action == "create":
+                selected_documents = _selected_document_ids(study_collection, args.source)
+                if not selected_documents:
+                    raise ValueError("Select at least one document with --source")
+                deck = create_deck(study_collection, args.topic, selected_documents, count=args.count)
+                print(json.dumps(deck, ensure_ascii=False, indent=2))
+            else:
+                deck = get_deck(study_collection, args.deck_id)
+                if deck is None:
+                    raise ValueError(f"Study deck '{args.deck_id}' does not exist in collection '{args.collection}'")
+                if args.study_action == "export":
+                    content, filename, _content_type = export_deck(deck, args.format)
+                    if args.out:
+                        args.out.parent.mkdir(parents=True, exist_ok=True)
+                        args.out.write_text(content, encoding="utf-8", newline="")
+                        print(f"Wrote {args.out} ({filename})")
+                    else:
+                        sys.stdout.write(content)
+                else:
+                    active_cards = [card for card in deck["cards"] if card["status"] != "discarded"]
+                    if not active_cards:
+                        print("This deck has no active cards to practice.")
+                    known = 0
+                    again = 0
+                    for index, card in enumerate(active_cards, start=1):
+                        print(f"\nCard {index} of {len(active_cards)}\nQ: {card['question']}")
+                        input("Press Enter to reveal the answer, or Ctrl+C to stop. ")
+                        print(f"A: {card['answer']}")
+                        for source in card["sources"]:
+                            print(f"Source: {source['title']} · {source['location']} · {source['url']}")
+                        choice = input("Mark [k]nown, [a]gain, or [s]kip? ").strip().casefold()
+                        if choice in {"k", "known"}:
+                            saved = update_card(
+                                study_collection, deck["id"], card["id"],
+                                question=card["question"], answer=card["answer"], status="known",
+                            )
+                            if saved is None:
+                                raise ValueError(f"Study card '{card['id']}' no longer exists")
+                            known += 1
+                        elif choice in {"a", "again"}:
+                            saved = update_card(
+                                study_collection, deck["id"], card["id"],
+                                question=card["question"], answer=card["answer"], status="again",
+                            )
+                            if saved is None:
+                                raise ValueError(f"Study card '{card['id']}' no longer exists")
+                            again += 1
+                    print(f"\nPractice complete · {known} known · {again} to review again · {len(active_cards) - known - again} skipped")
         elif args.command == "study-cards":
             from rag_workbench.study_cards import create_deck, export_deck, get_deck
 

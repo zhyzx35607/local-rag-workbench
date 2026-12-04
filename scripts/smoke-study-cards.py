@@ -34,12 +34,13 @@ def cli_command() -> list[str]:
     return [executable] if executable else [sys.executable, "-m", "local_rag.cli"]
 
 
-def run_cli(args: list[str], environment: dict[str, str]) -> str:
+def run_cli(args: list[str], environment: dict[str, str], input_text: str | None = None) -> str:
     result = subprocess.run(
         [*cli_command(), *args],
         check=False,
         capture_output=True,
         text=True,
+        input=input_text,
         env=environment,
         timeout=120,
     )
@@ -54,13 +55,19 @@ def available_port() -> int:
         return int(listener.getsockname()[1])
 
 
-def request(base_url: str, path: str, payload: dict | None = None) -> tuple[object, str]:
+def request(
+    base_url: str,
+    path: str,
+    payload: dict | None = None,
+    *,
+    method: str | None = None,
+) -> tuple[object, str]:
     headers = {"Accept": "application/json"}
     data = None
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
         headers["Content-Type"] = "application/json"
-    outgoing = Request(urljoin(base_url, path), data=data, headers=headers)
+    outgoing = Request(urljoin(base_url, path), data=data, headers=headers, method=method)
     with urlopen(outgoing, timeout=10) as response:
         body = response.read().decode("utf-8")
         content_type = response.headers.get("Content-Type", "")
@@ -188,9 +195,8 @@ def main() -> None:
                 raise AssertionError(f"Sample document was not ingested: {indexed}")
 
             create_command = [
-                "study-cards", "--collection", "study-smoke", "--source", SAMPLE.name,
+                "study", "create", "--collection", "study-smoke", "--source", SAMPLE.name,
                 "--topic", "water cycle evaporation condensation", "--count", "4",
-                "--format", "tsv", "--out", str(tsv_path),
             ]
             try:
                 created = json.loads(run_cli(create_command, environment))
@@ -201,16 +207,21 @@ def main() -> None:
                 model_label = "local OpenAI-compatible smoke endpoint (configured endpoint unavailable)"
                 print("Configured model endpoint was unavailable; retrying with the local compatibility endpoint.")
                 created = json.loads(run_cli(create_command, environment))
-            deck_id = created["deck_id"]
+            deck_id = created["id"]
+            card_count = len(created["cards"])
             run_cli([
-                "study-cards", "export", deck_id, "--collection", "study-smoke",
+                "study", "export", deck_id, "--collection", "study-smoke",
+                "--format", "tsv", "--out", str(tsv_path),
+            ], environment)
+            run_cli([
+                "study", "export", deck_id, "--collection", "study-smoke",
                 "--format", "markdown", "--out", str(markdown_path),
             ], environment)
             if not tsv_path.is_file() or not markdown_path.is_file():
                 raise AssertionError("CLI did not write both deck exports")
             with tsv_path.open(encoding="utf-8", newline="") as exported:
                 tsv_rows = list(csv.reader(exported, delimiter="\t"))
-            if len(tsv_rows) != created["cards"] or any(len(row) != 2 for row in tsv_rows):
+            if len(tsv_rows) != card_count or any(len(row) != 2 for row in tsv_rows):
                 raise AssertionError(f"Anki TSV rows do not match the saved deck: {tsv_rows}")
             if not all("The Water Cycle" in row[1] for row in tsv_rows):
                 raise AssertionError("Anki records are missing their source references")
@@ -243,8 +254,41 @@ def main() -> None:
                 if "text/html" not in content_type or "show-study-cards-view" not in page:
                     raise AssertionError("Study-card navigation is missing from the workspace")
                 reopened, _ = request(base_url, f"/api/study-cards/{deck_id}?{urlencode({'collection': 'study-smoke'})}")
-                if len(reopened["cards"]) != created["cards"]:
+                if len(reopened["cards"]) != card_count:
                     raise AssertionError("Deck did not reopen with the saved card records")
+                first_card = reopened["cards"][0]
+                reopened, _ = request(
+                    base_url,
+                    f"/api/study-cards/{deck_id}/cards/{first_card['id']}?{urlencode({'collection': 'study-smoke'})}",
+                    {
+                        "question": first_card["question"] + " (reviewed)",
+                        "answer": first_card["answer"],
+                        "status": "kept",
+                    },
+                    method="PUT",
+                )
+                if not reopened["cards"][0]["question"].endswith("(reviewed)"):
+                    raise AssertionError("Edited question was not saved")
+                practice_input = "".join("\nk\n" for _ in reopened["cards"])
+                run_cli(
+                    ["study", "practice", deck_id, "--collection", "study-smoke"],
+                    environment,
+                    input_text=practice_input,
+                )
+                practiced, _ = request(
+                    base_url,
+                    f"/api/study-cards/{deck_id}?{urlencode({'collection': 'study-smoke'})}",
+                )
+                if any(card["status"] != "known" for card in practiced["cards"]):
+                    raise AssertionError("Terminal practice did not persist known-card marks")
+                run_cli([
+                    "study", "export", deck_id, "--collection", "study-smoke",
+                    "--format", "tsv", "--out", str(tsv_path),
+                ], environment)
+                with tsv_path.open(encoding="utf-8", newline="") as exported:
+                    tsv_rows = list(csv.reader(exported, delimiter="\t"))
+                if not tsv_rows or not tsv_rows[0][0].endswith("(reviewed)"):
+                    raise AssertionError("CLI export did not include the saved card edit")
                 for card in reopened["cards"]:
                     if not card["answer"].strip() or not card["sources"]:
                         raise AssertionError(f"Card has no answer or supporting passage: {card}")

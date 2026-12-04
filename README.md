@@ -40,15 +40,16 @@ The workspace also lets you choose two indexed documents, enter a question, and 
 
 ## Build a source-linked study deck
 
-Open **Study cards** in the workspace, select the documents to study, enter a topic, and generate a deck using the configured model endpoint. Edit each question or answer, keep or discard cards, reveal answers while practicing, and open the cited passage from any answer. Saved decks reopen from **Saved decks** without generation. The same feature is available in the CLI:
+Choose **Create study deck** in the workspace, select the documents to study, enter a topic, and generate a deck using the configured model endpoint. Edit or delete cards, then practice with answer reveal and known/again tracking. Each answer links to its supporting passage. Saved decks reopen from the deck list without generation. The CLI supports the same workflow:
 
 ```sh
-rag-workbench study-cards --collection demo --source refund-policy.md --topic "refund eligibility and timing" --count 8
-rag-workbench study-cards export DECK_ID --collection demo --format tsv --out refund-cards.tsv
-rag-workbench study-cards export DECK_ID --collection demo --format markdown --out refund-cards.md
+rag-workbench study create --collection demo --source refund-policy.md --topic "refund eligibility and timing" --count 8
+rag-workbench study practice DECK_ID --collection demo
+rag-workbench study export DECK_ID --collection demo --format tsv --out refund-cards.tsv
+rag-workbench study export DECK_ID --collection demo --format markdown --out refund-cards.md
 ```
 
-Repeat `--source` to include multiple documents. The Anki TSV has a question and answer column; answers include links and document/passage references. Discarded cards are omitted from exports. Run `uv run python scripts/smoke-study-cards.py` to exercise real ingestion, deck persistence, source navigation, and both exports.
+Repeat `--source` to include multiple documents. The Anki TSV uses UTF-8 and has a question and answer column. Answers include passage links, and deleted cards do not appear in exports. `examples/study_cards/water_cycle.md` is a small source-document example. Run `uv run python scripts/smoke-study-cards.py` to exercise ingestion, deck persistence, editing, practice, source navigation, and export.
 
 Pass `--require-configured-model` to fail instead of falling back to the local compatibility endpoint when verifying a configured generation service.
 
