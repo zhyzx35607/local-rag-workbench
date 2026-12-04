@@ -37,6 +37,8 @@ rag-workbench study-cards export DECK_ID --collection demo --format markdown --o
 
 Repeat `--source` to include multiple documents. The Anki TSV has a question and answer column; answers include links and document/passage references. Discarded cards are omitted from exports. Run `uv run python scripts/smoke-study-cards.py` to exercise real ingestion, deck persistence, source navigation, and both exports.
 
+Pass `--require-configured-model` to fail instead of falling back to the local compatibility endpoint when verifying a configured generation service.
+
 ## Scanned PDFs
 
 During upload, enable **Recognize scanned pages (OCR)** to index page images with local Tesseract. Upload progress reports the current file while OCR and indexing run. The resulting citations open the scanned page with recognized text; OCR word boxes are highlighted when available. Embedded PDF text remains usable, so mixed PDFs keep their selectable text and OCR only fills pages without text.

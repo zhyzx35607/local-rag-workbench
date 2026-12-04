@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import os
@@ -36,6 +37,7 @@ def cli_command() -> list[str]:
 def run_cli(args: list[str], environment: dict[str, str]) -> str:
     result = subprocess.run(
         [*cli_command(), *args],
+        check=False,
         capture_output=True,
         text=True,
         env=environment,
@@ -150,6 +152,18 @@ def verify_browser(base_url: str, deck: dict) -> bool:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Exercise source-linked study-card creation and export")
+    parser.add_argument(
+        "--require-configured-model",
+        action="store_true",
+        help="fail when a configured model endpoint is unavailable instead of using the local fixture",
+    )
+    arguments = parser.parse_args()
+    configured_model = generation_config()
+    if configured_model is None and arguments.require_configured_model:
+        parser.error(
+            "Configure a supported OpenAI-compatible model endpoint before requiring model-backed generation"
+        )
     fixture = None
     environment = os.environ.copy()
     database_directory = ROOT / ".tmp"
@@ -160,7 +174,7 @@ def main() -> None:
         tsv_path = temporary_path / "water-cycle.tsv"
         markdown_path = temporary_path / "water-cycle.md"
         environment["LOCAL_RAG_DB"] = str(database)
-        if generation_config() is None:
+        if configured_model is None:
             fixture = fixture_model(environment)
             model_label = "local OpenAI-compatible smoke endpoint"
         else:
@@ -181,7 +195,7 @@ def main() -> None:
             try:
                 created = json.loads(run_cli(create_command, environment))
             except RuntimeError:
-                if fixture is not None:
+                if fixture is not None or arguments.require_configured_model:
                     raise
                 fixture = fixture_model(environment)
                 model_label = "local OpenAI-compatible smoke endpoint (configured endpoint unavailable)"
