@@ -156,7 +156,8 @@ def main() -> None:
             )
             table_id = uploaded["table_id"]
             assert uploaded["sheets"] == ["Overview", "Expenses", "Categories"]
-            amount_column = next(column for column in uploaded["columns"] if column["name"] == "Amount")
+            expenses_sheet = request(base_url, f"api/tables/{table_id}/preview?sheet=Expenses")
+            amount_column = next(column for column in expenses_sheet["columns"] if column["name"] == "Amount")
             assert amount_column["type"] == "NUMBER"
 
             alternate_sheet = request(base_url, f"api/tables/{table_id}/preview?sheet=Categories")
@@ -233,6 +234,7 @@ def main() -> None:
             source_page = request(base_url, source["cell_urls"]["Amount"])
             assert "source-cell-selected" in source_page
             assert f"Source row {source['row']} · Cell Amount" in source_page
+            assert "D2" in source_page
             assert "Travel" in source_page
 
             csv_text = request(base_url, filtered["csv_url"])

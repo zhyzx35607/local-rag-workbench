@@ -536,24 +536,35 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         title = html.escape(str(filename))
         sheet_title = html.escape(str(source_sheet or (result or {}).get("sheet") or "CSV"))
         values = source.get("values", {})
+        coordinates = {
+            item["column"]: item["coordinate"]
+            for item in source.get("cells", [])
+            if isinstance(item, dict) and item.get("column") and item.get("coordinate")
+        }
         cell_rows = []
         for index, (name, value) in enumerate(values.items()):
             selected = cell == name
             class_name = " class='source-cell-selected'" if selected else ""
+            coordinate = html.escape(str(coordinates.get(name, "")))
             cell_rows.append(
                 f"<tr id='cell-{index}'{class_name}><th>{html.escape(str(name))}</th>"
-                f"<td>{html.escape('' if value is None else str(value))}</td></tr>"
+                f"<td>{html.escape('' if value is None else str(value))}</td>"
+                f"<td><code>{coordinate}</code></td></tr>"
             )
         cells = "".join(cell_rows)
-        cell_label = f" · Cell {html.escape(cell)}" if cell else ""
+        selected_coordinate = coordinates.get(cell) if cell else None
+        cell_detail = f" · Cell {html.escape(cell)}" if cell else ""
+        if selected_coordinate:
+            cell_detail += f" ({html.escape(str(selected_coordinate))})"
         return HTMLResponse(
             "<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
             f"<title>Source row {row_number} · {title}</title>"
             "<style>body{font:15px system-ui,sans-serif;max-width:800px;margin:48px auto;padding:0 20px;color:#17241f}"
             "h1{font-size:24px}p{color:#68756c}table{width:100%;border-collapse:collapse;margin-top:22px}"
             "th,td{text-align:left;padding:10px;border:1px solid #dfe5df}th{width:30%;background:#f4f6f3}"
+            "td code{color:#748177;font-size:12px}"
             ".source-cell-selected th,.source-cell-selected td{background:#fff1c8;border-color:#d49c25}</style>"
-            f"<body><main><p>{title} · {sheet_title}</p><h1>Source row {row_number}{cell_label}</h1>"
+            f"<body><main><p>{title} · {sheet_title}</p><h1>Source row {row_number}{cell_detail}</h1>"
             f"<table><tbody>{cells}</tbody></table></main></body></html>"
         )
 
