@@ -93,6 +93,16 @@ def _parser() -> argparse.ArgumentParser:
     faq_build_parser.add_argument("--out", type=Path, required=True, help="Output .html or .md file")
     faq_build_parser.add_argument("--source", action="append", default=[], help="Limit evidence to a document title or path; repeat to select multiple documents")
 
+    study_parser = commands.add_parser("study-cards", help="Create or export a source-linked study deck")
+    study_parser.add_argument("action", nargs="?", choices=("create", "export"), default="create")
+    study_parser.add_argument("deck_id", nargs="?", help="Saved deck ID when exporting")
+    study_parser.add_argument("--collection", default="default", help="Collection to study")
+    study_parser.add_argument("--source", action="append", default=[], help="Selected document title or path; repeat to select multiple documents")
+    study_parser.add_argument("--topic", help="Topic to turn into study cards")
+    study_parser.add_argument("--count", type=int, default=8, help="Maximum cards to generate (1-20)")
+    study_parser.add_argument("--format", choices=("tsv", "markdown"), default="tsv")
+    study_parser.add_argument("--out", type=Path, help="Write the export to this file")
+
     return parser
 
 
@@ -249,7 +259,41 @@ def main(argv: list[str] | None = None) -> None:
             args.out.write_text(output, encoding="utf-8")
             unanswered = sum(bool(item["unanswered"]) for item in result["items"])
             print(f"Wrote {args.out} with {len(result['items'])} questions ({len(result['items']) - unanswered} answered, {unanswered} unanswered).")
-    except ValueError as error:
+        elif args.command == "study-cards":
+            from rag_workbench.study_cards import create_deck, export_deck, get_deck
+
+            study_collection = _collection(database, args.collection)
+            if args.action == "create":
+                if not args.topic:
+                    raise ValueError("Provide --topic when creating a study deck")
+                selected_documents = _selected_document_ids(study_collection, args.source)
+                if not selected_documents:
+                    raise ValueError("Select at least one document with --source")
+                deck = create_deck(study_collection, args.topic, selected_documents, count=args.count)
+            else:
+                if not args.deck_id:
+                    raise ValueError("Provide a saved deck ID to export")
+                deck = get_deck(study_collection, args.deck_id)
+                if deck is None:
+                    raise ValueError(f"Study deck '{args.deck_id}' does not exist in collection '{args.collection}'")
+                if args.topic or args.source:
+                    raise ValueError("--topic and --source are only used when creating a deck")
+
+            if args.out:
+                content, filename, _content_type = export_deck(deck, args.format)
+                args.out.parent.mkdir(parents=True, exist_ok=True)
+                args.out.write_text(content, encoding="utf-8")
+                print(json.dumps({
+                    "deck_id": deck["id"],
+                    "topic": deck["topic"],
+                    "cards": len(deck["cards"]),
+                    "format": args.format,
+                    "out": str(args.out),
+                    "filename": filename,
+                }, indent=2))
+            else:
+                print(json.dumps(deck, ensure_ascii=False, indent=2))
+    except (ValueError, RuntimeError) as error:
         parser.error(str(error))
 
 

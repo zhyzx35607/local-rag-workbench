@@ -17,6 +17,18 @@ The first command creates `demo` and indexes the example refund policy. Repeatin
 
 The workspace also lets you choose two indexed documents, enter a question, and select **Compare**. Each side retrieves evidence only from its selected document. Citations open the source passage, and **Download Markdown** saves the comparison. When a model endpoint is configured, the workspace can include a synthesis with citations from both documents. Without a configured model, it presents the evidence side by side and identifies an empty evidence side.
 
+## Build a source-linked study deck
+
+Open **Study cards** in the workspace, select the documents to study, enter a topic, and generate a deck using the configured model endpoint. Edit each question or answer, keep or discard cards, reveal answers while practicing, and open the cited passage from any answer. Saved decks reopen from **Saved decks** without generation. The same feature is available in the CLI:
+
+```sh
+rag-workbench study-cards --collection demo --source refund-policy.md --topic "refund eligibility and timing" --count 8
+rag-workbench study-cards export DECK_ID --collection demo --format tsv --out refund-cards.tsv
+rag-workbench study-cards export DECK_ID --collection demo --format markdown --out refund-cards.md
+```
+
+Repeat `--source` to include multiple documents. The Anki TSV has a question and answer column; answers include links and document/passage references. Discarded cards are omitted from exports. Run `uv run python scripts/smoke-study-cards.py` to exercise real ingestion, deck persistence, source navigation, and both exports.
+
 ## Scanned PDFs
 
 During upload, enable **Recognize scanned pages (OCR)** to index page images with local Tesseract. Upload progress reports the current file while OCR and indexing run. The resulting citations open the scanned page with recognized text; OCR word boxes are highlighted when available. Embedded PDF text remains usable, so mixed PDFs keep their selectable text and OCR only fills pages without text.
@@ -112,6 +124,7 @@ uv run pytest -q
 uv run python scripts/smoke_workflow.py
 uv run python scripts/faq_workflow.py
 uv run python scripts/compare_walkthrough.py
+uv run python scripts/smoke-study-cards.py
 uv build
 ```
 

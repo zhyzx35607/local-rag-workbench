@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="/static/styles.css">
     <script src="/static/app.js" defer></script>
     <script src="/static/faq.js" defer></script>
+    <script src="/static/study-cards.js" defer></script>
   </head>
   <body>
     <header class="topbar">
@@ -44,6 +45,7 @@
       <nav class="workspace-nav" aria-label="Workspace views">
         <button id="show-workspace-view" class="workspace-nav-button is-active" type="button" aria-pressed="true">Document workspace</button>
         <button id="show-faq-view" class="workspace-nav-button" type="button" aria-pressed="false">FAQ Builder</button>
+        <button id="show-study-cards-view" class="workspace-nav-button" type="button" aria-pressed="false">Study cards</button>
       </nav>
 
       <section class="panel faq-builder-panel" id="faq-builder" aria-labelledby="faq-builder-title" hidden>
@@ -92,6 +94,75 @@
             <span>Choose source documents and build answers from your questions.</span>
           </div>
         </div>
+      </section>
+
+      <section class="panel study-cards-panel" id="study-cards-view" aria-labelledby="study-cards-title" hidden>
+        <div class="panel-heading study-cards-heading">
+          <div>
+            <p class="eyebrow">SOURCE-LINKED STUDY</p>
+            <h2 id="study-cards-title">Turn selected documents into study cards</h2>
+            <p class="study-cards-copy">Choose sources and a topic. Generated answers keep links to their supporting passages.</p>
+          </div>
+        </div>
+
+        <div id="study-card-create-view">
+          <form id="study-card-form" class="study-card-form">
+            <div class="study-card-form-row">
+              <label class="study-card-topic" for="study-card-topic">Topic
+                <input id="study-card-topic" type="text" maxlength="500" placeholder="For example, plant watering and sunlight" required>
+              </label>
+              <label class="study-card-count" for="study-card-count">Cards
+                <select id="study-card-count">
+                  <option value="4">4 cards</option>
+                  <option value="8" selected>8 cards</option>
+                  <option value="12">12 cards</option>
+                  <option value="20">20 cards</option>
+                </select>
+              </label>
+            </div>
+            <div class="study-card-source-picker">
+              <div class="faq-subheading">
+                <h3>Select source documents</h3>
+                <button id="study-card-refresh-sources" class="text-button" type="button">Refresh</button>
+              </div>
+              <div id="study-card-source-list" class="faq-source-list" aria-live="polite">
+                <p class="faq-muted">Loading documents…</p>
+              </div>
+            </div>
+            <div class="study-card-build-row">
+              <p id="study-card-feedback" class="study-card-feedback" role="status" hidden></p>
+              <button id="study-card-build-button" class="button button-green" type="submit"><span>Generate deck</span></button>
+            </div>
+          </form>
+
+          <div class="study-decks-heading">
+            <div>
+              <p class="eyebrow">SAVED DECKS</p>
+              <h3>Continue studying</h3>
+            </div>
+            <button id="study-card-refresh-decks" class="text-button" type="button">Refresh</button>
+          </div>
+          <div id="study-card-decks" class="study-card-decks" aria-live="polite">
+            <p class="faq-muted">Loading saved decks…</p>
+          </div>
+        </div>
+
+        <section id="study-card-deck-view" class="study-card-deck-view" aria-labelledby="study-card-deck-title" hidden>
+          <div class="study-card-deck-heading">
+            <div>
+              <p class="eyebrow">REVIEW AND PRACTICE</p>
+              <h3 id="study-card-deck-title"></h3>
+              <p id="study-card-deck-meta" class="faq-muted"></p>
+            </div>
+            <div class="study-card-deck-actions">
+              <button id="study-card-back" class="button button-outline" type="button">All decks</button>
+              <button id="study-card-export-tsv" class="button button-outline" type="button">Export Anki TSV</button>
+              <button id="study-card-export-markdown" class="button button-outline" type="button">Export Markdown</button>
+            </div>
+          </div>
+          <p id="study-card-deck-feedback" class="study-card-feedback" role="status" hidden></p>
+          <div id="study-card-list" class="study-card-list" aria-live="polite"></div>
+        </section>
       </section>
 
       <section class="collection-manager" aria-label="Manage collections">

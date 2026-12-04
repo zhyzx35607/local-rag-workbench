@@ -5,7 +5,9 @@ const faqElements = {
   welcomeCopy: document.querySelector('.welcome-copy'),
   showWorkspace: document.querySelector('#show-workspace-view'),
   showFaq: document.querySelector('#show-faq-view'),
+  showStudyCards: document.querySelector('#show-study-cards-view'),
   panel: document.querySelector('#faq-builder'),
+  studyPanel: document.querySelector('#study-cards-view'),
   sourceList: document.querySelector('#faq-source-list'),
   refreshSources: document.querySelector('#faq-refresh-sources'),
   buildForm: document.querySelector('#faq-build-form'),
@@ -260,21 +262,35 @@ function updateFaqDownloads() {
   faqElements.downloadMarkdown.disabled = disabled;
 }
 
-function showWorkspaceView(showFaq) {
+function showWorkspaceView(view) {
+  const showFaq = view === 'faq';
+  const showStudyCards = view === 'study-cards';
   faqElements.workspace.classList.toggle('show-faq-builder', showFaq);
+  faqElements.workspace.classList.toggle('show-study-cards', showStudyCards);
   faqElements.panel.hidden = !showFaq;
-  faqElements.showWorkspace.classList.toggle('is-active', !showFaq);
-  faqElements.showWorkspace.setAttribute('aria-pressed', String(!showFaq));
+  faqElements.studyPanel.hidden = !showStudyCards;
+  faqElements.showWorkspace.classList.toggle('is-active', !showFaq && !showStudyCards);
+  faqElements.showWorkspace.setAttribute('aria-pressed', String(!showFaq && !showStudyCards));
   faqElements.showFaq.classList.toggle('is-active', showFaq);
   faqElements.showFaq.setAttribute('aria-pressed', String(showFaq));
-  faqElements.pageEyebrow.textContent = showFaq ? 'FAQ BUILDER' : 'DOCUMENT WORKSPACE';
-  faqElements.pageTitle.textContent = showFaq ? 'Build and share an evidence-linked FAQ.' : 'Find the answer in your files.';
+  faqElements.showStudyCards.classList.toggle('is-active', showStudyCards);
+  faqElements.showStudyCards.setAttribute('aria-pressed', String(showStudyCards));
+  faqElements.pageEyebrow.textContent = showFaq ? 'FAQ BUILDER' : (showStudyCards ? 'STUDY CARDS' : 'DOCUMENT WORKSPACE');
+  faqElements.pageTitle.textContent = showFaq
+    ? 'Build and share an evidence-linked FAQ.'
+    : (showStudyCards ? 'Practice what your sources teach.' : 'Find the answer in your files.');
   faqElements.welcomeCopy.textContent = showFaq
     ? 'Select sources, review grounded answers, and download an FAQ people can read on its own.'
-    : 'Search your collection or ask a question. Every answer links back to its source.';
+    : (showStudyCards
+      ? 'Build a saved deck from selected documents, then review answers with their supporting passages.'
+      : 'Search your collection or ask a question. Every answer links back to its source.');
   if (showFaq) {
     refreshFaqSources();
     faqElements.panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  if (showStudyCards) {
+    window.dispatchEvent(new CustomEvent('studycardsview'));
+    faqElements.studyPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 }
 
@@ -305,8 +321,9 @@ async function downloadFaq(format) {
   }
 }
 
-faqElements.showWorkspace.addEventListener('click', () => showWorkspaceView(false));
-faqElements.showFaq.addEventListener('click', () => showWorkspaceView(true));
+faqElements.showWorkspace.addEventListener('click', () => showWorkspaceView('workspace'));
+faqElements.showFaq.addEventListener('click', () => showWorkspaceView('faq'));
+faqElements.showStudyCards.addEventListener('click', () => showWorkspaceView('study-cards'));
 faqElements.refreshSources.addEventListener('click', refreshFaqSources);
 faqElements.questions.addEventListener('input', saveFaq);
 faqElements.buildForm.addEventListener('submit', async (event) => {
@@ -370,4 +387,5 @@ window.addEventListener('documentschanged', refreshFaqSources);
 
 loadFaqState(faqElements.collection.value || 'default');
 refreshFaqSources();
-if (window.location.hash === '#faq-builder') showWorkspaceView(true);
+if (window.location.hash === '#faq-builder') showWorkspaceView('faq');
+if (window.location.hash === '#study-cards') showWorkspaceView('study-cards');

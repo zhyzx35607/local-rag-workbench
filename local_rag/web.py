@@ -66,6 +66,19 @@ class FaqExportRequest(BaseModel):
     format: str
 
 
+class StudyCardsRequest(BaseModel):
+    collection: str = "default"
+    topic: str
+    documents: list[int]
+    count: int = 8
+
+
+class StudyCardUpdateRequest(BaseModel):
+    question: str
+    answer: str
+    status: str = "kept"
+
+
 def database_path() -> str:
     configured = os.environ.get("LOCAL_RAG_DB")
     if configured:
@@ -249,6 +262,80 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "content_type": "text/markdown;charset=utf-8",
             }
         raise HTTPException(status_code=400, detail="Format must be html or markdown")
+
+    @app.get("/api/study-cards")
+    def study_card_decks(name: str = Query(default="default", alias="collection")) -> dict[str, object]:
+        from rag_workbench.study_cards import list_decks
+
+        return {"decks": list_decks(get_collection(name))}
+
+    @app.post("/api/study-cards")
+    def create_study_card_deck(request: StudyCardsRequest) -> dict[str, object]:
+        from rag_workbench.study_cards import create_deck
+
+        try:
+            return create_deck(
+                get_collection(request.collection),
+                request.topic,
+                request.documents,
+                count=request.count,
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        except RuntimeError as error:
+            raise HTTPException(status_code=502, detail=str(error)) from error
+
+    @app.get("/api/study-cards/{deck_id}")
+    def read_study_card_deck(
+        deck_id: str, name: str = Query(default="default", alias="collection")
+    ) -> dict[str, object]:
+        from rag_workbench.study_cards import get_deck
+
+        deck = get_deck(get_collection(name), deck_id)
+        if deck is None:
+            raise HTTPException(status_code=404, detail="Study deck not found")
+        return deck
+
+    @app.put("/api/study-cards/{deck_id}/cards/{card_id}")
+    def save_study_card(
+        deck_id: str,
+        card_id: str,
+        request: StudyCardUpdateRequest,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, object]:
+        from rag_workbench.study_cards import update_card
+
+        try:
+            deck = update_card(
+                get_collection(name),
+                deck_id,
+                card_id,
+                question=request.question,
+                answer=request.answer,
+                status=request.status,
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        if deck is None:
+            raise HTTPException(status_code=404, detail="Study card not found")
+        return deck
+
+    @app.get("/api/study-cards/{deck_id}/export")
+    def export_study_card_deck(
+        deck_id: str,
+        format: str = "tsv",
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, str]:
+        from rag_workbench.study_cards import export_deck, get_deck
+
+        deck = get_deck(get_collection(name), deck_id)
+        if deck is None:
+            raise HTTPException(status_code=404, detail="Study deck not found")
+        try:
+            content, filename, content_type = export_deck(deck, format)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return {"content": content, "filename": filename, "content_type": content_type}
 
     @app.post("/api/compare")
     def compare(request: CompareRequest) -> dict[str, object]:

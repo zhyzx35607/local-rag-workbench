@@ -67,22 +67,8 @@ def _extractive_answer(question: str, passages: list[Passage]) -> str:
     return answer or "I couldn't find a passage that answers this question. Try a broader search."
 
 
-def _generation_request(config: GenerationConfig, question: str, passages: list[Passage]) -> str:
-    context = "\n\n".join(
-        f"[{index}] {passage.title} ({passage.location})\n{passage.content}"
-        for index, passage in enumerate(passages, start=1)
-    )
-    messages = [
-        {
-            "role": "system",
-            "content": (
-                "Answer the user's question using only the supplied local sources. "
-                "Cite supporting sources with their bracketed numbers, such as [1]. "
-                "If the sources do not contain the answer, say so."
-            ),
-        },
-        {"role": "user", "content": f"Sources:\n{context}\n\nQuestion: {question}"},
-    ]
+def _chat_completion(config: GenerationConfig, messages: list[dict[str, str]]) -> str:
+    """Send messages through the configured OpenAI-compatible or Ollama connection."""
     if config.ollama_native:
         url = f"{config.base_url}/api/chat"
         payload = {"model": config.model, "messages": messages, "stream": False}
@@ -118,6 +104,25 @@ def _generation_request(config: GenerationConfig, question: str, passages: list[
     if not isinstance(content, str) or not content.strip():
         raise RuntimeError("Generation endpoint returned an empty answer")
     return content.strip()
+
+
+def _generation_request(config: GenerationConfig, question: str, passages: list[Passage]) -> str:
+    context = "\n\n".join(
+        f"[{index}] {passage.title} ({passage.location})\n{passage.content}"
+        for index, passage in enumerate(passages, start=1)
+    )
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "Answer the user's question using only the supplied local sources. "
+                "Cite supporting sources with their bracketed numbers, such as [1]. "
+                "If the sources do not contain the answer, say so."
+            ),
+        },
+        {"role": "user", "content": f"Sources:\n{context}\n\nQuestion: {question}"},
+    ]
+    return _chat_completion(config, messages)
 
 
 def answer_question(
