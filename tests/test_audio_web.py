@@ -21,23 +21,28 @@ def test_audio_citation_opens_saved_segment_and_seeks(tmp_path):
         ],
     )
     with collection._connect() as connection:
+        passage_ids = [row[0] for row in connection.execute("SELECT id FROM passages ORDER BY id")]
+
+    app = FastAPI()
+    app.include_router(create_audio_router(lambda name: base.for_collection(name)))
+    client = TestClient(app)
+
+    missing_table = client.get(f"/api/audio/{passage_ids[0]}?collection=recordings")
+    assert missing_table.status_code == 404
+
+    with collection._connect() as connection:
         connection.execute(
-            """CREATE TABLE IF NOT EXISTS audio_segments (
+            """CREATE TABLE audio_segments (
                    passage_id INTEGER PRIMARY KEY REFERENCES passages(id) ON DELETE CASCADE,
                    start_seconds REAL NOT NULL,
                    end_seconds REAL NOT NULL,
                    segment_index INTEGER NOT NULL
                )"""
         )
-        passage_ids = [row[0] for row in connection.execute("SELECT id FROM passages ORDER BY id")]
         connection.executemany(
             "INSERT INTO audio_segments(passage_id,start_seconds,end_seconds,segment_index) VALUES (?,?,?,?)",
             [(passage_ids[0], 2.5, 3.4, 0), (passage_ids[1], 3.4, 5.2, 1)],
         )
-
-    app = FastAPI()
-    app.include_router(create_audio_router(lambda name: base.for_collection(name)))
-    client = TestClient(app)
 
     reader = client.get(f"/audio/{passage_ids[0]}?collection=recordings")
     assert reader.status_code == 200

@@ -30,6 +30,12 @@ def create_audio_router(get_collection: Callable[[str], Collection]) -> APIRoute
 
     def audio_source(collection: Collection, passage_id: int) -> tuple[dict[str, object], list[dict[str, object]]]:
         with collection._connect() as connection:
+            tables = {
+                row["name"]
+                for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+            if "audio_segments" not in tables:
+                raise HTTPException(status_code=404, detail="Audio passage not found")
             row = connection.execute(
                 """SELECT d.id AS document_id, d.path, d.title, d.file_type, c.name AS collection,
                           p.id AS passage_id
