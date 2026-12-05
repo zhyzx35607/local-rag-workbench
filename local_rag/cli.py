@@ -60,6 +60,13 @@ def _parser() -> argparse.ArgumentParser:
     ask_parser.add_argument("--after", "--modified-after", dest="modified_after", help="Include files modified on or after this date (YYYY-MM-DD)")
     ask_parser.add_argument("--before", "--modified-before", dest="modified_before", help="Include files modified on or before this date (YYYY-MM-DD)")
 
+    answer_export_parser = commands.add_parser(
+        "answer-export", help="Export an answer saved as JSON to a cited Markdown note"
+    )
+    answer_export_parser.add_argument("session", type=Path, help="JSON answer or saved session from `ask --format json`")
+    answer_export_parser.add_argument("--answer", type=int, default=1, help="One-based answer number when the session contains an answers list")
+    answer_export_parser.add_argument("--out", type=Path, help="Output Markdown file; omit to write to stdout")
+
     commands.add_parser("documents", help="List indexed document identifiers")
 
     collection_parser = commands.add_parser("collection", help="Create and manage named collections")
@@ -169,6 +176,33 @@ def _read_questions(path: Path) -> list[str]:
     return questions
 
 
+def _read_answer_session(path: Path, answer_number: int) -> dict[str, object]:
+    try:
+        session = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as error:
+        raise ValueError(f"Saved answer session does not exist: {path}") from error
+    except json.JSONDecodeError as error:
+        raise ValueError(f"Saved answer session is not valid JSON: {path}") from error
+
+    if not isinstance(session, dict):
+        raise ValueError("Saved answer session must be a JSON object")
+    if answer_number < 1:
+        raise ValueError("--answer must be 1 or greater")
+
+    answers = session.get("answers")
+    if isinstance(answers, list):
+        if answer_number > len(answers):
+            raise ValueError(f"Saved session has {len(answers)} answers, not answer {answer_number}")
+        answer = answers[answer_number - 1]
+        if not isinstance(answer, dict):
+            raise ValueError(f"Answer {answer_number} is not a JSON object")
+        return {**{key: value for key, value in session.items() if key != "answers"}, **answer}
+
+    if answer_number != 1:
+        raise ValueError("A single-answer session only supports --answer 1")
+    return session
+
+
 def _selected_document_ids(collection: Collection, names: list[str]) -> list[int] | None:
     if not names:
         return None
@@ -257,6 +291,21 @@ def main(argv: list[str] | None = None) -> None:
         table_arguments = ["--help"] if args.table_help else args.table_arguments
         table_main(table_arguments)
         return
+    if args.command == "answer-export":
+        from rag_workbench.answer_export.core import render_answer_markdown
+
+        try:
+            answer = _read_answer_session(args.session, args.answer)
+            markdown = render_answer_markdown(answer)
+            if args.out:
+                args.out.parent.mkdir(parents=True, exist_ok=True)
+                args.out.write_text(markdown, encoding="utf-8")
+                print(f"Wrote cited answer to {args.out}")
+            else:
+                sys.stdout.write(markdown)
+        except (OSError, ValueError, RuntimeError) as error:
+            parser.error(str(error))
+        return
     database = Collection(database_path())
 
     try:
@@ -300,7 +349,12 @@ def main(argv: list[str] | None = None) -> None:
                 modified_before=args.modified_before,
             )
             if args.format == "json":
-                print(json.dumps(result, indent=2))
+                session = {
+                    **result,
+                    "question": " ".join(question_parts),
+                    "collection": collection_name,
+                }
+                print(json.dumps(session, indent=2))
             else:
                 _print_answer(result)
         elif args.command == "documents":

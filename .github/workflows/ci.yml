@@ -34,6 +34,8 @@ jobs:
         run: uv run --no-sync python scripts/compare_walkthrough.py
       - name: Exercise source-linked study cards
         run: uv run --no-sync python scripts/smoke-study-cards.py
+      - name: Exercise cited answer export
+        run: uv run --no-sync python scripts/smoke-answer-export.py
       - name: Check study deck creation help
         run: uv run --no-sync rag-workbench study create --help
       - name: Exercise spreadsheet table explorer

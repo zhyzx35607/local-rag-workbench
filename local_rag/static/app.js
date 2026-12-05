@@ -98,6 +98,7 @@ const elements = {
 
 let currentCollection = localStorage.getItem('local-rag-current-collection') || 'default';
 let currentComparisonMarkdown = '';
+let currentAnswerForExport = null;
 let comparisonBusy = false;
 let currentTableId = null;
 let currentTable = null;
@@ -1166,6 +1167,7 @@ elements.askForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const question = elements.question.value.trim();
   if (!question) return;
+  currentAnswerForExport = null;
   setButtonBusy(elements.askButton, true, 'Thinking…');
   elements.answerArea.replaceChildren(node('div', 'loading-state', 'Finding relevant passages…'));
   try {
@@ -1188,6 +1190,56 @@ elements.askForm.addEventListener('submit', async (event) => {
       const sourceList = node('div', 'source-list');
       sourceList.append(...sources.map((source) => makeSourceCard(source, true)));
       content.append(sourceList);
+
+      currentAnswerForExport = {
+        question,
+        collection: currentCollection,
+        answer: answer.answer || '',
+        sources,
+      };
+      const exportRow = node('div', 'answer-export-row');
+      const exportButton = node('button', 'button button-outline answer-export-button', 'Export as Markdown');
+      exportButton.type = 'button';
+      const exportFeedback = node('span', 'answer-export-feedback');
+      exportFeedback.setAttribute('role', 'status');
+      exportButton.addEventListener('click', async () => {
+        if (!currentAnswerForExport || exportButton.disabled) return;
+        exportButton.disabled = true;
+        exportButton.textContent = 'Exporting…';
+        exportFeedback.textContent = '';
+        delete exportFeedback.dataset.kind;
+        try {
+          const response = await fetch('/api/answer-export', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(currentAnswerForExport),
+          });
+          if (!response.ok) {
+            const payload = await response.json();
+            throw new Error(payload.detail || `Export failed (${response.status})`);
+          }
+          const blob = await response.blob();
+          const downloadUrl = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          const disposition = response.headers.get('Content-Disposition') || '';
+          const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] || 'answer.md';
+          link.href = downloadUrl;
+          link.download = filename;
+          document.body.append(link);
+          link.click();
+          link.remove();
+          window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+          exportFeedback.textContent = 'Markdown note downloaded.';
+        } catch (error) {
+          exportFeedback.textContent = error.message;
+          exportFeedback.dataset.kind = 'error';
+        } finally {
+          exportButton.disabled = false;
+          exportButton.textContent = 'Export as Markdown';
+        }
+      });
+      exportRow.append(exportButton, exportFeedback);
+      content.append(exportRow);
     }
     elements.answerArea.replaceChildren(content);
   } catch (error) {

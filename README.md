@@ -122,6 +122,18 @@ Replace `DOCUMENT_A_ID` and `DOCUMENT_B_ID` with the IDs shown by `local-rag doc
 
 The comparison retrieves passages independently for each document. It includes filenames, section references, and source links. `--evidence-only` skips model synthesis while preserving the evidence comparison and Markdown export.
 
+## Export a cited answer
+
+In the browser workspace, choose **Export as Markdown** beneath the answer to download a note with its cited source titles, passage links, and excerpts. From the CLI, save an answer as JSON and export that saved session later:
+
+```sh
+rag-workbench import samples/cancellation-policy-2025.md
+rag-workbench ask "How many days before departure can customers cancel without a fee?" --format json > answer-session.json
+rag-workbench answer-export answer-session.json --out return-note.md
+```
+
+The Markdown note preserves the source citation URLs from the answer. For a session JSON file containing an `answers` list, use `--answer 2` to export its second answer. Run `uv run python scripts/smoke-answer-export.py` to check the CLI export and open its source link against a local knowledge base.
+
 ## Batch answers
 
 Run a JSON or YAML question set against a named collection. A directory passed to --collection is imported into a managed collection named after the directory. Each run and its citations are saved in the same SQLite database as the collection.

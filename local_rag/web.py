@@ -20,6 +20,7 @@ from .answer import answer_question
 from .document_compare import compare_documents
 from .ingest import import_path, ocr_status
 from .storage import Collection, passage_json
+from rag_workbench.answer_export import render_answer_markdown
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -51,6 +52,13 @@ class AskRequest(BaseModel):
     file_type: str | None = None
     modified_after: str | None = None
     modified_before: str | None = None
+
+
+class AnswerExportRequest(BaseModel):
+    question: str = ""
+    collection: str = "default"
+    answer: str
+    sources: list[dict[str, object]] = Field(default_factory=list)
 
 
 class CompareRequest(BaseModel):
@@ -631,6 +639,18 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         return answer_question(
             selected, question, file=request.file, file_type=request.file_type,
             modified_after=request.modified_after, modified_before=request.modified_before,
+        )
+
+    @app.post("/api/answer-export")
+    def export_answer(request: AnswerExportRequest) -> Response:
+        try:
+            markdown = render_answer_markdown(request.model_dump())
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return Response(
+            content=markdown,
+            media_type="text/markdown",
+            headers={"Content-Disposition": 'attachment; filename="answer-note.md"'},
         )
 
     @app.post("/api/faq/build")

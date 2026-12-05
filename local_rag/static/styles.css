@@ -378,6 +378,10 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
 .source-card .result-excerpt { margin-top: 6px; }
 .source-open { display: inline-flex; align-items: center; gap: 5px; margin-top: 7px; color: var(--green); font-size: 10px; font-weight: 600; }
 .source-open svg { width: 12px; height: 12px; }
+.answer-export-row { display: flex; align-items: center; gap: 10px; margin-top: 13px; }
+.answer-export-button { min-height: 34px; }
+.answer-export-feedback { color: #6f7d73; font-size: 10px; line-height: 1.4; }
+.answer-export-feedback[data-kind="error"] { color: #a74338; }
 .answer-error { color: #a74338; font-size: 11px; line-height: 1.5; }
 
 .comparison-panel { margin-top: 19px; }
@@ -540,6 +544,7 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
   .compare-question-row .button { width: 100%; }
   .comparison-summary { flex-direction: column; }
   .button-outline { width: 100%; }
+  .answer-export-row { align-items: flex-start; flex-direction: column; }
   .workspace-footer { flex-direction: column; gap: 8px; }
   .source-page-workspace { width: 94vw; margin: 3vh auto; padding: 20px 16px; }
   .source-page-workspace h1 { font-size: 21px; }
