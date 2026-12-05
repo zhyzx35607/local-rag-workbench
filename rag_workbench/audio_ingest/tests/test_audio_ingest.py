@@ -1,5 +1,4 @@
 from local_rag.storage import Collection
-
 from rag_workbench.audio_ingest import (
     TranscriptSegment,
     audio_segment,

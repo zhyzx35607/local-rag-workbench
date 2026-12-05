@@ -15,7 +15,6 @@ from urllib.error import URLError
 from urllib.parse import parse_qs, urljoin, urlsplit
 from urllib.request import Request, urlopen
 
-
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "examples" / "audio_ingest" / "pacific-ocean.wav"
 COLLECTION = "audio-smoke"

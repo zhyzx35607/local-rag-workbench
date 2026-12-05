@@ -5,10 +5,10 @@ from __future__ import annotations
 import hashlib
 import importlib
 import os
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Iterable
 
 from local_rag.storage import Collection
 
