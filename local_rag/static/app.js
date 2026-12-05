@@ -10,7 +10,12 @@ const elements = {
   deleteCollectionButton: document.querySelector('#delete-collection-button'),
   collectionFeedback: document.querySelector('#collection-feedback'),
   importForm: document.querySelector('#import-form'),
+  importKind: document.querySelector('#import-kind'),
+  importTitle: document.querySelector('#import-title'),
+  importDescription: document.querySelector('#import-description'),
   folderPath: document.querySelector('#folder-path'),
+  folderPathLabel: document.querySelector('#folder-path-label'),
+  ocrControls: document.querySelector('#ocr-controls'),
   ocrEnabled: document.querySelector('#ocr-enabled'),
   ocrNote: document.querySelector('#ocr-note'),
   importButton: document.querySelector('#import-button'),
@@ -137,7 +142,7 @@ function formatLocation(location) {
 }
 
 function sourceUrl(source) {
-  return source.url || `/source/${encodeURIComponent(source.id)}`;
+  return window.localRagSourceUrl(source, currentCollection);
 }
 
 function makeSourceCard(source, compact = false, citation = '') {
@@ -542,7 +547,7 @@ function batchSourceLink(source, runCollection) {
   const title = source.title || source.document || 'Untitled source';
   const location = formatLocation(source.location);
   const sourceAnchor = node('a', 'batch-source-title', title);
-  sourceAnchor.href = source.url || `/source/${encodeURIComponent(source.id)}?collection=${encodeURIComponent(runCollection)}`;
+  sourceAnchor.href = window.localRagSourceUrl(source, runCollection);
   sourceAnchor.target = '_blank';
   sourceAnchor.rel = 'noreferrer';
   card.append(sourceAnchor);
@@ -966,13 +971,14 @@ elements.importForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const path = elements.folderPath.value.trim();
   if (!path) return;
+  const importAudio = elements.importKind.value === 'audio';
   const ocr = elements.ocrEnabled.checked;
   setButtonBusy(elements.importButton, true, 'Importing…');
   elements.importProgress.hidden = false;
   elements.importFeedback.hidden = true;
-  elements.progressMessage.textContent = ocr
-    ? 'Reading files and recognizing scanned PDF pages…'
-    : 'Reading files and building the passage index…';
+  elements.progressMessage.textContent = importAudio
+    ? 'Transcribing the recording locally…'
+    : ocr ? 'Reading files and recognizing scanned PDF pages…' : 'Reading files and building the passage index…';
 
   let finished = false;
   const progressTimer = window.setInterval(async () => {
@@ -987,7 +993,7 @@ elements.importForm.addEventListener('submit', async (event) => {
       } else if (progress && typeof progress === 'object' && progress.active) {
         const current = progress.current ? ` · ${progress.current}` : '';
         const completed = progress.total ? ` (${progress.completed || 0}/${progress.total})` : '';
-        const activity = ocr ? 'Importing and recognizing pages' : 'Indexing documents';
+        const activity = importAudio ? 'Transcribing audio' : ocr ? 'Importing and recognizing pages' : 'Indexing documents';
         elements.progressMessage.textContent = `${activity}${current}${completed}…`;
       }
     } catch {
@@ -996,16 +1002,20 @@ elements.importForm.addEventListener('submit', async (event) => {
   }, 900);
 
   try {
-    const result = await request('/api/import', {
+    const result = await request(importAudio ? '/api/audio/import' : '/api/import', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path, collection: currentCollection, ocr }),
+      body: JSON.stringify(importAudio
+        ? { path, collection: currentCollection }
+        : { path, collection: currentCollection, ocr }),
     });
     finished = true;
     window.clearInterval(progressTimer);
     await refreshStatus();
     await refreshDocuments();
-    const feedback = `${result.imported ?? result.documents ?? 0} documents added · ${result.passages ?? 0} passages indexed`;
+    const feedback = importAudio
+      ? `${result.imported ?? result.documents ?? 0} recordings added · ${result.passages ?? 0} transcript passages indexed`
+      : `${result.imported ?? result.documents ?? 0} documents added · ${result.passages ?? 0} passages indexed`;
     const errors = (result.errors || []).map((item) => typeof item === 'string' ? item : `${item.path}: ${item.error}`);
     elements.importFeedback.textContent = errors.length ? `${feedback}. ${errors.join(' ')}` : feedback;
     elements.importFeedback.dataset.kind = errors.length ? 'error' : 'success';
@@ -1018,12 +1028,25 @@ elements.importForm.addEventListener('submit', async (event) => {
     elements.importFeedback.hidden = false;
   } finally {
     elements.importProgress.hidden = true;
-  setButtonBusy(elements.importButton, false, 'Import files');
+    setButtonBusy(elements.importButton, false, importAudio ? 'Import audio' : 'Import files');
   }
 });
 
 elements.tableFile.addEventListener('change', () => {
   showTableFeedback('');
+});
+
+elements.importKind.addEventListener('change', () => {
+  const importAudio = elements.importKind.value === 'audio';
+  elements.importTitle.textContent = importAudio ? 'Add a recording' : 'Add documents or a recording';
+  elements.importDescription.textContent = importAudio
+    ? 'Transcribe a local WAV, MP3, M4A, FLAC, or OGG recording into this collection.'
+    : 'Import a folder or a single file. PDFs, Markdown, and text files are supported.';
+  elements.folderPathLabel.textContent = importAudio ? 'Audio file path' : 'Folder or file path';
+  elements.folderPath.placeholder = importAudio ? '/path/to/recording.wav' : '/path/to/your/documents';
+  elements.ocrControls.hidden = importAudio;
+  elements.ocrNote.hidden = importAudio;
+  elements.importButton.querySelector('span').textContent = importAudio ? 'Import audio' : 'Import files';
 });
 
 elements.tableUploadForm.addEventListener('submit', async (event) => {

@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#f4f6f3">
     <title>Local RAG — Document workspace</title>
     <link rel="stylesheet" href="/static/styles.css">
+    <script src="/static/source-links.js" defer></script>
     <script src="/static/app.js" defer></script>
     <script src="/static/faq.js" defer></script>
     <script src="/static/study-cards.js" defer></script>
@@ -264,18 +265,23 @@
           </svg>
         </div>
         <div class="import-copy">
-          <h2 id="import-title">Add documents</h2>
-          <p>Import a folder or a single file. PDFs, Markdown, and text files are supported.</p>
+          <h2 id="import-title">Add documents or a recording</h2>
+          <p id="import-description">Import a folder or a single file. PDFs, Markdown, and text files are supported.</p>
         </div>
         <form id="import-form" class="import-form">
-          <label class="visually-hidden" for="folder-path">Folder path</label>
+          <label class="visually-hidden" for="import-kind">Import type</label>
+          <select id="import-kind" name="kind" aria-label="Import type">
+            <option value="documents">Documents</option>
+            <option value="audio">Audio</option>
+          </select>
+          <label class="visually-hidden" id="folder-path-label" for="folder-path">Folder or file path</label>
           <input id="folder-path" name="path" type="text" placeholder="/path/to/your/documents" autocomplete="off" required>
           <button class="button button-dark" id="import-button" type="submit">
             <span>Import files</span>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11m-4-4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
         </form>
-        <label class="ocr-toggle" for="ocr-enabled">
+        <label class="ocr-toggle" id="ocr-controls" for="ocr-enabled">
           <input id="ocr-enabled" type="checkbox" aria-describedby="ocr-note">
           <span>Recognize scanned PDF pages with local OCR</span>
         </label>

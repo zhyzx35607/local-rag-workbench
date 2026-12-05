@@ -131,7 +131,7 @@ async function refreshFaqSources() {
 }
 
 function faqSourceHref(source) {
-  return source.url || `/source/${encodeURIComponent(source.id)}?collection=${encodeURIComponent(faqCollection)}`;
+  return window.localRagSourceUrl(source, faqCollection);
 }
 
 function formatFaqLocation(location) {

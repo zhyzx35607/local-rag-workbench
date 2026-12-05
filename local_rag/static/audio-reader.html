@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f6f3">
+    <title>Recording · Local RAG evidence</title>
+    <link rel="stylesheet" href="/static/styles.css">
+    <script src="/static/audio-reader.js" defer></script>
+  </head>
+  <body class="audio-reader-body">
+    <main class="audio-reader" id="audio-reader">
+      <p><a href="/">← Local RAG Workbench</a></p>
+      <header class="audio-reader-heading">
+        <p class="eyebrow">AUDIO EVIDENCE</p>
+        <h1 id="audio-title">Loading recording…</h1>
+        <p id="audio-filename" class="audio-filename"></p>
+      </header>
+      <section class="audio-player-panel" aria-label="Recording playback">
+        <audio id="audio-player" controls preload="metadata"></audio>
+        <p id="audio-feedback" class="audio-feedback" role="status">Loading transcript and recording…</p>
+      </section>
+      <section class="audio-transcript-panel" aria-labelledby="audio-transcript-title">
+        <div class="audio-transcript-heading">
+          <div>
+            <p class="eyebrow">TRANSCRIPT</p>
+            <h2 id="audio-transcript-title">Find a spoken moment</h2>
+          </div>
+          <label class="audio-search-label" for="audio-transcript-search">
+            <span>Search transcript</span>
+            <input id="audio-transcript-search" type="search" placeholder="Search words in the recording" autocomplete="off">
+          </label>
+        </div>
+        <div id="audio-segments" class="audio-segments" aria-live="polite"></div>
+      </section>
+    </main>
+  </body>
+</html>

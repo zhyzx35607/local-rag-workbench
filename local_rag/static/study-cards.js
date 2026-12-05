@@ -105,7 +105,7 @@ async function refreshStudySources() {
 
 function sourceLink(source) {
   const link = studyNode('a', 'study-card-source-link');
-  link.href = source.url || `/source/${encodeURIComponent(source.id)}?collection=${encodeURIComponent(studyCollection)}`;
+  link.href = window.localRagSourceUrl(source, studyCollection);
   link.target = '_blank';
   link.rel = 'noreferrer';
   link.append(
