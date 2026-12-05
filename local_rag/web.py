@@ -30,6 +30,12 @@ class ImportRequest(BaseModel):
     ocr: bool = False
 
 
+class AudioImportRequest(BaseModel):
+    path: str
+    collection: str = "default"
+    model_name: str | None = None
+
+
 class CollectionRequest(BaseModel):
     name: str
 
@@ -308,6 +314,36 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         try:
             selected = get_collection(request.collection)
             result = import_path(selected, request.path, update_progress, ocr=request.ocr)
+            with progress_lock:
+                nonlocal last_import
+                last_import = result
+            return result
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        finally:
+            with progress_lock:
+                progress["active"] = False
+
+    @app.post("/api/audio/import")
+    def import_audio_recording(request: AudioImportRequest) -> dict[str, object]:
+        with progress_lock:
+            if progress["active"]:
+                raise HTTPException(status_code=409, detail="An import is already in progress")
+            progress.update(active=True, current="", completed=0, total=0)
+
+        def update_progress(current: str, completed: int, total: int) -> None:
+            with progress_lock:
+                progress.update(current=current, completed=completed, total=total)
+
+        try:
+            from rag_workbench.audio_ingest import import_audio
+
+            result = import_audio(
+                get_collection(request.collection),
+                request.path,
+                on_progress=update_progress,
+                model_name=request.model_name,
+            )
             with progress_lock:
                 nonlocal last_import
                 last_import = result
@@ -826,6 +862,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             document.close()
         return Response(output.getvalue(), media_type="image/png", headers={"Cache-Control": "private, max-age=300"})
 
+    from .audio_web import create_audio_router
+
+    app.include_router(create_audio_router(get_collection))
     if STATIC_DIR.is_dir():
         app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app

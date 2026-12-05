@@ -18,7 +18,7 @@ def _parser() -> argparse.ArgumentParser:
         description="Transcribe a local recording and index its timestamped speech",
     )
     parser.add_argument("path", type=Path, help="Local audio recording")
-    parser.add_argument("--collection", default="default", help="Collection to update")
+    parser.add_argument("--collection", default="default", help="Collection name (created if missing)")
     parser.add_argument(
         "--model",
         default=None,

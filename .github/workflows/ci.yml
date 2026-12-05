@@ -15,11 +15,11 @@ jobs:
       - uses: astral-sh/setup-uv@v5
 
       - name: Configure project environment
-        run: echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+        run: echo "UV_PROJECT_ENVIRONMENT=${TMPDIR:-/tmp}/venv" >> "$GITHUB_ENV"
       - name: Install Tesseract OCR
         run: sudo apt-get update && sudo apt-get install --yes tesseract-ocr
       - name: Install project and test dependencies
-        run: uv sync --dev --extra ocr
+        run: uv sync --dev --extra ocr --extra audio
       - name: Build wheel
         run: uv build
       - name: Install built wheel
@@ -38,6 +38,8 @@ jobs:
         run: uv run --no-sync rag-workbench study create --help
       - name: Exercise spreadsheet table explorer
         run: uv run --no-sync python scripts/smoke-table-explorer.py
+      - name: Exercise recording Q&A and playback citations
+        run: uv run --no-sync python scripts/smoke-audio-ingest.py
       - name: Check installed command
         run: uv run --no-sync local-rag --help
       - name: Check batch-answer command

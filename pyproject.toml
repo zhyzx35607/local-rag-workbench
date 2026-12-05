@@ -29,7 +29,7 @@ ocr = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8,<9"]
+dev = ["httpx2>=2,<3", "pytest>=8,<9"]
 
 [project.scripts]
 local-rag = "local_rag.cli:main"

@@ -120,6 +120,11 @@ def _parser() -> argparse.ArgumentParser:
     table_parser.add_argument("-h", "--help", dest="table_help", action="store_true")
     table_parser.add_argument("table_arguments", nargs=argparse.REMAINDER)
 
+    commands.add_parser(
+        "audio-import",
+        help="Transcribe a local audio recording into a collection (optional audio extra)",
+    )
+
     table_query = commands.add_parser(
         "table-query",
         help="Filter and calculate exact values from a CSV or Excel workbook",
@@ -234,6 +239,11 @@ def main(argv: list[str] | None = None) -> None:
         from rag_workbench.batch_answers.cli import main as batch_answers_main
 
         batch_answers_main(arguments[1:])
+        return
+    if arguments and arguments[0] == "audio-import":
+        from rag_workbench.audio_ingest.cli import main as audio_import_main
+
+        audio_import_main(arguments[1:])
         return
 
     parser = _parser()

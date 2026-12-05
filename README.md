@@ -67,6 +67,30 @@ The answer retrieval and page citation work without a configured model endpoint.
 
 Run the local upload-to-citation smoke workflow with `uv run --extra ocr python scripts/smoke_ocr_workflow.py`.
 
+## Ask about local recordings
+
+Install the optional local transcription engine with `uv sync --extra audio` (or `python -m pip install '.[audio]'` from a checkout). The first import downloads the selected faster-whisper model for local use. WAV, MP3, M4A, FLAC, and OGG recordings are supported.
+
+If you installed the workbench with `uv tool install .`, run `uv tool install . --with 'faster-whisper>=1.1,<2' --force` from the checkout to add the audio extra to that tool environment.
+
+Import a recording into a named collection from the installed command or the main workbench CLI:
+
+```sh
+rag-workbench-audio-import ./meeting.m4a --collection meetings --model base.en
+# equivalent:
+rag-workbench audio-import ./meeting.m4a --collection meetings --model base.en
+```
+
+The browser workspace has an **Audio** option in the collection importer. It transcribes locally with the model named by `LOCAL_RAG_AUDIO_MODEL` (default `base.en`). Use a model name such as `tiny.en` to download another model, or set `LOCAL_RAG_AUDIO_MODEL=/path/to/installed/model` to reuse a faster-whisper model already on disk. The CLI accepts the same model name or path with `--model`.
+
+Ask the collection as usual. Audio evidence links open the transcript reader at the cited segment; transcript timestamps and the original recording are kept in the local collection database and on disk:
+
+```sh
+rag-workbench ask meetings "What decisions were made?" --format json
+```
+
+`examples/audio_ingest/pacific-ocean.wav` is a short CC0 speech fixture. Run `python scripts/smoke-audio-ingest.py` after installing the optional extra and a local model to exercise the installed importer, retrieval, live web app, citation, seeking, and audio playback endpoint.
+
 For development, run the CLI through uv without installing a tool:
 
 ```sh
