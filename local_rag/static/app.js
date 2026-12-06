@@ -1,0 +1,1448 @@
+const elements = {
+  connection: document.querySelector('#connection-status'),
+  collectionSelect: document.querySelector('#collection-select'),
+  collectionCount: document.querySelector('#collection-count'),
+  createCollectionForm: document.querySelector('#create-collection-form'),
+  newCollectionName: document.querySelector('#new-collection-name'),
+  renameCollectionForm: document.querySelector('#rename-collection-form'),
+  renamedCollectionName: document.querySelector('#renamed-collection-name'),
+  renameCollectionButton: document.querySelector('#rename-collection-button'),
+  deleteCollectionButton: document.querySelector('#delete-collection-button'),
+  collectionFeedback: document.querySelector('#collection-feedback'),
+  importForm: document.querySelector('#import-form'),
+  importKind: document.querySelector('#import-kind'),
+  importTitle: document.querySelector('#import-title'),
+  importDescription: document.querySelector('#import-description'),
+  folderPath: document.querySelector('#folder-path'),
+  folderPathLabel: document.querySelector('#folder-path-label'),
+  uploadFile: document.querySelector('#upload-file'),
+  uploadFileLabel: document.querySelector('#upload-file-label'),
+  ocrControls: document.querySelector('#ocr-controls'),
+  ocrEnabled: document.querySelector('#ocr-enabled'),
+  ocrNote: document.querySelector('#ocr-note'),
+  importButton: document.querySelector('#import-button'),
+  importProgress: document.querySelector('#import-progress'),
+  progressMessage: document.querySelector('#progress-message'),
+  importFeedback: document.querySelector('#import-feedback'),
+  documentList: document.querySelector('#document-list'),
+  refreshDocumentsButton: document.querySelector('#refresh-documents-button'),
+  searchForm: document.querySelector('#search-form'),
+  searchQuery: document.querySelector('#search-query'),
+  searchButton: document.querySelector('#search-button'),
+  searchResults: document.querySelector('#search-results'),
+  askForm: document.querySelector('#ask-form'),
+  question: document.querySelector('#question'),
+  filterFile: document.querySelector('#filter-file'),
+  filterType: document.querySelector('#filter-type'),
+  filterAfter: document.querySelector('#filter-after'),
+  filterBefore: document.querySelector('#filter-before'),
+  askButton: document.querySelector('#ask-button'),
+  answerArea: document.querySelector('#answer-area'),
+  compareForm: document.querySelector('#compare-form'),
+  openSourceCompareButton: document.querySelector('#open-source-compare-button'),
+  compareSourcePicker: document.querySelector('#compare-source-picker'),
+  compareQuestion: document.querySelector('#compare-question'),
+  compareDimensions: document.querySelector('#compare-dimensions'),
+  compareSynthesize: document.querySelector('#compare-synthesize'),
+  compareButton: document.querySelector('#compare-button'),
+  compareFeedback: document.querySelector('#compare-feedback'),
+  comparisonResult: document.querySelector('#comparison-result'),
+  compareMode: document.querySelector('#compare-mode'),
+  compareNotice: document.querySelector('#compare-notice'),
+  sourceComparisonTable: document.querySelector('#source-comparison-table'),
+  downloadComparison: document.querySelector('#download-comparison'),
+  tableUploadForm: document.querySelector('#table-upload-form'),
+  tableFile: document.querySelector('#table-file'),
+  tablePreviewButton: document.querySelector('#table-preview-button'),
+  tableFeedback: document.querySelector('#table-feedback'),
+  tableControls: document.querySelector('#table-controls'),
+  tableSheetLabel: document.querySelector('#table-sheet-label'),
+  tableSheet: document.querySelector('#table-sheet'),
+  tableSummary: document.querySelector('#table-summary'),
+  tablePreview: document.querySelector('#table-preview'),
+  tableColumnPreviewList: document.querySelector('#table-column-preview-list'),
+  tableAnswer: document.querySelector('#table-answer'),
+  showTablesView: document.querySelector('#show-tables-view'),
+  showStudyCardsView: document.querySelector('#show-study-cards-view'),
+  tablesPanel: document.querySelector('#tables-view'),
+  tableList: document.querySelector('#table-list'),
+  refreshTablesButton: document.querySelector('#refresh-tables-button'),
+  tablePageSummary: document.querySelector('#table-page-summary'),
+  tablePreviousButton: document.querySelector('#table-page-previous'),
+  tableNextButton: document.querySelector('#table-page-next'),
+  tableCalculateForm: document.querySelector('#table-calculate-form'),
+  tableOperation: document.querySelector('#table-operation'),
+  tableMetricLabel: document.querySelector('#table-metric-label'),
+  tableMetric: document.querySelector('#table-metric'),
+  tableGroupBy: document.querySelector('#table-group-by'),
+  tableFilterColumn: document.querySelector('#table-filter-column'),
+  tableFilterOperator: document.querySelector('#table-filter-operator'),
+  tableFilterValue: document.querySelector('#table-filter-value'),
+  tablePlan: document.querySelector('#table-plan'),
+  tableCalculateButton: document.querySelector('#table-calculate-button'),
+  showWorkspaceView: document.querySelector('#show-workspace-view'),
+  showFaqView: document.querySelector('#show-faq-view'),
+  showBatchAnswersView: document.querySelector('#show-batch-answers-view'),
+  batchPanel: document.querySelector('#batch-answers'),
+  batchQuestionSet: document.querySelector('#batch-question-set'),
+  batchOffline: document.querySelector('#batch-offline'),
+  batchAnswerForm: document.querySelector('#batch-answer-form'),
+  batchRunButton: document.querySelector('#batch-run-button'),
+  batchFeedback: document.querySelector('#batch-feedback'),
+  batchRunList: document.querySelector('#batch-run-list'),
+  batchRunMatrix: document.querySelector('#batch-run-matrix'),
+  batchRefreshRuns: document.querySelector('#batch-refresh-runs'),
+  batchExportActions: document.querySelector('#batch-export-actions'),
+};
+
+let currentCollection = localStorage.getItem('local-rag-current-collection') || 'default';
+let currentComparisonMarkdown = '';
+let currentAnswerForExport = null;
+let comparisonBusy = false;
+let currentTableId = null;
+let currentTable = null;
+let currentTables = [];
+let currentTableSheet = null;
+let currentTableOffset = 0;
+let currentBatchRun = null;
+let batchRuns = [];
+let batchBusyIndex = null;
+
+const TABLE_PAGE_SIZE = 50;
+
+function node(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+async function request(url, options = {}) {
+  const response = await fetch(url, options);
+  const payload = await response.json();
+  if (!response.ok) {
+    throw new Error(payload.detail || payload.error || `请求失败（${response.status}）`);
+  }
+  return payload;
+}
+
+function setButtonBusy(button, busy, label) {
+  button.disabled = busy;
+  const text = button.querySelector('span') || button;
+  if (label) text.textContent = label;
+}
+
+function formatLocation(location) {
+  if (!location) return '原文片段';
+  if (typeof location === 'string') return location;
+  if (location.page !== undefined) return `第 ${location.page} 页`;
+  if (location.heading) return location.heading;
+  if (location.section) return location.section;
+  return location.label || '原文片段';
+}
+
+function sourceUrl(source) {
+  const url = source.url || `/source/${encodeURIComponent(source.id)}`;
+  if (!url.startsWith('/source/') || url.includes('collection=')) return url;
+  return `${url}${url.includes('?') ? '&' : '?'}collection=${encodeURIComponent(currentCollection)}`;
+}
+
+function makeSourceCard(source, compact = false, citation = '') {
+  const link = node('a', compact ? 'source-card' : 'result-card');
+  link.href = sourceUrl(source);
+  link.target = '_blank';
+  link.rel = 'noreferrer';
+  const top = node('span', 'result-topline');
+  top.append(
+    node('span', 'result-document', source.title || source.document || '未命名文档'),
+    node('span', 'result-location', formatLocation(source.location)),
+  );
+  if (citation) link.append(node('span', 'citation-marker', `[${citation}]`));
+  link.append(top, node('span', 'result-excerpt', source.excerpt || '在文档上下文中打开引用原文。'));
+  const openLabel = node('span', compact ? 'source-open' : 'source-link', compact ? '打开引用原文' : '打开原文');
+  const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  arrow.setAttribute('viewBox', '0 0 16 16');
+  arrow.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'M4 12 12 4M5 4h7v7');
+  path.setAttribute('fill', 'none');
+  path.setAttribute('stroke', 'currentColor');
+  path.setAttribute('stroke-width', '1.4');
+  path.setAttribute('stroke-linecap', 'round');
+  path.setAttribute('stroke-linejoin', 'round');
+  arrow.append(path);
+  openLabel.append(arrow);
+  link.append(openLabel);
+  return link;
+}
+
+function showEmpty(container, title, detail) {
+  const empty = node('div', 'empty-state');
+  empty.append(node('span', 'empty-icon', '⌕'), node('p', '', title), node('span', '', detail));
+  container.replaceChildren(empty);
+}
+
+function showTableFeedback(message, kind = 'success') {
+  elements.tableFeedback.textContent = message;
+  elements.tableFeedback.dataset.kind = kind;
+  elements.tableFeedback.hidden = !message;
+}
+
+function tablePath(collection) {
+  return `/api/collections/${encodeURIComponent(collection)}/tables`;
+}
+
+function tableColumns(columns) {
+  return (columns || []).map((column) => typeof column === 'string' ? column : column.name);
+}
+
+function setSelectOptions(select, options, firstLabel = '') {
+  const entries = [];
+  if (firstLabel) entries.push(new Option(firstLabel, ''));
+  options.forEach((option) => {
+    const value = typeof option === 'string' ? option : option.name;
+    const label = typeof option === 'string' ? option : `${option.name} · ${option.type || 'TEXT'}`;
+    entries.push(new Option(label, value));
+  });
+  select.replaceChildren(...entries);
+}
+
+function renderTableColumns(columns, previewRows) {
+  elements.tableColumnPreviewList.replaceChildren(...columns.map((column) => {
+    const item = node('div', 'table-column-chip');
+    const sample = previewRows?.[0]?.[column.name];
+    const columnType = { TEXT: '文本', NUMBER: '数值' }[column.type] || column.type || '文本';
+    item.append(
+      node('strong', '', column.name),
+      node('span', '', `${columnType} · ${sample === null || sample === undefined || sample === '' ? '无示例值' : sample}`),
+    );
+    return item;
+  }));
+}
+
+function renderTableList(tables) {
+  if (!tables.length) {
+    elements.tableList.replaceChildren(node('p', 'faq-muted', '此资料集中还没有表格。请在上方添加 CSV 或 XLSX 工作簿。'));
+    return;
+  }
+  elements.tableList.replaceChildren(...tables.map((table) => {
+    const button = node('button', 'table-library-item');
+    button.type = 'button';
+    button.classList.toggle('is-selected', currentTableId === table.table_id);
+    button.append(
+      node('strong', '', table.filename),
+      node('span', '', `${table.format.toUpperCase()} · ${table.row_count ?? '—'} 行`),
+    );
+    button.addEventListener('click', () => selectTable(table));
+    return button;
+  }));
+}
+
+async function refreshTableList(preferredId = currentTableId) {
+  elements.tableList.replaceChildren(node('p', 'faq-muted', '正在加载表格…'));
+  const payload = await request(`${tablePath(currentCollection)}`);
+  const tables = payload.tables || [];
+  currentTables = tables;
+  currentTable = tables.find((table) => table.table_id === preferredId) || null;
+  currentTableId = currentTable?.table_id || null;
+  renderTableList(tables);
+  if (currentTable) {
+    await loadTablePreview(currentTableSheet || currentTable.sheet || undefined);
+  } else if (tables.length) {
+    await selectTable(tables[0]);
+  } else {
+    elements.tableControls.hidden = true;
+    elements.tableAnswer.replaceChildren();
+  }
+}
+
+async function selectTable(table) {
+  currentTable = table;
+  currentTableId = table.table_id;
+  currentTableSheet = table.sheet || null;
+  currentTableOffset = 0;
+  renderTableList(currentTables);
+  await loadTablePreview(table.sheet || undefined);
+}
+
+function updateTablePlan() {
+  const operation = elements.tableOperation.value;
+  const metric = elements.tableMetric.value;
+  const groupBy = elements.tableGroupBy.value;
+  const filterColumn = elements.tableFilterColumn.value;
+  const filterValue = elements.tableFilterValue.value.trim();
+  const labels = { sum: '求和', avg: '平均值', count: '统计行数', rows: '显示匹配行' };
+  const parts = [labels[operation] || '计算'];
+  if (metric && ['sum', 'avg'].includes(operation)) parts[0] += `（${metric}）`;
+  if (groupBy) parts.push(`按 ${groupBy} 分组`);
+  if (filterColumn && filterValue) {
+    const operator = elements.tableFilterOperator.selectedOptions[0]?.textContent || '等于';
+    parts.push(`筛选条件：${filterColumn} ${operator}“${filterValue}”`);
+  }
+  elements.tablePlan.textContent = parts.join(' · ');
+  const needsMetric = ['sum', 'avg'].includes(operation);
+  elements.tableMetricLabel.hidden = !needsMetric;
+  elements.tableMetric.required = needsMetric;
+  elements.tableCalculateButton.disabled = needsMetric && !metric;
+}
+
+function renderTableRows(payload) {
+  const columns = tableColumns(payload.columns);
+  const header = node('tr');
+  header.append(node('th', '', '来源行'));
+  columns.forEach((name) => header.append(node('th', '', name)));
+  const head = node('thead');
+  head.append(header);
+  const body = node('tbody');
+  (payload.rows || []).forEach((sourceRow) => {
+    const row = node('tr');
+    const numberCell = node('td');
+    const sourceLink = node('a', 'table-source-link', `第 ${sourceRow.source_row} 行`);
+    sourceLink.href = sourceRow.source_url || `/table-source/${encodeURIComponent(currentTableId)}/${encodeURIComponent(sourceRow.source_row)}?sheet=${encodeURIComponent(elements.tableSheet.value || '')}`;
+    sourceLink.target = '_blank';
+    sourceLink.rel = 'noreferrer';
+    numberCell.append(sourceLink);
+    row.append(numberCell);
+    columns.forEach((name) => {
+      const cell = node('td');
+      const value = sourceRow[name];
+      const isBlank = value === null || value === undefined || value === '';
+      const link = node('a', `table-cell-link${isBlank ? ' is-blank' : ''}`, isBlank ? '—' : String(value));
+      if (isBlank) link.setAttribute('aria-label', `${name} 列，第 ${sourceRow.source_row} 行，空单元格`);
+      link.href = sourceRow.cell_urls?.[name] || sourceRow.source_url || `/table-source/${encodeURIComponent(currentTableId)}/${encodeURIComponent(sourceRow.source_row)}?sheet=${encodeURIComponent(elements.tableSheet.value || '')}&cell=${encodeURIComponent(name)}`;
+      link.target = '_blank';
+      link.rel = 'noreferrer';
+      cell.append(link);
+      row.append(cell);
+    });
+    body.append(row);
+  });
+  if (!payload.rows?.length) {
+    const empty = node('tr');
+    const cell = node('td', 'table-empty-cell', '此页没有可显示的行。');
+    cell.colSpan = columns.length + 1;
+    empty.append(cell);
+    body.append(empty);
+  }
+  const table = node('table', 'table-preview-grid');
+  table.append(head, body);
+  elements.tablePreview.replaceChildren(table);
+  const start = payload.row_count ? payload.offset + 1 : 0;
+  const end = Math.min(payload.offset + payload.rows.length, payload.row_count);
+  elements.tablePageSummary.textContent = `共 ${payload.row_count} 行，当前显示 ${start}–${end} 行`;
+  elements.tablePreviousButton.disabled = payload.offset <= 0;
+  elements.tableNextButton.disabled = payload.offset + payload.limit >= payload.row_count;
+}
+
+async function loadTableRows() {
+  if (!currentTableId) return;
+  const query = new URLSearchParams({
+    offset: String(currentTableOffset),
+    limit: String(TABLE_PAGE_SIZE),
+  });
+  if (elements.tableSheet.value) query.set('sheet', elements.tableSheet.value);
+  elements.tablePreview.replaceChildren(node('div', 'loading-state', '正在加载数据行…'));
+  const payload = await request(`/api/tables/${encodeURIComponent(currentTableId)}/rows?${query}`);
+  renderTableRows(payload);
+}
+
+async function loadTablePreview(sheet) {
+  if (!currentTableId) return;
+  const query = new URLSearchParams();
+  if (sheet) query.set('sheet', sheet);
+  const suffix = query.size ? `?${query}` : '';
+  const preview = await request(`/api/tables/${encodeURIComponent(currentTableId)}/preview${suffix}`);
+  const sheets = preview.sheets || [];
+  setSelectOptions(elements.tableSheet, sheets);
+  elements.tableSheetLabel.hidden = preview.format !== 'xlsx';
+  elements.tableSheet.value = preview.sheet || sheets[0] || '';
+  currentTableSheet = preview.sheet || null;
+  elements.tableSummary.textContent = `${preview.filename} · ${preview.row_count} 行 · ${preview.columns.length} 列`;
+  renderTableColumns(preview.columns, preview.preview || []);
+  const numericColumns = preview.columns.filter((column) => column.type === 'NUMBER');
+  setSelectOptions(elements.tableMetric, numericColumns);
+  setSelectOptions(elements.tableGroupBy, preview.columns, '不分组');
+  setSelectOptions(elements.tableFilterColumn, preview.columns, '不筛选');
+  for (const option of elements.tableOperation.options) {
+    if (option.value === 'sum' || option.value === 'avg') option.disabled = numericColumns.length === 0;
+  }
+  if (!numericColumns.length && ['sum', 'avg'].includes(elements.tableOperation.value)) {
+    elements.tableOperation.value = 'count';
+  }
+  elements.tableControls.hidden = false;
+  elements.tableFeedback.hidden = true;
+  currentTableOffset = 0;
+  updateTablePlan();
+  await loadTableRows();
+}
+
+function tableSourceUrl(source, cell) {
+  if (source.cell_urls?.[cell]) return source.cell_urls[cell];
+  const base = source.url || '#';
+  const separator = base.includes('?') ? '&' : '?';
+  return cell ? `${base}${separator}cell=${encodeURIComponent(cell)}` : base;
+}
+
+function renderTableAnswer(result) {
+  const content = document.createDocumentFragment();
+  content.append(node('p', 'table-answer-text', result.answer || '没有返回答案。'));
+
+  if (result.calculation) {
+    const calculation = node('section', 'table-calculation');
+    calculation.append(node('h3', 'table-calculation-title', '根据来源行计算'));
+    const operationLabels = { sum: '求和', avg: '平均值', average: '平均值', count: '计数', rows: '筛选记录' };
+    const description = [operationLabels[result.calculation.operation] || result.calculation.operation, result.calculation.metric, result.calculation.group_by]
+      .filter(Boolean).join(' · ');
+    if (description) calculation.append(node('p', 'table-calculation-description', description));
+    content.append(calculation);
+  }
+
+  if (result.rows?.length) {
+    const columns = (result.columns || Object.keys(result.rows[0])).map((column) =>
+      typeof column === 'string' ? column : column.name,
+    );
+    const header = node('tr');
+    header.append(...columns.map((name) => node('th', '', name)));
+    const tableHead = node('thead');
+    tableHead.append(header);
+    const tableBody = node('tbody');
+    result.rows.forEach((row) => {
+      const rowElement = node('tr');
+      rowElement.append(...columns.map((name) => node('td', '', row[name] === null || row[name] === undefined || row[name] === '' ? '—' : row[name])));
+      tableBody.append(rowElement);
+    });
+    const table = node('table', 'table-preview-grid table-result-grid');
+    table.append(tableHead, tableBody);
+    const tableWrap = node('div', 'table-scroll');
+    tableWrap.append(table);
+    content.append(tableWrap);
+  }
+
+  if (result.csv_url) {
+    const download = node('a', 'button button-outline table-download', '下载结果 CSV');
+    download.href = result.csv_url;
+    download.download = '';
+    content.append(download);
+  }
+
+  if (result.source_rows?.length) {
+    const sources = node('section', 'table-sources');
+    sources.append(node('h3', '', `来源依据 · ${result.source_rows.length} 行`));
+    const sourceList = node('div', 'table-source-list');
+    result.source_rows.forEach((source) => {
+      const row = node('article', 'table-source-row');
+      const rowLink = node('a', 'table-source-row-link', `${source.title || currentTable?.filename || '来源表格'} · ${source.location || `第 ${source.row} 行`}`);
+      rowLink.href = source.url || '#';
+      rowLink.target = '_blank';
+      rowLink.rel = 'noreferrer';
+      row.append(rowLink);
+      const cells = source.cells || [];
+      if (cells.length) {
+        const cellLinks = node('div', 'table-source-cells');
+        cells.forEach((cellName) => {
+          const link = node('a', 'table-source-cell-link', `${cellName}: ${source.values?.[cellName] ?? ''}`);
+          link.href = tableSourceUrl(source, cellName);
+          link.target = '_blank';
+          link.rel = 'noreferrer';
+          cellLinks.append(link);
+        });
+        row.append(cellLinks);
+      }
+      sourceList.append(row);
+    });
+    sources.append(sourceList);
+    content.append(sources);
+  }
+  elements.tableAnswer.replaceChildren(content);
+}
+
+function renderStatus(status) {
+  elements.connection.textContent = '已连接';
+  elements.connection.dataset.state = 'ready';
+  const documents = status.documents ?? 0;
+  const passages = status.passages ?? 0;
+  elements.collectionCount.textContent = `${documents} 份文档 · ${passages} 个原文片段`;
+  const ocr = status.ocr || {};
+  if (ocr.available) {
+    elements.ocrNote.textContent = ocr.message || 'OCR 已就绪。Tesseract 会在本机识别页面，引用会保留页码。';
+    elements.ocrNote.dataset.state = 'ready';
+  } else {
+    elements.ocrNote.textContent = ocr.message || '扫描版 PDF 的 OCR 暂不可用。请安装 Tesseract、pytesseract 和 pypdfium2 以启用此功能。';
+    elements.ocrNote.dataset.state = 'missing';
+  }
+}
+
+async function refreshStatus() {
+  const status = await request(`/api/status?collection=${encodeURIComponent(currentCollection)}`);
+  renderStatus(status);
+  return status;
+}
+
+function collectionChanged() {
+  localStorage.setItem('local-rag-current-collection', currentCollection);
+  elements.compareSourcePicker.querySelectorAll('input[type="checkbox"]').forEach((input) => {
+    input.checked = false;
+  });
+  currentComparisonMarkdown = '';
+  elements.comparisonResult.hidden = true;
+  elements.downloadComparison.disabled = true;
+  elements.compareFeedback.hidden = true;
+  updateCompareAvailability();
+  elements.answerArea.replaceChildren();
+  const answerPlaceholder = node('div', 'answer-placeholder');
+  answerPlaceholder.append(
+    node('span', 'answer-spark', '✳'),
+    node('p', '', '答案会显示在这里，并附上来源原文片段的链接。'),
+  );
+  elements.answerArea.append(answerPlaceholder);
+  showEmpty(elements.searchResults, '搜索已导入的原文片段', '结果会显示原始文档中的位置。');
+  window.dispatchEvent(new CustomEvent('collectionchange', { detail: { collection: currentCollection } }));
+}
+
+function setWorkspaceView(view) {
+  const showFaq = view === 'faq';
+  const showBatch = view === 'batch';
+  const showTables = view === 'tables';
+  const showStudyCards = view === 'study-cards';
+  const workspace = document.querySelector('.workspace');
+  workspace.classList.toggle('show-faq-builder', showFaq);
+  workspace.classList.toggle('show-study-cards', showStudyCards);
+  workspace.classList.toggle('show-batch-answers', showBatch);
+  workspace.classList.toggle('show-tables', showTables);
+  document.querySelector('#faq-builder').hidden = !showFaq;
+  document.querySelector('#study-cards-view').hidden = !showStudyCards;
+  elements.batchPanel.hidden = !showBatch;
+  elements.tablesPanel.hidden = !showTables;
+  elements.showWorkspaceView.classList.toggle('is-active', !showFaq && !showBatch && !showTables && !showStudyCards);
+  elements.showWorkspaceView.setAttribute('aria-pressed', String(!showFaq && !showBatch && !showTables && !showStudyCards));
+  elements.showTablesView.classList.toggle('is-active', showTables);
+  elements.showTablesView.setAttribute('aria-pressed', String(showTables));
+  elements.showFaqView.classList.toggle('is-active', showFaq);
+  elements.showFaqView.setAttribute('aria-pressed', String(showFaq));
+  elements.showBatchAnswersView.classList.toggle('is-active', showBatch);
+  elements.showBatchAnswersView.setAttribute('aria-pressed', String(showBatch));
+  elements.showStudyCardsView.classList.toggle('is-active', showStudyCards);
+  elements.showStudyCardsView.setAttribute('aria-pressed', String(showStudyCards));
+  if (showBatch) {
+    document.querySelector('#page-title').textContent = '针对资料集批量回答问题。';
+    document.querySelector('.welcome-row .eyebrow').textContent = '批量问答';
+    document.querySelector('.welcome-copy').textContent = '保存带引用的答案、重新运行单个问题，并导出结果。';
+    refreshBatchRuns().catch((error) => showBatchFeedback(error.message, 'error'));
+  } else if (showTables) {
+    document.querySelector('#page-title').textContent = '查看资料集中的表格。';
+    document.querySelector('.welcome-row .eyebrow').textContent = '表格';
+    document.querySelector('.welcome-copy').textContent = '浏览电子表格行、计算筛选后的汇总结果，并打开来源单元格。';
+    refreshTableList().catch((error) => showTableFeedback(error.message, 'error'));
+  } else if (showStudyCards) {
+    document.querySelector('#page-title').textContent = '练习资料中的知识。';
+    document.querySelector('.welcome-row .eyebrow').textContent = '学习卡片';
+    document.querySelector('.welcome-copy').textContent = '根据所选文档创建卡组，再结合对应原文复习答案。';
+  } else if (showFaq) {
+    document.querySelector('#page-title').textContent = '构建并分享带原文依据的 FAQ。';
+    document.querySelector('.welcome-row .eyebrow').textContent = 'FAQ 构建器';
+    document.querySelector('.welcome-copy').textContent = '选择来源、检查有依据的答案，并下载可独立阅读的 FAQ。';
+  } else {
+    document.querySelector('#page-title').textContent = '在资料中找到答案。';
+    document.querySelector('.welcome-row .eyebrow').textContent = '文档工作台';
+    document.querySelector('.welcome-copy').textContent = '搜索资料集或直接提问，每个答案都会链接到对应来源。';
+  }
+}
+
+function showBatchFeedback(message, kind = 'success') {
+  elements.batchFeedback.textContent = message;
+  elements.batchFeedback.dataset.kind = kind;
+  elements.batchFeedback.hidden = !message;
+}
+
+function batchSourceLink(source, runCollection) {
+  const card = node('div', 'batch-source');
+  const title = source.title || source.document || '未命名来源';
+  const location = formatLocation(source.location);
+  const sourceAnchor = node('a', 'batch-source-title', title);
+  sourceAnchor.href = window.localRagSourceUrl(source, runCollection);
+  sourceAnchor.target = '_blank';
+  sourceAnchor.rel = 'noreferrer';
+  card.append(sourceAnchor);
+  if (source.page) {
+    const pageAnchor = node('a', 'batch-page-link', `第 ${source.page} 页`);
+    pageAnchor.href = source.file_type === 'pdf'
+      ? `/source/${encodeURIComponent(source.id)}/pdf?collection=${encodeURIComponent(runCollection)}#page=${encodeURIComponent(source.page)}&toolbar=0&view=FitH`
+      : sourceAnchor.href;
+    pageAnchor.target = '_blank';
+    pageAnchor.rel = 'noreferrer';
+    card.append(pageAnchor);
+  } else {
+    card.append(node('span', 'batch-source-location', location));
+  }
+  if (source.excerpt) card.append(node('p', 'batch-source-excerpt', source.excerpt));
+  return card;
+}
+
+function renderBatchRuns() {
+  if (!batchRuns.length) {
+    elements.batchRunList.replaceChildren(node('p', 'faq-muted', '此资料集中还没有已保存的运行记录。'));
+    return;
+  }
+  elements.batchRunList.replaceChildren(...batchRuns.map((summary) => {
+    const button = node('button', 'batch-run-option');
+    button.type = 'button';
+    button.classList.toggle('is-selected', currentBatchRun?.id === summary.id);
+    button.append(
+      node('strong', '', summary.name || '问题集'),
+      node('span', '', `${summary.count ?? summary.questions ?? 0} 个问题`),
+      node('small', '', summary.created_at || ''),
+    );
+    button.addEventListener('click', () => loadBatchRun(summary.id));
+    return button;
+  }));
+}
+
+function renderBatchRun(run) {
+  currentBatchRun = run;
+  elements.batchExportActions.hidden = !run;
+  renderBatchRuns();
+  if (!run || !Array.isArray(run.items)) {
+    elements.batchRunMatrix.replaceChildren(node('div', 'faq-empty-state', '尚未选择运行记录'));
+    return;
+  }
+  const heading = node('div', 'batch-result-heading');
+  heading.append(
+    node('h3', '', run.name || '问题集'),
+    node('span', '', `${run.items.length} 个问题 · ${run.created_at || ''}`),
+  );
+  const tableWrap = node('div', 'batch-table-wrap');
+  const table = node('table', 'batch-answer-table');
+  const thead = document.createElement('thead');
+  const header = document.createElement('tr');
+  ['问题', '答案', '依据', ''].forEach((label) => header.append(node('th', '', label)));
+  thead.append(header);
+  const tbody = document.createElement('tbody');
+  run.items.forEach((item, index) => {
+    const row = document.createElement('tr');
+    row.append(node('th', 'batch-question-cell', item.question || `问题 ${index + 1}`));
+
+    const answerCell = document.createElement('td');
+    const answer = node('p', 'batch-answer-text', item.answer || (item.unanswered ? '此资料集中没有找到答案。' : '没有返回答案。'));
+    answerCell.append(answer);
+    row.append(answerCell);
+
+    const evidenceCell = document.createElement('td');
+    const sources = Array.isArray(item.sources) ? item.sources : [];
+    const status = node('span', item.unanswered ? 'batch-state is-unanswered' : 'batch-state', item.unanswered ? '未回答' : `${formatBatchConfidence(item.confidence)}`);
+    evidenceCell.append(status);
+    if (sources.length) {
+      const evidence = node('div', 'batch-evidence-list');
+      evidence.append(...sources.map((source) => batchSourceLink(source, run.collection)));
+      evidenceCell.append(evidence);
+    }
+    row.append(evidenceCell);
+
+    const actionCell = document.createElement('td');
+    const rerun = node('button', 'button button-outline batch-rerun-button', batchBusyIndex === index ? '正在重新运行…' : '重新运行');
+    rerun.type = 'button';
+    rerun.disabled = batchBusyIndex !== null;
+    rerun.addEventListener('click', () => rerunBatchQuestion(index));
+    actionCell.append(rerun);
+    row.append(actionCell);
+    tbody.append(row);
+  });
+  table.append(thead, tbody);
+  tableWrap.append(table);
+  elements.batchRunMatrix.replaceChildren(heading, tableWrap);
+}
+
+function formatBatchConfidence(confidence) {
+  if (typeof confidence === 'number') {
+    const percent = confidence <= 1 ? confidence * 100 : confidence;
+    return `置信度 ${Math.round(percent)}%`;
+  }
+  if (typeof confidence === 'string' && confidence) return `置信度 ${confidence}`;
+  return '有原文依据';
+}
+
+async function loadBatchRun(runId) {
+  const run = await request(`/api/batch-answers/${encodeURIComponent(runId)}?collection=${encodeURIComponent(currentCollection)}`);
+  renderBatchRun(run);
+}
+
+async function refreshBatchRuns() {
+  const payload = await request(`/api/batch-answers?collection=${encodeURIComponent(currentCollection)}`);
+  batchRuns = payload.runs || [];
+  if (currentBatchRun && currentBatchRun.collection !== currentCollection) currentBatchRun = null;
+  renderBatchRuns();
+  if (currentBatchRun && !batchRuns.some((item) => item.id === currentBatchRun.id)) currentBatchRun = null;
+  if (currentBatchRun) {
+    const updated = await request(`/api/batch-answers/${encodeURIComponent(currentBatchRun.id)}?collection=${encodeURIComponent(currentCollection)}`);
+    renderBatchRun(updated);
+  } else if (batchRuns.length) {
+    await loadBatchRun(batchRuns[0].id);
+  } else {
+    renderBatchRun(null);
+  }
+}
+
+async function rerunBatchQuestion(questionIndex) {
+  if (!currentBatchRun) return;
+  batchBusyIndex = questionIndex;
+  renderBatchRun(currentBatchRun);
+  showBatchFeedback('正在根据所选资料集重新回答此问题…');
+  try {
+    const run = await request(`/api/batch-answers/${encodeURIComponent(currentBatchRun.id)}/questions/${questionIndex}/rerun`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ collection: currentCollection, offline: elements.batchOffline.checked }),
+    });
+    batchBusyIndex = null;
+    renderBatchRun(run);
+    showBatchFeedback('问题已重新运行并保存。');
+    await refreshBatchRuns();
+  } catch (error) {
+    batchBusyIndex = null;
+    renderBatchRun(currentBatchRun);
+    showBatchFeedback(error.message, 'error');
+  }
+}
+
+async function downloadBatchExport(format) {
+  if (!currentBatchRun) return;
+  showBatchFeedback(`正在准备 ${format.toUpperCase()} 导出…`);
+  try {
+    const response = await fetch(
+      `/api/batch-answers/${encodeURIComponent(currentBatchRun.id)}/export?collection=${encodeURIComponent(currentCollection)}&format=${encodeURIComponent(format)}`,
+    );
+    if (!response.ok) {
+      let message = `导出失败（${response.status}）`;
+      try {
+        const payload = await response.json();
+        message = payload.detail || message;
+      } catch {}
+      throw new Error(message);
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = node('a');
+    link.href = url;
+    link.download = `answer-pack.${format === 'markdown' ? 'md' : format}`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showBatchFeedback(`已下载 ${format.toUpperCase()} 答案包。`);
+  } catch (error) {
+    showBatchFeedback(error.message, 'error');
+  }
+}
+
+async function refreshCollections() {
+  const payload = await request('/api/collections');
+  const collections = payload.collections || [];
+  const previous = currentCollection;
+  if (!collections.some((item) => item.name === previous)) {
+    currentCollection = collections.some((item) => item.name === 'default') ? 'default' : (collections[0]?.name || 'default');
+  }
+  elements.collectionSelect.replaceChildren(...collections.map((item) => {
+    const option = node('option', '', item.name);
+    option.value = item.name;
+    return option;
+  }));
+  if (!collections.length) {
+    const option = node('option', '', '没有资料集');
+    option.value = '';
+    elements.collectionSelect.append(option);
+  }
+  elements.collectionSelect.value = currentCollection;
+  elements.collectionSelect.disabled = !collections.length;
+  elements.renameCollectionButton.disabled = currentCollection === 'default';
+  elements.deleteCollectionButton.disabled = currentCollection === 'default';
+  if (previous !== currentCollection) collectionChanged();
+}
+
+function showCollectionFeedback(message, kind = 'success') {
+  elements.collectionFeedback.textContent = message;
+  elements.collectionFeedback.dataset.kind = kind;
+  elements.collectionFeedback.hidden = false;
+}
+
+function updateCompareAvailability() {
+  const selectedDocuments = elements.compareSourcePicker.querySelectorAll('input[type="checkbox"]:checked');
+  const question = elements.compareQuestion.value.trim();
+  if (selectedDocuments.length > 4) {
+    elements.compareFeedback.textContent = '最多可选择 4 份资料。';
+    elements.compareFeedback.dataset.kind = 'error';
+    elements.compareFeedback.hidden = false;
+  } else if (elements.compareFeedback.dataset.kind === 'error') {
+    elements.compareFeedback.hidden = true;
+  }
+  elements.compareButton.disabled = (
+    comparisonBusy || selectedDocuments.length < 2 || selectedDocuments.length > 4 || !question
+  );
+}
+
+async function refreshDocuments() {
+  const previousIds = new Set(
+    [...elements.compareSourcePicker.querySelectorAll('input[type="checkbox"]:checked')]
+      .map((input) => input.value),
+  );
+  const payload = await request(`/api/documents?collection=${encodeURIComponent(currentCollection)}`);
+  const documents = payload.documents || [];
+  if (!documents.length) {
+    showEmpty(elements.compareSourcePicker, '暂无可比较的资料', '导入两份或更多资料后即可开始比较。');
+  } else {
+    const sourceOptions = documents.map((document) => {
+      const label = node('label', 'compare-source-option');
+      const checkbox = node('input');
+      checkbox.type = 'checkbox';
+      checkbox.value = String(document.id);
+      checkbox.checked = previousIds.has(checkbox.value);
+      checkbox.addEventListener('change', updateCompareAvailability);
+      label.append(checkbox, node('span', '', document.title));
+      label.title = document.path || document.title;
+      return label;
+    });
+    elements.compareSourcePicker.replaceChildren(...sourceOptions);
+  }
+  const previousFile = elements.filterFile.value;
+  const previousType = elements.filterType.value;
+  const filePlaceholder = node('option', '', '所有文件');
+  filePlaceholder.value = '';
+  elements.filterFile.replaceChildren(filePlaceholder);
+  const typeValues = [...new Set(documents.map((document) => {
+    if (document.file_type) return String(document.file_type).toLowerCase().replace(/^\./, '');
+    const path = document.path || document.title || '';
+    return path.includes('.') ? path.split('.').pop().toLowerCase() : '';
+  }).filter(Boolean))].sort();
+  elements.filterType.replaceChildren(new Option('所有类型', ''));
+  documents.forEach((document) => {
+    const option = node('option', '', document.title);
+    option.value = document.path || document.title;
+    elements.filterFile.append(option);
+  });
+  typeValues.forEach((type) => {
+    const option = node('option', '', type.toUpperCase());
+    option.value = type;
+    elements.filterType.append(option);
+  });
+  elements.filterFile.value = documents.some((document) => (document.path || document.title) === previousFile) ? previousFile : '';
+  elements.filterType.value = typeValues.includes(previousType) ? previousType : '';
+
+  if (!documents.length) {
+    showEmpty(elements.documentList, '没有已索引的文档', '导入一个或多个文档以建立资料集。');
+  } else {
+    elements.documentList.replaceChildren(...documents.map((document) => {
+      const row = node('div', 'document-row');
+      const detail = node('span', 'document-detail');
+      detail.append(node('span', 'document-title', document.title));
+      if (document.file_type === 'pdf') {
+        const pageSummary = Number.isInteger(document.page_count)
+          ? `可搜索 ${document.searchable_pages || 0}/${document.page_count} 页 · OCR ${document.ocr_pages || 0} 页`
+          : `页数待识别 · 可搜索 ${document.searchable_pages || 0} 页`;
+        detail.append(node('span', 'document-page-count', pageSummary));
+      }
+      if (document.path) detail.append(node('span', 'document-metadata', document.path));
+      const actions = node('span', 'document-actions');
+      if (document.file_type === 'pdf' && (!Number.isInteger(document.page_count) || (document.searchable_pages || 0) < document.page_count)) {
+        const recognize = node('button', 'button button-outline document-recognize', '识别扫描页');
+        recognize.type = 'button';
+        recognize.addEventListener('click', () => {
+          elements.folderPath.value = document.path;
+          elements.uploadFile.value = '';
+          elements.ocrEnabled.checked = true;
+          elements.importKind.value = 'documents';
+          elements.importKind.dispatchEvent(new Event('change'));
+          elements.importForm.requestSubmit();
+        });
+        actions.append(recognize);
+      }
+      const remove = node('button', 'button button-outline document-remove', '移除');
+      remove.type = 'button';
+      remove.addEventListener('click', async () => {
+        if (!window.confirm(`确定从“${currentCollection}”中移除“${document.title}”吗？`)) return;
+        remove.disabled = true;
+        try {
+          await request(`/api/documents?collection=${encodeURIComponent(currentCollection)}&path=${encodeURIComponent(document.path || document.title)}`, { method: 'DELETE' });
+          await refreshDocuments();
+          await refreshStatus();
+        } catch (error) {
+          showCollectionFeedback(error.message, 'error');
+          remove.disabled = false;
+        }
+      });
+      actions.append(remove);
+      row.append(detail, actions);
+      return row;
+    }));
+  }
+  updateCompareAvailability();
+  window.dispatchEvent(new Event('documentschanged'));
+}
+
+function answerFilters() {
+  return {
+    collection: currentCollection,
+    file: elements.filterFile.value || null,
+    file_type: elements.filterType.value || null,
+    modified_after: elements.filterAfter.value || null,
+    modified_before: elements.filterBefore.value || null,
+  };
+}
+
+elements.collectionSelect.addEventListener('change', async () => {
+  currentCollection = elements.collectionSelect.value || 'default';
+  collectionChanged();
+  elements.collectionFeedback.hidden = true;
+  try {
+    await Promise.all([refreshStatus(), refreshDocuments()]);
+  } catch (error) {
+    showCollectionFeedback(error.message, 'error');
+  }
+});
+
+elements.createCollectionForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const name = elements.newCollectionName.value.trim();
+  if (!name) return;
+  const button = elements.createCollectionForm.querySelector('button');
+  button.disabled = true;
+  try {
+    await request('/api/collections', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    await refreshCollections();
+    currentCollection = name;
+    elements.collectionSelect.value = name;
+    collectionChanged();
+    await Promise.all([refreshStatus(), refreshDocuments()]);
+    elements.newCollectionName.value = '';
+    showCollectionFeedback(`已创建资料集“${name}”。`);
+  } catch (error) {
+    showCollectionFeedback(error.message, 'error');
+  } finally {
+    button.disabled = false;
+  }
+});
+
+elements.renameCollectionForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const newName = elements.renamedCollectionName.value.trim();
+  if (!newName || currentCollection === 'default') return;
+  setButtonBusy(elements.renameCollectionButton, true, '正在重命名…');
+  try {
+    await request(`/api/collections/${encodeURIComponent(currentCollection)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ new_name: newName }),
+    });
+    currentCollection = newName;
+    await refreshCollections();
+    elements.collectionSelect.value = newName;
+    collectionChanged();
+    await Promise.all([refreshStatus(), refreshDocuments()]);
+    elements.renamedCollectionName.value = '';
+    showCollectionFeedback(`资料集已重命名为“${newName}”。`);
+  } catch (error) {
+    showCollectionFeedback(error.message, 'error');
+  } finally {
+    setButtonBusy(elements.renameCollectionButton, false, '重命名');
+  }
+});
+
+elements.deleteCollectionButton.addEventListener('click', async () => {
+  if (currentCollection === 'default' || !window.confirm(`确定删除资料集“${currentCollection}”及其中已索引的文档吗？`)) return;
+  elements.deleteCollectionButton.disabled = true;
+  try {
+    await request(`/api/collections/${encodeURIComponent(currentCollection)}`, { method: 'DELETE' });
+    currentCollection = 'default';
+    await refreshCollections();
+    collectionChanged();
+    await Promise.all([refreshStatus(), refreshDocuments()]);
+    showCollectionFeedback('已删除资料集。');
+  } catch (error) {
+    showCollectionFeedback(error.message, 'error');
+    elements.deleteCollectionButton.disabled = currentCollection === 'default';
+  }
+});
+
+elements.refreshDocumentsButton.addEventListener('click', async () => {
+  try {
+    await Promise.all([refreshDocuments(), refreshStatus()]);
+  } catch (error) {
+    showCollectionFeedback(error.message, 'error');
+  }
+});
+
+function renderSourceComparison(comparison) {
+  const table = node('table', 'source-comparison-grid');
+  const head = node('thead');
+  const header = node('tr');
+  header.append(node('th', '', '比较维度'));
+  comparison.documents.forEach((item) => header.append(node('th', '', item.title)));
+  head.append(header);
+  const body = node('tbody');
+  comparison.rows.forEach((row) => {
+    const rowElement = node('tr');
+    rowElement.append(node('th', '', row.dimension));
+    row.cells.forEach((cell) => {
+      const tableCell = node('td', 'source-comparison-cell');
+      tableCell.append(node('p', cell.has_evidence ? 'source-comparison-answer' : 'source-comparison-missing', cell.answer));
+      if (cell.sources?.length) {
+        const sources = node('div', 'source-comparison-citations');
+        sources.append(...cell.sources.map((source, index) => makeSourceCard(source, true, `依据 ${index + 1}`)));
+        tableCell.append(sources);
+      }
+      rowElement.append(tableCell);
+    });
+    body.append(rowElement);
+  });
+  table.append(head, body);
+  const scroll = node('div', 'source-comparison-scroll');
+  scroll.append(table);
+  elements.sourceComparisonTable.replaceChildren(scroll);
+}
+
+elements.importForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const path = elements.folderPath.value.trim();
+  const file = elements.uploadFile.files?.[0];
+  const importAudio = elements.importKind.value === 'audio';
+  if (importAudio && !path) return;
+  if (!importAudio && !file && !path) {
+    elements.importFeedback.textContent = '请选择 PDF 文件，或输入工作台所在电脑上的文件路径。';
+    elements.importFeedback.dataset.kind = 'error';
+    elements.importFeedback.hidden = false;
+    return;
+  }
+  const ocr = elements.ocrEnabled.checked;
+  setButtonBusy(elements.importButton, true, '正在导入…');
+  elements.importProgress.hidden = false;
+  elements.importFeedback.hidden = true;
+  elements.progressMessage.textContent = importAudio
+    ? '正在本机转录录音…'
+    : ocr ? `正在读取文件并识别扫描版 PDF 页面${file ? `：${file.name}` : ''}…` : '正在读取文件并建立原文索引…';
+
+  let finished = false;
+  const progressTimer = window.setInterval(async () => {
+    if (finished) return;
+    try {
+      const status = await refreshStatus();
+      const progress = status.progress;
+      if (typeof progress === 'string' && progress) {
+        elements.progressMessage.textContent = progress;
+      } else if (progress && typeof progress === 'object' && progress.message) {
+        elements.progressMessage.textContent = progress.message;
+      } else if (progress && typeof progress === 'object' && progress.active) {
+        const current = progress.current ? ` · ${progress.current}` : '';
+        const completed = progress.total ? ` (${progress.completed || 0}/${progress.total})` : '';
+        const activity = importAudio ? '正在转录录音' : ocr ? '正在导入并识别页面' : '正在为文档建立索引';
+        const pages = progress.page_total ? ` · 第 ${progress.page}/${progress.page_total} 页 · 可搜索 ${progress.searchable_pages || 0} 页 · 已识别 ${progress.ocr_pages || 0} 页` : '';
+        elements.progressMessage.textContent = `${activity}${current}${completed}${pages}…`;
+      }
+    } catch {
+      // Keep the import request in control of the visible result.
+    }
+  }, 900);
+
+  try {
+    const result = await request(file && !importAudio
+      ? `/api/upload?filename=${encodeURIComponent(file.name)}&collection=${encodeURIComponent(currentCollection)}&ocr=${ocr}`
+      : importAudio ? '/api/audio/import' : '/api/import', {
+      method: 'POST',
+      headers: file && !importAudio ? {} : { 'Content-Type': 'application/json' },
+      body: file && !importAudio ? file : JSON.stringify(importAudio
+        ? { path, collection: currentCollection }
+        : { path, collection: currentCollection, ocr }),
+    });
+    finished = true;
+    window.clearInterval(progressTimer);
+    await refreshStatus();
+    await refreshDocuments();
+    elements.uploadFile.value = '';
+    const feedback = importAudio
+      ? `已添加 ${result.imported ?? result.documents ?? 0} 段录音 · 已索引 ${result.passages ?? 0} 个转录片段`
+      : `已添加 ${result.imported ?? result.documents ?? 0} 份文档 · 已索引 ${result.passages ?? 0} 个原文片段`;
+    const errors = (result.errors || []).map((item) => typeof item === 'string' ? item : `${item.path}: ${item.error}`);
+    elements.importFeedback.textContent = errors.length ? `${feedback}. ${errors.join(' ')}` : feedback;
+    elements.importFeedback.dataset.kind = errors.length ? 'error' : 'success';
+    elements.importFeedback.hidden = false;
+  } catch (error) {
+    finished = true;
+    window.clearInterval(progressTimer);
+    elements.importFeedback.textContent = error.message;
+    elements.importFeedback.dataset.kind = 'error';
+    elements.importFeedback.hidden = false;
+  } finally {
+    elements.importProgress.hidden = true;
+    setButtonBusy(elements.importButton, false, importAudio ? '导入录音' : '导入文件');
+  }
+});
+
+elements.tableFile.addEventListener('change', () => {
+  showTableFeedback('');
+});
+
+elements.uploadFile.addEventListener('change', () => {
+  elements.importFeedback.hidden = true;
+  elements.uploadFileLabel.textContent = elements.uploadFile.files?.[0]?.name || '选择 PDF';
+  if (elements.uploadFile.files?.[0]) elements.folderPath.value = '';
+});
+
+elements.importKind.addEventListener('change', () => {
+  const importAudio = elements.importKind.value === 'audio';
+  elements.importTitle.textContent = importAudio ? '添加录音' : '添加文档或录音';
+  elements.importDescription.textContent = importAudio
+    ? '将本机的 WAV、MP3、M4A、FLAC 或 OGG 录音转录并导入此资料集。'
+    : '导入文件夹或单个文件。支持 PDF、Markdown 和纯文本。';
+  elements.folderPathLabel.textContent = importAudio ? '录音文件路径' : '文件夹或文件路径';
+  elements.folderPath.placeholder = importAudio ? '/录音/路径.wav' : '/资料/路径';
+  elements.uploadFileLabel.hidden = importAudio;
+  elements.uploadFile.hidden = importAudio;
+  elements.folderPath.hidden = false;
+  elements.ocrControls.hidden = importAudio;
+  elements.ocrNote.hidden = importAudio;
+  elements.importButton.querySelector('span').textContent = importAudio ? '导入录音' : '导入文件';
+});
+
+elements.tableUploadForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const file = elements.tableFile.files?.[0];
+  if (!file) return;
+  setButtonBusy(elements.tablePreviewButton, true, '正在导入…');
+  elements.tableAnswer.replaceChildren();
+  showTableFeedback('');
+  try {
+    const table = await request(`${tablePath(currentCollection)}?filename=${encodeURIComponent(file.name)}`, {
+      method: 'POST',
+      body: file,
+    });
+    elements.tableFile.value = '';
+    currentTable = table;
+    currentTableId = table.table_id;
+    currentTableSheet = table.sheet || null;
+    await refreshTableList(table.table_id);
+    showTableFeedback(`已将 ${table.filename} 导入“${currentCollection}”。`);
+  } catch (error) {
+    showTableFeedback(error.message, 'error');
+  } finally {
+    setButtonBusy(elements.tablePreviewButton, false, '导入表格');
+  }
+});
+
+elements.tableSheet.addEventListener('change', async () => {
+  if (!currentTableId) return;
+  currentTableOffset = 0;
+  try {
+    await loadTablePreview(elements.tableSheet.value || undefined);
+  } catch (error) {
+    showTableFeedback(error.message, 'error');
+  }
+});
+
+elements.tableCalculateForm.addEventListener('input', updateTablePlan);
+elements.tableCalculateForm.addEventListener('change', updateTablePlan);
+elements.tableOperation.addEventListener('change', updateTablePlan);
+
+elements.tablePreviousButton.addEventListener('click', async () => {
+  currentTableOffset = Math.max(0, currentTableOffset - TABLE_PAGE_SIZE);
+  try {
+    await loadTableRows();
+  } catch (error) {
+    showTableFeedback(error.message, 'error');
+  }
+});
+
+elements.tableNextButton.addEventListener('click', async () => {
+  currentTableOffset += TABLE_PAGE_SIZE;
+  try {
+    await loadTableRows();
+  } catch (error) {
+    showTableFeedback(error.message, 'error');
+  }
+});
+
+elements.tableCalculateForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!currentTableId) return;
+  const filterColumn = elements.tableFilterColumn.value;
+  const filterValue = elements.tableFilterValue.value.trim();
+  const filters = filterColumn && filterValue
+    ? [{ column: filterColumn, operator: elements.tableFilterOperator.value, value: filterValue }]
+    : [];
+  setButtonBusy(elements.tableCalculateButton, true, '正在计算…');
+  elements.tableAnswer.replaceChildren(node('div', 'loading-state', '正在根据来源行计算…'));
+  try {
+    const result = await request('/api/tables/calculate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        table_id: currentTableId,
+        sheet: elements.tableSheet.value || null,
+        operation: elements.tableOperation.value,
+        metric: elements.tableMetric.value || null,
+        group_by: elements.tableGroupBy.value || null,
+        filters,
+      }),
+    });
+    renderTableAnswer(result);
+  } catch (error) {
+    elements.tableAnswer.replaceChildren(node('p', 'table-feedback table-feedback-error', error.message));
+  } finally {
+    setButtonBusy(elements.tableCalculateButton, false, '计算');
+  }
+});
+
+elements.refreshTablesButton.addEventListener('click', () => {
+  refreshTableList().catch((error) => showTableFeedback(error.message, 'error'));
+});
+
+elements.searchForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const query = elements.searchQuery.value.trim();
+  if (!query) return;
+  setButtonBusy(elements.searchButton, true, '正在搜索…');
+  elements.searchResults.replaceChildren(node('div', 'loading-state', '正在搜索已索引的原文片段…'));
+  try {
+    const payload = await request(`/api/search?q=${encodeURIComponent(query)}&collection=${encodeURIComponent(currentCollection)}`);
+    const results = payload.results || [];
+    if (!results.length) {
+      showEmpty(elements.searchResults, '没有匹配的原文片段', '请尝试其他短语或导入更多文档。');
+    } else {
+      elements.searchResults.replaceChildren(...results.map((result) => makeSourceCard(result)));
+    }
+  } catch (error) {
+    showEmpty(elements.searchResults, '搜索失败', error.message);
+  } finally {
+    setButtonBusy(elements.searchButton, false, '搜索');
+  }
+});
+
+elements.askForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const question = elements.question.value.trim();
+  if (!question) return;
+  currentAnswerForExport = null;
+  setButtonBusy(elements.askButton, true, '正在思考…');
+  elements.answerArea.replaceChildren(node('div', 'loading-state', '正在查找相关原文片段…'));
+  try {
+    const answer = await request('/api/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question, ...answerFilters() }),
+    });
+    const content = document.createElement('div');
+    const mode = answer.mode === 'llm' ? 'llm' : 'extractive';
+    const modeLabel = mode === 'llm' ? '模型生成的答案' : '提取式答案 · 离线';
+    const badge = node('span', 'answer-mode', modeLabel);
+    badge.dataset.mode = mode;
+    content.append(badge);
+    if (answer.notice) content.append(node('p', 'answer-notice', answer.notice));
+    content.append(node('p', 'answer-text', answer.answer || '没有返回答案。'));
+    const sources = answer.sources || [];
+    if (sources.length) {
+      content.append(node('h3', 'sources-heading', '文档中的依据'));
+      const sourceList = node('div', 'source-list');
+      sourceList.append(...sources.map((source) => makeSourceCard(source, true)));
+      content.append(sourceList);
+
+      currentAnswerForExport = {
+        question,
+        collection: currentCollection,
+        answer: answer.answer || '',
+        sources,
+      };
+      const exportRow = node('div', 'answer-export-row');
+      const exportButton = node('button', 'button button-outline answer-export-button', '导出为 Markdown');
+      exportButton.type = 'button';
+      const exportFeedback = node('span', 'answer-export-feedback');
+      exportFeedback.setAttribute('role', 'status');
+      exportButton.addEventListener('click', async () => {
+        if (!currentAnswerForExport || exportButton.disabled) return;
+        exportButton.disabled = true;
+        exportButton.textContent = '正在导出…';
+        exportFeedback.textContent = '';
+        delete exportFeedback.dataset.kind;
+        try {
+          const response = await fetch('/api/answer-export', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(currentAnswerForExport),
+          });
+          if (!response.ok) {
+            const payload = await response.json();
+            throw new Error(payload.detail || `导出失败（${response.status}）`);
+          }
+          const blob = await response.blob();
+          const downloadUrl = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          const disposition = response.headers.get('Content-Disposition') || '';
+          const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] || 'answer.md';
+          link.href = downloadUrl;
+          link.download = filename;
+          document.body.append(link);
+          link.click();
+          link.remove();
+          window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+          exportFeedback.textContent = '已下载 Markdown 笔记。';
+        } catch (error) {
+          exportFeedback.textContent = error.message;
+          exportFeedback.dataset.kind = 'error';
+        } finally {
+          exportButton.disabled = false;
+          exportButton.textContent = '导出为 Markdown';
+        }
+      });
+      exportRow.append(exportButton, exportFeedback);
+      content.append(exportRow);
+    }
+    elements.answerArea.replaceChildren(content);
+  } catch (error) {
+    const message = node('p', 'answer-error', error.message);
+    elements.answerArea.replaceChildren(message);
+  } finally {
+    setButtonBusy(elements.askButton, false, '提问');
+  }
+});
+
+elements.openSourceCompareButton.addEventListener('click', () => {
+  elements.compareForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  elements.compareQuestion.focus({ preventScroll: true });
+});
+elements.compareQuestion.addEventListener('input', updateCompareAvailability);
+
+elements.compareForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const question = elements.compareQuestion.value.trim();
+  const documentIds = [...elements.compareSourcePicker.querySelectorAll('input[type="checkbox"]:checked')]
+    .map((input) => Number(input.value));
+  const comparisonCollection = currentCollection;
+  const dimensions = elements.compareDimensions.value.split('\n').map((item) => item.trim()).filter(Boolean);
+  if (comparisonBusy || !question || documentIds.length < 2 || documentIds.length > 4) return;
+  comparisonBusy = true;
+  setButtonBusy(elements.compareButton, true, '正在比较…');
+  currentComparisonMarkdown = '';
+  elements.downloadComparison.disabled = true;
+  elements.compareFeedback.hidden = true;
+  elements.comparisonResult.hidden = false;
+  elements.sourceComparisonTable.replaceChildren(node('div', 'loading-state', '正在按资料检索原文并生成对照表…'));
+  try {
+    const comparison = await request('/api/source-compare', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        document_ids: documentIds,
+        question,
+        dimensions,
+        synthesize: elements.compareSynthesize.checked,
+        collection: comparisonCollection,
+      }),
+    });
+    if (comparisonCollection !== currentCollection) return;
+    currentComparisonMarkdown = comparison.markdown || '';
+    elements.downloadComparison.disabled = !currentComparisonMarkdown;
+    elements.compareMode.textContent = comparison.mode === 'llm' ? '已配置模型生成' : '检索证据';
+    elements.compareMode.dataset.mode = comparison.mode === 'llm' ? 'llm' : 'extractive';
+    elements.compareNotice.hidden = !comparison.notice;
+    elements.compareNotice.textContent = comparison.notice || '';
+    renderSourceComparison(comparison);
+  } catch (error) {
+    elements.comparisonResult.hidden = true;
+    elements.compareFeedback.textContent = error.message;
+    elements.compareFeedback.dataset.kind = 'error';
+    elements.compareFeedback.hidden = false;
+  } finally {
+    comparisonBusy = false;
+    setButtonBusy(elements.compareButton, false, '开始比较');
+    updateCompareAvailability();
+  }
+});
+
+elements.downloadComparison.addEventListener('click', () => {
+  if (!currentComparisonMarkdown) return;
+  const markdown = currentComparisonMarkdown.replace(/\]\((\/source\/[^)]+)\)/g, (match, path) => {
+    const separator = path.includes('?') ? '&' : '?';
+    return `](${window.location.origin}${path}${path.includes('collection=') ? '' : `${separator}collection=${encodeURIComponent(currentCollection)}`})`;
+  });
+  const file = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(file);
+  const link = node('a');
+  link.href = url;
+  link.download = '资料对照结果.md';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+elements.showWorkspaceView.addEventListener('click', () => setWorkspaceView('workspace'));
+elements.showFaqView.addEventListener('click', () => setWorkspaceView('faq'));
+elements.showTablesView.addEventListener('click', () => setWorkspaceView('tables'));
+elements.showStudyCardsView.addEventListener('click', () => setWorkspaceView('study-cards'));
+elements.showBatchAnswersView.addEventListener('click', () => {
+  setWorkspaceView('batch');
+});
+
+window.addEventListener('collectionchange', () => {
+  currentBatchRun = null;
+  batchRuns = [];
+  currentTable = null;
+  currentTableId = null;
+  currentTables = [];
+  currentTableSheet = null;
+  currentTableOffset = 0;
+  elements.tableControls.hidden = true;
+  elements.tableAnswer.replaceChildren();
+  refreshTableList(null).catch((error) => showTableFeedback(error.message, 'error'));
+  refreshBatchRuns().catch((error) => showBatchFeedback(error.message, 'error'));
+});
+
+elements.batchAnswerForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const file = elements.batchQuestionSet.files[0];
+  if (!file) return;
+  setButtonBusy(elements.batchRunButton, true, '正在运行…');
+  showBatchFeedback('正在读取问题集并检索依据…');
+  try {
+    const questionSet = await file.text();
+    const run = await request('/api/batch-answers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        collection: currentCollection,
+        filename: file.name,
+        question_set: questionSet,
+        offline: elements.batchOffline.checked,
+      }),
+    });
+    elements.batchQuestionSet.value = '';
+    currentBatchRun = run;
+    showBatchFeedback(`已在“${run.name}”中保存 ${run.items.length} 个答案。`);
+    await refreshBatchRuns();
+  } catch (error) {
+    showBatchFeedback(error.message, 'error');
+  } finally {
+    setButtonBusy(elements.batchRunButton, false, '运行问题集');
+  }
+});
+
+elements.batchRefreshRuns.addEventListener('click', () => {
+  refreshBatchRuns().catch((error) => showBatchFeedback(error.message, 'error'));
+});
+
+elements.batchExportActions.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-batch-export]');
+  if (button) downloadBatchExport(button.dataset.batchExport);
+});
+
+async function initializeWorkspace() {
+  await refreshCollections();
+  collectionChanged();
+  await Promise.all([refreshStatus(), refreshDocuments()]);
+}
+
+initializeWorkspace().catch((error) => {
+  elements.connection.textContent = '服务器不可用';
+  elements.connection.dataset.state = 'error';
+  elements.collectionSelect.replaceChildren(new Option('未连接', ''));
+  elements.collectionSelect.disabled = true;
+  elements.collectionCount.textContent = error.message;
+});

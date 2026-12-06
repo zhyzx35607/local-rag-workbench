@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f6f3">
+    <title>Local RAG — 本地资料工作台</title>
+    <link rel="stylesheet" href="/static/styles.css">
+    <script src="/static/source-links.js" defer></script>
+    <script src="/static/app.js" defer></script>
+    <script src="/static/faq.js" defer></script>
+    <script src="/static/study-cards.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Local RAG 首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" fill="none">
+            <path d="M5.5 7.5h17M5.5 14h17M5.5 20.5h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="21" cy="20.5" r="3" fill="currentColor"/>
+          </svg>
+        </span>
+        <span>Local RAG</span>
+      </a>
+      <div class="topbar-right">
+        <span class="privacy-indicator"><span class="status-dot"></span>文档仅在本机建立索引</span>
+        <span class="connection" id="connection-status">正在连接</span>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="welcome-row" aria-labelledby="page-title">
+        <div>
+          <p class="eyebrow">文档工作台</p>
+          <h1 id="page-title">在资料中找到答案。</h1>
+          <p class="welcome-copy">搜索资料集或直接提问，每个答案都会链接到对应来源。</p>
+        </div>
+        <div class="collection-summary" aria-live="polite">
+          <span class="summary-label">当前资料集</span>
+          <label class="visually-hidden" for="collection-select">当前资料集</label>
+          <select id="collection-select" class="collection-select" disabled><option>正在加载…</option></select>
+          <span id="collection-count">正在检查资料库</span>
+        </div>
+      </section>
+
+      <nav class="workspace-nav" aria-label="工作台视图">
+        <button id="show-workspace-view" class="workspace-nav-button is-active" type="button" aria-pressed="true">文档工作台</button>
+        <button id="show-tables-view" class="workspace-nav-button" type="button" aria-pressed="false">表格</button>
+        <button id="show-faq-view" class="workspace-nav-button" type="button" aria-pressed="false">FAQ 构建器</button>
+        <button id="show-batch-answers-view" class="workspace-nav-button" type="button" aria-pressed="false">批量问答</button>
+        <button id="show-study-cards-view" class="workspace-nav-button" type="button" aria-pressed="false">学习卡片</button>
+      </nav>
+
+      <section class="panel faq-builder-panel" id="faq-builder" aria-labelledby="faq-builder-title" hidden>
+        <div class="panel-heading faq-builder-heading">
+          <div>
+            <p class="eyebrow">带原文依据的 FAQ</p>
+            <h2 id="faq-builder-title">根据此资料集构建 FAQ</h2>
+            <p class="faq-builder-copy">选择资料，每行填写一个问题。答案会附上所依据原文的链接。</p>
+          </div>
+          <div class="faq-downloads">
+            <button id="faq-download-html" class="button button-outline" type="button" disabled>下载 HTML</button>
+            <button id="faq-download-markdown" class="button button-outline" type="button" disabled>下载 Markdown</button>
+          </div>
+        </div>
+
+        <div class="faq-builder-controls">
+          <section class="faq-source-picker" aria-labelledby="faq-source-title">
+            <div class="faq-subheading">
+              <h3 id="faq-source-title">选择来源资料</h3>
+              <button id="faq-refresh-sources" class="text-button" type="button">刷新</button>
+            </div>
+            <div id="faq-source-list" class="faq-source-list" aria-live="polite">
+              <p class="faq-muted">正在加载资料…</p>
+            </div>
+          </section>
+          <form id="faq-build-form" class="faq-question-form">
+            <label for="faq-questions">问题 <span>每行填写一个问题</span></label>
+            <textarea id="faq-questions" rows="5" placeholder="退款需要多长时间？&#10;徒步时应该带些什么？" spellcheck="true"></textarea>
+            <div class="faq-build-row">
+              <p id="faq-feedback" class="faq-feedback" role="status" hidden></p>
+              <button id="faq-build-button" class="button button-green" type="submit"><span>构建 FAQ</span></button>
+            </div>
+          </form>
+        </div>
+
+        <div class="faq-review-heading">
+          <div>
+            <p class="eyebrow">检查与编辑</p>
+            <h3>问题与答案</h3>
+          </div>
+          <button id="faq-add-question" class="button button-outline" type="button">添加问题</button>
+        </div>
+        <div id="faq-items" class="faq-items" aria-live="polite">
+          <div class="faq-empty-state">
+            <strong>FAQ 将显示在这里</strong>
+            <span>选择来源资料并根据问题生成答案。</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel study-cards-panel" id="study-cards-view" aria-labelledby="study-cards-title" hidden>
+        <div class="panel-heading study-cards-heading">
+          <div>
+            <p class="eyebrow">带来源链接的学习卡片</p>
+            <h2 id="study-cards-title">将所选资料制作为学习卡片</h2>
+            <p class="study-cards-copy">选择来源和主题。生成的答案会保留支持它的原文链接。</p>
+          </div>
+        </div>
+
+        <div id="study-card-create-view">
+          <form id="study-card-form" class="study-card-form">
+            <div class="study-card-form-row">
+              <label class="study-card-topic" for="study-card-topic">主题
+                <input id="study-card-topic" type="text" maxlength="500" placeholder="例如：植物浇水和光照" required>
+              </label>
+              <label class="study-card-count" for="study-card-count">卡片数量
+                <select id="study-card-count">
+                  <option value="4">4 张</option>
+                  <option value="8" selected>8 张</option>
+                  <option value="12">12 张</option>
+                  <option value="20">20 张</option>
+                </select>
+              </label>
+            </div>
+            <div class="study-card-source-picker">
+              <div class="faq-subheading">
+                <h3>选择来源资料</h3>
+                <button id="study-card-refresh-sources" class="text-button" type="button">刷新</button>
+              </div>
+              <div id="study-card-source-list" class="faq-source-list" aria-live="polite">
+                <p class="faq-muted">正在加载资料…</p>
+              </div>
+            </div>
+            <div class="study-card-build-row">
+              <p id="study-card-feedback" class="study-card-feedback" role="status" hidden></p>
+              <button id="study-card-build-button" class="button button-green" type="submit"><span>创建卡组</span></button>
+            </div>
+          </form>
+
+          <div class="study-decks-heading">
+            <div>
+              <p class="eyebrow">已保存的卡组</p>
+              <h3>继续学习</h3>
+            </div>
+            <button id="study-card-refresh-decks" class="text-button" type="button">刷新</button>
+          </div>
+          <div id="study-card-decks" class="study-card-decks" aria-live="polite">
+            <p class="faq-muted">正在加载已保存的卡组…</p>
+          </div>
+        </div>
+
+        <section id="study-card-deck-view" class="study-card-deck-view" aria-labelledby="study-card-deck-title" hidden>
+          <div class="study-card-deck-heading">
+            <div>
+              <p class="eyebrow">复习与练习</p>
+              <h3 id="study-card-deck-title"></h3>
+              <p id="study-card-deck-meta" class="faq-muted"></p>
+            </div>
+            <div class="study-card-deck-actions">
+              <button id="study-card-back" class="button button-outline" type="button">全部卡组</button>
+              <button id="study-card-start-practice" class="button button-green" type="button">练习卡组</button>
+              <button id="study-card-export-tsv" class="button button-outline" type="button">导出 Anki TSV</button>
+              <button id="study-card-export-markdown" class="button button-outline" type="button">导出 Markdown</button>
+            </div>
+          </div>
+          <p id="study-card-deck-feedback" class="study-card-feedback" role="status" hidden></p>
+          <div id="study-card-list" class="study-card-list" aria-live="polite"></div>
+          <section id="study-card-practice" class="study-card-practice" aria-labelledby="study-card-practice-title" hidden>
+            <div class="study-card-practice-heading">
+              <div>
+                <p class="eyebrow">练习</p>
+                <h4 id="study-card-practice-title"></h4>
+                <p id="study-card-practice-progress" class="faq-muted" aria-live="polite"></p>
+                <progress id="study-card-progress" class="study-card-progress" max="1" value="0" aria-label="练习进度"></progress>
+              </div>
+              <button id="study-card-edit-deck" class="button button-outline" type="button">编辑卡片</button>
+            </div>
+            <article id="study-card-practice-card" class="study-card practice-card"></article>
+            <div id="study-card-practice-complete" class="study-card-practice-complete" hidden>
+              <h4>练习完成</h4>
+              <p id="study-card-practice-summary"></p>
+              <button id="study-card-practice-again" class="button button-outline" type="button">再次练习</button>
+            </div>
+          </section>
+        </section>
+      </section>
+
+      <section class="panel batch-answer-panel" id="batch-answers" aria-labelledby="batch-answers-title" hidden>
+        <div class="panel-heading batch-answer-heading">
+          <div>
+            <p class="eyebrow">带引用的答案包</p>
+            <h2 id="batch-answers-title">批量回答问题集</h2>
+            <p class="batch-answer-copy">根据所选资料集运行 YAML 或 JSON 问题集。每次运行及其依据都会保存。</p>
+          </div>
+          <div class="batch-export-actions" id="batch-export-actions" hidden>
+            <button class="button button-outline" type="button" data-batch-export="markdown">导出 Markdown</button>
+            <button class="button button-outline" type="button" data-batch-export="csv">CSV</button>
+            <button class="button button-outline" type="button" data-batch-export="html">HTML</button>
+          </div>
+        </div>
+
+        <form id="batch-answer-form" class="batch-answer-form">
+          <label class="batch-file-field" for="batch-question-set">
+            <span>问题集</span>
+            <input id="batch-question-set" type="file" accept=".yaml,.yml,.json,application/yaml,application/json" required>
+            <small>文件顶层需包含 questions 列表，可选填写 name，例如 <code>name: 产品问题</code> 和 <code>questions: ["退货期限是多久？"]</code>。</small>
+          </label>
+          <label class="batch-offline-option">
+            <input id="batch-offline" type="checkbox">
+            <span>仅使用本地证据</span>
+          </label>
+          <button class="button button-green" id="batch-run-button" type="submit">运行问题集</button>
+          <p id="batch-feedback" class="batch-feedback" role="status" hidden></p>
+        </form>
+
+        <div class="batch-answer-layout">
+          <aside class="batch-run-sidebar" aria-labelledby="batch-runs-title">
+            <div class="batch-sidebar-heading">
+              <h3 id="batch-runs-title">已保存的运行记录</h3>
+              <button id="batch-refresh-runs" class="text-button" type="button">刷新</button>
+            </div>
+            <div id="batch-run-list" class="batch-run-list" aria-live="polite">
+              <p class="faq-muted">正在加载已保存的运行记录…</p>
+            </div>
+          </aside>
+          <section class="batch-run-detail" aria-label="批量问答结果">
+            <div id="batch-run-matrix" class="batch-run-matrix" aria-live="polite">
+              <div class="faq-empty-state">
+                <strong>尚未选择运行记录</strong>
+                <span>选择一个问题集即可生成带引用的答案包。</span>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="collection-manager" aria-label="管理资料集">
+        <form id="create-collection-form" class="collection-action">
+          <label for="new-collection-name">新建资料集</label>
+          <div class="collection-action-row">
+            <input id="new-collection-name" name="name" type="text" placeholder="例如：产品文档" required>
+            <button class="button button-dark" type="submit">创建</button>
+          </div>
+        </form>
+        <form id="rename-collection-form" class="collection-action">
+          <label for="renamed-collection-name">重命名当前资料集</label>
+          <div class="collection-action-row">
+            <input id="renamed-collection-name" name="new_name" type="text" placeholder="新的资料集名称" required>
+            <button id="rename-collection-button" class="button button-dark" type="submit">重命名</button>
+          </div>
+        </form>
+        <div class="collection-action collection-delete-action">
+          <span>移除当前资料集</span>
+          <button id="delete-collection-button" class="button button-outline" type="button">删除资料集</button>
+        </div>
+        <p id="collection-feedback" class="feedback collection-feedback" role="status" hidden></p>
+      </section>
+
+      <section class="import-panel" aria-labelledby="import-title">
+        <div class="import-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path d="M4 18.5V7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v9.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+            <path d="M12 11v6m-2.5-2.5L12 17l2.5-2.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="import-copy">
+          <h2 id="import-title">添加文档或录音</h2>
+          <p id="import-description">上传本地 PDF，或填写工作台所在电脑上的路径；扫描页可用中文、英文离线识别。</p>
+        </div>
+        <form id="import-form" class="import-form">
+          <label class="visually-hidden" for="import-kind">导入类型</label>
+          <select id="import-kind" name="kind" aria-label="导入类型">
+            <option value="documents">文档</option>
+            <option value="audio">录音</option>
+          </select>
+          <label class="visually-hidden" id="folder-path-label" for="folder-path">文件夹或文件路径</label>
+          <input id="folder-path" name="path" type="text" placeholder="也可输入服务器本机路径" autocomplete="off">
+          <label class="import-file-label" id="upload-file-label" for="upload-file">选择 PDF</label>
+          <input id="upload-file" name="file" type="file" accept=".pdf,application/pdf">
+          <button class="button button-dark" id="import-button" type="submit">
+            <span>导入文件</span>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11m-4-4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </form>
+        <label class="ocr-toggle" id="ocr-controls" for="ocr-enabled">
+          <input id="ocr-enabled" type="checkbox" aria-describedby="ocr-note" checked>
+          <span>使用本地 OCR 识别扫描版 PDF 页面</span>
+        </label>
+        <p class="ocr-note" id="ocr-note" role="status">OCR 使用本机 Tesseract 及可选 Python 软件包 pytesseract 和 pypdfium2。</p>
+        <div class="import-progress" id="import-progress" hidden aria-live="polite">
+          <span class="progress-spinner" aria-hidden="true"></span>
+          <span id="progress-message">正在准备导入…</span>
+        </div>
+        <p class="feedback" id="import-feedback" role="status" hidden></p>
+      </section>
+
+      <section class="panel table-explorer-panel" id="tables-view" aria-labelledby="tables-title" hidden>
+        <div class="panel-heading table-panel-heading">
+          <div>
+            <p class="eyebrow">资料集表格</p>
+            <h2 id="tables-title">浏览行并执行精确计算</h2>
+            <p class="table-intro">表格保存在所选资料集中。计算使用来源单元格，并链接回参与计算的每一行。</p>
+          </div>
+          <button id="refresh-tables-button" class="button button-outline" type="button">刷新表格</button>
+        </div>
+        <form id="table-upload-form" class="table-upload-form">
+          <label class="table-file-label" for="table-file">添加 CSV 或 XLSX 工作簿</label>
+          <input id="table-file" name="file" type="file" accept=".csv,.xlsx" required>
+          <button id="table-preview-button" class="button button-dark" type="submit"><span>导入表格</span></button>
+        </form>
+        <p id="table-feedback" class="table-feedback" role="status" hidden></p>
+        <div class="table-explorer-layout">
+          <aside class="table-library" aria-labelledby="table-library-title">
+            <div class="table-section-heading">
+              <h3 id="table-library-title">此资料集中的表格</h3>
+            </div>
+            <div id="table-list" class="table-list" aria-live="polite">
+              <p class="faq-muted">正在加载表格…</p>
+            </div>
+          </aside>
+          <div id="table-controls" class="table-controls" hidden>
+            <div class="table-options">
+              <label id="table-sheet-label" for="table-sheet">工作表
+                <select id="table-sheet"></select>
+              </label>
+              <span id="table-summary" class="table-summary"></span>
+            </div>
+            <section class="table-column-preview" aria-labelledby="table-columns-title">
+              <div class="table-section-heading">
+                <h3 id="table-columns-title">列</h3>
+                <span>类型和示例值</span>
+              </div>
+              <div id="table-column-preview-list" class="table-column-preview-list"></div>
+            </section>
+            <section class="table-data-section" aria-labelledby="table-preview-title">
+              <div class="table-section-heading">
+                <h3 id="table-preview-title">来源行</h3>
+                <span id="table-page-summary"></span>
+              </div>
+              <div id="table-preview" class="table-scroll"></div>
+              <div class="table-page-controls">
+                <button id="table-page-previous" class="button button-outline" type="button" disabled>上一页</button>
+                <button id="table-page-next" class="button button-outline" type="button" disabled>下一页</button>
+              </div>
+            </section>
+            <form id="table-calculate-form" class="table-calculate-form">
+              <div class="table-section-heading">
+                <h3>根据所选工作表计算</h3>
+                <span>数值根据来源行计算</span>
+              </div>
+              <div class="table-calculate-fields">
+                <label>操作
+                  <select id="table-operation">
+                    <option value="sum">求和</option>
+                    <option value="avg">平均值</option>
+                    <option value="count">统计行数</option>
+                    <option value="rows">显示筛选后的行</option>
+                  </select>
+                </label>
+                <label id="table-metric-label">数值列
+                  <select id="table-metric" required></select>
+                </label>
+                <label>分组列 <span class="table-optional">可选</span>
+                  <select id="table-group-by"></select>
+                </label>
+              </div>
+              <fieldset class="table-filter-fields">
+                <legend>筛选行 <span class="table-optional">可选</span></legend>
+                <label>列
+                  <select id="table-filter-column"></select>
+                </label>
+                <label>条件
+                  <select id="table-filter-operator">
+                    <option value="=">等于</option>
+                    <option value="!=">不等于</option>
+                    <option value=">">大于</option>
+                    <option value=">=">大于或等于</option>
+                    <option value="<">小于</option>
+                    <option value="<=">小于或等于</option>
+                  </select>
+                </label>
+                <label>值
+                  <input id="table-filter-value" type="text" placeholder="例如：西部 或 100">
+                </label>
+              </fieldset>
+              <div class="table-plan-row">
+                <p id="table-plan" class="table-plan" aria-live="polite"></p>
+                <button id="table-calculate-button" class="button button-green" type="submit"><span>计算</span></button>
+              </div>
+            </form>
+            <div id="table-answer" class="table-answer" aria-live="polite"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel documents-panel" aria-labelledby="documents-title">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">已索引资料</p>
+            <h2 id="documents-title">此资料集中的文档</h2>
+          </div>
+          <div class="document-heading-actions">
+            <button id="open-source-compare-button" class="button button-green" type="button">对照比较</button>
+            <button id="refresh-documents-button" class="button button-outline" type="button">刷新</button>
+          </div>
+        </div>
+        <div id="document-list" class="document-list" aria-live="polite">
+          <div class="empty-state document-empty"><p>正在加载文档</p><span>已索引的文件会显示在这里。</span></div>
+        </div>
+      </section>
+
+      <div class="content-grid">
+        <section class="panel search-panel" aria-labelledby="search-title">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">查阅资料</p>
+              <h2 id="search-title">搜索原文片段</h2>
+            </div>
+          </div>
+          <form id="search-form" class="query-form">
+            <label class="visually-hidden" for="search-query">搜索文档</label>
+            <span class="field-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none"><circle cx="10.8" cy="10.8" r="6.8" stroke="currentColor" stroke-width="1.7"/><path d="m16 16 4.2 4.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            </span>
+            <input id="search-query" name="q" type="search" placeholder="输入主题、短语或关键词…" autocomplete="off" required>
+            <button class="button button-green" id="search-button" type="submit">搜索</button>
+          </form>
+          <div id="search-results" class="result-list" aria-live="polite">
+            <div class="empty-state">
+              <span class="empty-icon" aria-hidden="true">⌕</span>
+              <p>搜索已导入的原文片段</p>
+              <span>结果会显示原始文档中的位置。</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel ask-panel" aria-labelledby="ask-title">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">向资料集提问</p>
+              <h2 id="ask-title">提出问题</h2>
+            </div>
+          </div>
+          <form id="ask-form" class="ask-form">
+            <label class="visually-hidden" for="question">问题</label>
+            <textarea id="question" name="question" rows="3" placeholder="你想了解什么？" required></textarea>
+            <fieldset class="evidence-filters">
+              <legend>筛选证据</legend>
+              <label>文件
+                <select id="filter-file"><option value="">所有文件</option></select>
+              </label>
+              <label>类型
+                <select id="filter-type"><option value="">所有类型</option></select>
+              </label>
+              <label>修改日期晚于
+                <input id="filter-after" type="date">
+              </label>
+              <label>修改日期早于
+                <input id="filter-before" type="date">
+              </label>
+            </fieldset>
+            <div class="ask-submit-row">
+              <span class="answer-note">答案包含可点击的原文依据</span>
+              <button class="button button-green" id="ask-button" type="submit">
+                <span>提问</span>
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 12-6-4.5 12-2.1-4.2L4 10Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="m9.4 11.8 3-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+              </button>
+            </div>
+          </form>
+          <div class="answer-area" id="answer-area" aria-live="polite">
+            <div class="answer-placeholder">
+              <span class="answer-spark" aria-hidden="true">✳</span>
+              <p>答案会显示在这里，并附上来源原文片段的链接。</p>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section class="panel comparison-panel" aria-labelledby="compare-title">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">资料对照</p>
+            <h2 id="compare-title">对照比较</h2>
+          </div>
+        </div>
+        <form id="compare-form" class="compare-form">
+          <div class="compare-field">
+            <span class="compare-label">选择资料 <span>请选择 2 到 4 份</span></span>
+            <div id="compare-source-picker" class="compare-source-picker" aria-live="polite">
+              <p class="faq-muted">正在加载资料…</p>
+            </div>
+          </div>
+          <div class="compare-field">
+            <label for="compare-question">比较问题</label>
+            <input id="compare-question" name="question" type="text" placeholder="例如：这些方案的费用和限制有什么不同？" required>
+          </div>
+          <div class="compare-field">
+            <label for="compare-dimensions">比较维度 <span>每行一个维度，可自行调整；留空使用默认维度</span></label>
+            <textarea id="compare-dimensions" name="dimensions" rows="3" placeholder="费用&#10;限制&#10;适用范围"></textarea>
+          </div>
+          <div class="compare-question-row">
+            <button class="button button-green" id="compare-button" type="submit" disabled>
+              <span>开始比较</span>
+            </button>
+          </div>
+          <label class="synthesis-option">
+            <input id="compare-synthesize" name="synthesize" type="checkbox" checked>
+            <span>使用当前已配置模型生成对照结论</span>
+          </label>
+        </form>
+        <p class="compare-feedback" id="compare-feedback" role="status" hidden></p>
+        <div class="comparison-result" id="comparison-result" aria-live="polite" hidden>
+          <div class="comparison-summary">
+            <div>
+              <span class="answer-mode" id="compare-mode"></span>
+              <p class="answer-notice" id="compare-notice" hidden></p>
+            </div>
+            <button class="button button-outline" id="download-comparison" type="button">导出含引用的 Markdown</button>
+          </div>
+          <div class="source-comparison-table" id="source-comparison-table">
+          </div>
+        </div>
+      </section>
+
+      <footer class="workspace-footer">
+        <span>所有答案均以已索引的文档为依据。</span>
+        <a href="https://github.com/zhyzx35607/local-rag-workbench" target="_blank" rel="noreferrer">关于 Local RAG <span aria-hidden="true">↗</span></a>
+      </footer>
+    </main>
+  </body>
+</html>

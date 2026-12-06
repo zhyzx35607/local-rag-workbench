@@ -1,0 +1,751 @@
+"""SQLite storage and full-text retrieval for named local collections."""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+_QUERY_STOP_WORDS = frozenset({
+    "a", "an", "and", "are", "as", "at", "be", "been", "but", "by", "can", "could",
+    "did", "do", "does", "for", "from", "had", "has", "have", "he", "her", "him", "how",
+    "i", "if", "in", "into", "is", "it", "its", "me", "my", "of", "on", "or", "our",
+    "should", "that", "the", "their", "them", "then", "there", "these", "they", "this",
+    "those", "to", "was", "we", "were", "what", "when", "where", "which", "who", "will",
+    "with", "would", "you", "your",
+})
+_CJK_RE = re.compile(r"[\u3400-\u9fff]+")
+_SEARCH_TOKEN_RE = re.compile(r"[\u3400-\u9fff]+|[^\W_]+", re.UNICODE)
+_FTS_TOKEN_VERSION = "cjk-bigram-1"
+
+
+def _fts_content(content: str) -> str:
+    """Index adjacent Han-character pairs so Chinese words remain searchable."""
+    tokens: list[str] = []
+    for token in _SEARCH_TOKEN_RE.findall(content):
+        if _CJK_RE.fullmatch(token):
+            tokens.extend(token[i : i + 2] for i in range(len(token) - 1))
+            if len(token) == 1:
+                tokens.append(token)
+        else:
+            tokens.append(token)
+    return " ".join(tokens)
+
+
+def _query_terms(query: str) -> list[str]:
+    terms: list[str] = []
+    for token in _SEARCH_TOKEN_RE.findall(query):
+        if _CJK_RE.fullmatch(token):
+            terms.extend(token[i : i + 2] for i in range(len(token) - 1))
+            if len(token) == 1:
+                terms.append(token)
+        elif token.lower() not in _QUERY_STOP_WORDS:
+            terms.append(token)
+    return list(dict.fromkeys(terms))
+
+
+@dataclass(frozen=True)
+class Passage:
+    id: int
+    document: str
+    title: str
+    content: str
+    location: str
+    score: float = 0.0
+    path: str = ""
+    file_type: str = ""
+    modified_at: str = ""
+    collection: str = "default"
+    page: int | None = None
+    region: dict[str, float] | None = None
+
+
+class Collection:
+    """A view over one named collection in a SQLite database."""
+
+    def __init__(self, database_path: str | Path, collection_name: str = "default") -> None:
+        self._use_uri = str(database_path) == ":memory:" or str(database_path).startswith("file:local-rag-")
+        self.database_path = (
+            f"file:local-rag-{id(self)}?mode=memory&cache=shared"
+            if str(database_path) == ":memory:"
+            else str(Path(database_path).expanduser())
+        )
+        self.collection_name = collection_name
+        self._memory_anchor = (
+            sqlite3.connect(self.database_path, uri=True, check_same_thread=False)
+            if self._use_uri
+            else None
+        )
+        if not self._use_uri:
+            Path(self.database_path).parent.mkdir(parents=True, exist_ok=True)
+        self._initialize()
+        if collection_name == "default":
+            with self._connect() as connection:
+                connection.execute("INSERT OR IGNORE INTO collections(name) VALUES ('default')")
+        elif not self._collection_exists(collection_name):
+            raise ValueError(f"Collection '{collection_name}' does not exist")
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(self.database_path, timeout=30, uri=self._use_uri)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute("PRAGMA busy_timeout = 30000")
+        return connection
+
+    def _initialize(self) -> None:
+        with self._connect() as connection:
+            connection.execute("PRAGMA journal_mode = WAL")
+            tables = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+            if "documents" in tables:
+                columns = {
+                    row["name"] for row in connection.execute("PRAGMA table_info(documents)")
+                }
+                if "collection_id" not in columns:
+                    self._migrate_legacy_schema(connection)
+            connection.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS collections (
+                    id INTEGER PRIMARY KEY,
+                    name TEXT NOT NULL UNIQUE
+                );
+                CREATE TABLE IF NOT EXISTS documents (
+                    id INTEGER PRIMARY KEY,
+                    collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+                    path TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    file_type TEXT NOT NULL,
+                    modified_at TEXT NOT NULL,
+                    mtime_ns INTEGER NOT NULL,
+                    size INTEGER NOT NULL,
+                    checksum TEXT NOT NULL,
+                    page_count INTEGER,
+                    searchable_pages INTEGER NOT NULL DEFAULT 0,
+                    ocr_pages INTEGER NOT NULL DEFAULT 0,
+                    imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(collection_id, path)
+                );
+                CREATE TABLE IF NOT EXISTS passages (
+                    id INTEGER PRIMARY KEY,
+                    document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                    content TEXT NOT NULL,
+                    location TEXT NOT NULL,
+                    page_number INTEGER,
+                    region_json TEXT
+                );
+                CREATE TABLE IF NOT EXISTS collection_tables (
+                    table_id TEXT PRIMARY KEY,
+                    collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+                    filename TEXT NOT NULL,
+                    format TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    metadata_json TEXT NOT NULL DEFAULT '{}',
+                    imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(collection_id, filename COLLATE NOCASE)
+                );
+                CREATE VIRTUAL TABLE IF NOT EXISTS passages_fts USING fts5(content, tokenize='unicode61');
+                CREATE TABLE IF NOT EXISTS search_metadata (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+                """
+            )
+            passage_columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(passages)")
+            }
+            if "page_number" not in passage_columns:
+                connection.execute("ALTER TABLE passages ADD COLUMN page_number INTEGER")
+            if "region_json" not in passage_columns:
+                connection.execute("ALTER TABLE passages ADD COLUMN region_json TEXT")
+            document_columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(documents)")
+            }
+            if "page_count" not in document_columns:
+                connection.execute("ALTER TABLE documents ADD COLUMN page_count INTEGER")
+            if "searchable_pages" not in document_columns:
+                connection.execute("ALTER TABLE documents ADD COLUMN searchable_pages INTEGER NOT NULL DEFAULT 0")
+            if "ocr_pages" not in document_columns:
+                connection.execute("ALTER TABLE documents ADD COLUMN ocr_pages INTEGER NOT NULL DEFAULT 0")
+            token_version = connection.execute(
+                "SELECT value FROM search_metadata WHERE key='fts_tokens'"
+            ).fetchone()
+            if token_version is None or token_version["value"] != _FTS_TOKEN_VERSION:
+                connection.execute("DELETE FROM passages_fts")
+                connection.executemany(
+                    "INSERT INTO passages_fts(rowid,content) VALUES (?,?)",
+                    [(row["id"], _fts_content(row["content"])) for row in connection.execute(
+                        "SELECT id,content FROM passages"
+                    ).fetchall()],
+                )
+                connection.execute(
+                    "INSERT INTO search_metadata(key,value) VALUES ('fts_tokens',?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    (_FTS_TOKEN_VERSION,),
+                )
+            connection.execute("INSERT OR IGNORE INTO collections(name) VALUES ('default')")
+
+    @staticmethod
+    def _migrate_legacy_schema(connection: sqlite3.Connection) -> None:
+        """Move the original single-collection schema into the named default collection."""
+        connection.commit()
+        connection.execute("PRAGMA foreign_keys = OFF")
+        connection.execute("BEGIN")
+        connection.execute("ALTER TABLE documents RENAME TO documents_legacy")
+        if connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='passages'"
+        ).fetchone():
+            connection.execute("ALTER TABLE passages RENAME TO passages_legacy")
+        connection.execute("DROP TABLE IF EXISTS passages_fts")
+        connection.executescript(
+            """
+            CREATE TABLE collections (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+            INSERT INTO collections(name) VALUES ('default');
+            CREATE TABLE documents (
+                id INTEGER PRIMARY KEY,
+                collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+                path TEXT NOT NULL,
+                title TEXT NOT NULL,
+                file_type TEXT NOT NULL,
+                modified_at TEXT NOT NULL DEFAULT '',
+                mtime_ns INTEGER NOT NULL DEFAULT 0,
+                size INTEGER NOT NULL DEFAULT 0,
+                checksum TEXT NOT NULL DEFAULT '',
+                imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(collection_id, path)
+            );
+            CREATE TABLE passages (
+                id INTEGER PRIMARY KEY,
+                document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                content TEXT NOT NULL,
+                location TEXT NOT NULL,
+                page_number INTEGER,
+                region_json TEXT
+            );
+            CREATE VIRTUAL TABLE passages_fts USING fts5(content, tokenize='unicode61');
+            """
+        )
+        connection.execute(
+            """INSERT INTO documents(id,collection_id,path,title,file_type,imported_at)
+               SELECT id,1,path,title,file_type,imported_at FROM documents_legacy"""
+        )
+        connection.execute(
+            """INSERT INTO passages(id,document_id,content,location)
+               SELECT id,document_id,content,location FROM passages_legacy"""
+        )
+        connection.execute("INSERT INTO passages_fts(rowid,content) SELECT id,content FROM passages")
+        connection.execute("DROP TABLE passages_legacy")
+        connection.execute("DROP TABLE documents_legacy")
+        connection.commit()
+        connection.execute("PRAGMA foreign_keys = ON")
+
+    def _collection_exists(self, name: str) -> bool:
+        with self._connect() as connection:
+            return connection.execute("SELECT 1 FROM collections WHERE name = ?", (name,)).fetchone() is not None
+
+    def _collection_id(self, connection: sqlite3.Connection) -> int:
+        row = connection.execute(
+            "SELECT id FROM collections WHERE name = ?", (self.collection_name,)
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"Collection '{self.collection_name}' does not exist")
+        return int(row["id"])
+
+    def list_collections(self) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                """SELECT c.name, COUNT(DISTINCT d.id) AS documents, COUNT(p.id) AS passages
+                   FROM collections c
+                   LEFT JOIN documents d ON d.collection_id = c.id
+                   LEFT JOIN passages p ON p.document_id = d.id
+                   GROUP BY c.id ORDER BY c.name COLLATE NOCASE"""
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def create_collection(self, name: str) -> dict[str, Any]:
+        name = name.strip()
+        if not name:
+            raise ValueError("Collection name cannot be empty")
+        if "/" in name or "\\" in name:
+            raise ValueError("Collection names cannot contain slashes")
+        try:
+            with self._connect() as connection:
+                cursor = connection.execute("INSERT INTO collections(name) VALUES (?)", (name,))
+        except sqlite3.IntegrityError as error:
+            raise ValueError(f"Collection '{name}' already exists") from error
+        return {"id": int(cursor.lastrowid), "name": name, "documents": 0, "passages": 0}
+
+    def rename_collection(self, old_name: str, new_name: str) -> dict[str, Any]:
+        new_name = new_name.strip()
+        if not new_name:
+            raise ValueError("Collection name cannot be empty")
+        if "/" in new_name or "\\" in new_name:
+            raise ValueError("Collection names cannot contain slashes")
+        if old_name == "default":
+            raise ValueError("The default collection cannot be renamed")
+        with self._connect() as connection:
+            try:
+                cursor = connection.execute(
+                    "UPDATE collections SET name = ? WHERE name = ?", (new_name, old_name)
+                )
+            except sqlite3.IntegrityError as error:
+                raise ValueError(f"Collection '{new_name}' already exists") from error
+            if not cursor.rowcount:
+                raise ValueError(f"Collection '{old_name}' does not exist")
+            row = connection.execute(
+                """SELECT COUNT(DISTINCT d.id) AS documents, COUNT(p.id) AS passages
+                   FROM collections c LEFT JOIN documents d ON d.collection_id=c.id
+                   LEFT JOIN passages p ON p.document_id=d.id WHERE c.name=?""",
+                (new_name,),
+            ).fetchone()
+        return {"name": new_name, **dict(row)}
+
+    def delete_collection(self, name: str) -> None:
+        if name == "default":
+            raise ValueError("The default collection cannot be deleted")
+        table_paths: list[str] = []
+        with self._connect() as connection:
+            row = connection.execute("SELECT id FROM collections WHERE name = ?", (name,)).fetchone()
+            if row is None:
+                raise ValueError(f"Collection '{name}' does not exist")
+            table_paths = [
+                item["path"]
+                for item in connection.execute(
+                    "SELECT path FROM collection_tables WHERE collection_id = ?", (row["id"],)
+                )
+            ]
+            passage_ids = [
+                item["id"]
+                for item in connection.execute(
+                    "SELECT id FROM passages WHERE document_id IN "
+                    "(SELECT id FROM documents WHERE collection_id = ?)",
+                    (row["id"],),
+                )
+            ]
+            connection.executemany(
+                "DELETE FROM passages_fts WHERE rowid = ?", [(item,) for item in passage_ids]
+            )
+            connection.execute("DELETE FROM collections WHERE id = ?", (row["id"],))
+        for path in table_paths:
+            Path(path).unlink(missing_ok=True)
+
+    def for_collection(self, name: str) -> Collection:
+        return Collection(self.database_path, name)
+
+    def counts(self) -> dict[str, int]:
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            documents = connection.execute(
+                "SELECT COUNT(*) FROM documents WHERE collection_id = ?", (collection_id,)
+            ).fetchone()[0]
+            passages = connection.execute(
+                "SELECT COUNT(*) FROM passages p JOIN documents d ON d.id=p.document_id "
+                "WHERE d.collection_id = ?",
+                (collection_id,),
+            ).fetchone()[0]
+        return {"documents": documents, "passages": passages}
+
+    def document_record(self, path: str | Path) -> dict[str, Any] | None:
+        canonical = str(Path(path).expanduser().resolve())
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            row = connection.execute(
+                "SELECT * FROM documents WHERE collection_id = ? AND path = ?",
+                (collection_id, canonical),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def update_document_metadata(
+        self, path: str, modified_at: str, mtime_ns: int, size: int
+    ) -> None:
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            connection.execute(
+                """UPDATE documents SET modified_at=?,mtime_ns=?,size=?
+                   WHERE collection_id=? AND path=?""",
+                (modified_at, mtime_ns, size, collection_id, path),
+            )
+
+    def add_document(
+        self,
+        path: str,
+        title: str,
+        file_type: str,
+        passages: list[
+            tuple[str, str] | tuple[str, str, int | None, dict[str, float] | None]
+        ],
+        *,
+        modified_at: str = "",
+        mtime_ns: int = 0,
+        size: int = 0,
+        checksum: str = "",
+        page_count: int | None = None,
+        searchable_pages: int = 0,
+        ocr_pages: int = 0,
+    ) -> None:
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            existing = connection.execute(
+                "SELECT id FROM documents WHERE collection_id = ? AND path = ?",
+                (collection_id, path),
+            ).fetchone()
+            if existing:
+                old_ids = connection.execute(
+                    "SELECT id FROM passages WHERE document_id = ?", (existing["id"],)
+                ).fetchall()
+                connection.executemany(
+                    "DELETE FROM passages_fts WHERE rowid = ?", [(row["id"],) for row in old_ids]
+                )
+                document_id = existing["id"]
+                connection.execute(
+                    """UPDATE documents SET title=?,file_type=?,modified_at=?,mtime_ns=?,size=?,
+                       checksum=?,page_count=?,searchable_pages=?,ocr_pages=?,
+                       imported_at=CURRENT_TIMESTAMP WHERE id=?""",
+                    (title, file_type, modified_at, mtime_ns, size, checksum, page_count,
+                     searchable_pages, ocr_pages, document_id),
+                )
+                connection.execute("DELETE FROM passages WHERE document_id = ?", (document_id,))
+            else:
+                cursor = connection.execute(
+                    """INSERT INTO documents(collection_id,path,title,file_type,modified_at,mtime_ns,size,checksum,
+                       page_count,searchable_pages,ocr_pages) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                    (collection_id, path, title, file_type, modified_at, mtime_ns, size, checksum,
+                     page_count, searchable_pages, ocr_pages),
+                )
+                document_id = cursor.lastrowid
+
+            for passage in passages:
+                content, location = passage[:2]
+                page_number = passage[2] if len(passage) > 2 else None
+                region = passage[3] if len(passage) > 3 else None
+                cursor = connection.execute(
+                    """INSERT INTO passages(document_id,content,location,page_number,region_json)
+                       VALUES (?,?,?,?,?)""",
+                    (
+                        document_id,
+                        content,
+                        location,
+                        page_number,
+                        json.dumps(region, separators=(",", ":")) if region else None,
+                    ),
+                )
+                connection.execute(
+                    "INSERT INTO passages_fts(rowid,content) VALUES (?,?)",
+                    (cursor.lastrowid, _fts_content(content)),
+                )
+
+    def remove_document(self, path: str) -> dict[str, Any]:
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            candidates = connection.execute(
+                "SELECT id,path,title FROM documents WHERE collection_id = ?",
+                (collection_id,),
+            ).fetchall()
+            requested = Path(path).expanduser()
+            canonical = str(requested.resolve())
+            matches = [row for row in candidates if row["path"] == canonical or row["path"] == path]
+            if not matches:
+                matches = [row for row in candidates if row["title"] == path or Path(row["path"]).name == path]
+            if len(matches) > 1:
+                raise ValueError(f"'{path}' matches multiple documents; use a full path")
+            if not matches:
+                raise ValueError(f"Document '{path}' does not exist in collection '{self.collection_name}'")
+            document = matches[0]
+            passage_ids = connection.execute(
+                "SELECT id FROM passages WHERE document_id = ?", (document["id"],)
+            ).fetchall()
+            connection.executemany(
+                "DELETE FROM passages_fts WHERE rowid = ?", [(row["id"],) for row in passage_ids]
+            )
+            connection.execute("DELETE FROM documents WHERE id = ?", (document["id"],))
+        return {"removed": 1, "path": document["path"], "title": document["title"]}
+
+    def documents(self) -> list[dict[str, object]]:
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            rows = connection.execute(
+                "SELECT id, path, title, file_type, page_count, searchable_pages, ocr_pages FROM documents "
+                "WHERE collection_id = ? ORDER BY title, id",
+                (collection_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def add_table(
+        self,
+        table_id: str,
+        path: str | Path,
+        filename: str,
+        file_format: str,
+        metadata: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Register an uploaded table in this collection, replacing the same filename."""
+        canonical_path = str(Path(path).expanduser().resolve())
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            existing = connection.execute(
+                """SELECT table_id, path FROM collection_tables
+                   WHERE collection_id = ? AND filename = ? COLLATE NOCASE""",
+                (collection_id, filename),
+            ).fetchone()
+            previous_path = existing["path"] if existing else None
+            selected_id = existing["table_id"] if existing else table_id
+            if existing:
+                connection.execute(
+                    """UPDATE collection_tables SET path = ?, format = ?, metadata_json = ?,
+                       imported_at = CURRENT_TIMESTAMP WHERE table_id = ?""",
+                    (canonical_path, file_format, json.dumps(metadata), selected_id),
+                )
+            else:
+                connection.execute(
+                    """INSERT INTO collection_tables
+                       (table_id, collection_id, filename, format, path, metadata_json)
+                       VALUES (?, ?, ?, ?, ?, ?)""",
+                    (selected_id, collection_id, filename, file_format, canonical_path, json.dumps(metadata)),
+                )
+        return {"table_id": selected_id, "previous_path": previous_path, "path": canonical_path}
+
+    def tables(self) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            rows = connection.execute(
+                """SELECT table_id, filename, format, path, metadata_json, imported_at
+                   FROM collection_tables WHERE collection_id = ?
+                   ORDER BY filename COLLATE NOCASE""",
+                (collection_id,),
+            ).fetchall()
+        tables = []
+        for row in rows:
+            metadata = json.loads(row["metadata_json"])
+            tables.append({
+                "table_id": row["table_id"],
+                "filename": row["filename"],
+                "format": row["format"],
+                "path": row["path"],
+                "imported_at": row["imported_at"],
+                **metadata,
+            })
+        return tables
+
+    def table_record(self, table_id: str) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            row = connection.execute(
+                """SELECT table_id, collection_id, filename, format, path, metadata_json
+                   FROM collection_tables WHERE collection_id = ? AND table_id = ?""",
+                (collection_id, table_id),
+            ).fetchone()
+        return self._table_row(row) if row else None
+
+    def table_record_by_id(self, table_id: str) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                """SELECT t.table_id, t.collection_id, c.name AS collection, t.filename,
+                          t.format, t.path, t.metadata_json
+                   FROM collection_tables t JOIN collections c ON c.id = t.collection_id
+                   WHERE t.table_id = ?""",
+                (table_id,),
+            ).fetchone()
+        return self._table_row(row) if row else None
+
+    @staticmethod
+    def _table_row(row: sqlite3.Row) -> dict[str, Any]:
+        return {**dict(row), "metadata": json.loads(row["metadata_json"])}
+
+    def remove_table(self, table_id: str) -> dict[str, Any]:
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            row = connection.execute(
+                """SELECT table_id, filename, path FROM collection_tables
+                   WHERE collection_id = ? AND table_id = ?""",
+                (collection_id, table_id),
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"Table '{table_id}' does not exist in collection '{self.collection_name}'")
+            connection.execute("DELETE FROM collection_tables WHERE table_id = ?", (table_id,))
+        return dict(row)
+
+    def document(self, document_id: int) -> dict[str, object] | None:
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            row = connection.execute(
+                "SELECT id, path, title, file_type, page_count, searchable_pages, ocr_pages FROM documents "
+                "WHERE id = ? AND collection_id = ?",
+                (document_id, collection_id),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def search(
+        self,
+        query: str,
+        limit: int = 8,
+        *,
+        file: str | None = None,
+        file_type: str | None = None,
+        modified_after: str | None = None,
+        modified_before: str | None = None,
+    ) -> list[Passage]:
+        return self._search(
+            query,
+            limit,
+            file=file,
+            file_type=file_type,
+            modified_after=modified_after,
+            modified_before=modified_before,
+        )
+
+    def search_document(self, document_id: int, query: str, limit: int = 8) -> list[Passage]:
+        return self._search(query, limit, document_id=document_id)
+
+    def _search(
+        self,
+        query: str,
+        limit: int,
+        document_id: int | None = None,
+        *,
+        file: str | None = None,
+        file_type: str | None = None,
+        modified_after: str | None = None,
+        modified_before: str | None = None,
+    ) -> list[Passage]:
+        terms = _query_terms(query)
+        if not terms:
+            return []
+        match = " OR ".join(f'"{term}"' for term in terms[:20])
+        parameters: list[object] = [match]
+        where = ["passages_fts MATCH ?", "d.collection_id = ?"]
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            parameters.append(collection_id)
+            if document_id is not None:
+                where.append("p.document_id = ?")
+                parameters.append(document_id)
+            if file:
+                where.append("(d.path = ? OR d.title = ? OR d.path LIKE ? ESCAPE '\\')")
+                file_path = Path(file).expanduser()
+                file_value = file_path.as_posix()
+                canonical_path = (
+                    str(file_path.resolve())
+                    if file_path.is_absolute() or len(file_path.parts) > 1
+                    else file
+                )
+                escaped_file = file_value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                parameters.extend([canonical_path, file, f"%/{escaped_file}"])
+            if file_type:
+                where.append("d.file_type = ?")
+                parameters.append(file_type.lower().lstrip("."))
+            if modified_after:
+                where.append("date(d.modified_at) >= date(?)")
+                parameters.append(modified_after)
+            if modified_before:
+                where.append("date(d.modified_at) <= date(?)")
+                parameters.append(modified_before)
+            parameters.append(max(1, min(limit, 50)))
+            rows = connection.execute(
+                f"""
+                SELECT p.id, d.title, d.path, d.file_type, d.modified_at, c.name AS collection,
+                       p.content, p.location, p.page_number, p.region_json,
+                       bm25(passages_fts) AS rank
+                FROM passages_fts
+                JOIN passages p ON p.id = passages_fts.rowid
+                JOIN documents d ON d.id = p.document_id
+                JOIN collections c ON c.id=d.collection_id
+                WHERE {' AND '.join(where)}
+                ORDER BY rank
+                LIMIT ?
+                """,
+                parameters,
+            ).fetchall()
+        return [
+            Passage(
+                id=row["id"],
+                document=row["title"],
+                title=row["title"],
+                content=row["content"],
+                location=row["location"],
+                score=-float(row["rank"]),
+                path=row["path"],
+                file_type=row["file_type"],
+                modified_at=row["modified_at"],
+                collection=row["collection"],
+                page=row["page_number"],
+                region=json.loads(row["region_json"]) if row["region_json"] else None,
+            )
+            for row in rows
+        ]
+
+    def passage(self, passage_id: int) -> Passage | None:
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            row = connection.execute(
+                """SELECT p.id,d.title,p.content,p.location,p.page_number,p.region_json,
+                          d.path,d.file_type,d.modified_at,c.name
+                   FROM passages p JOIN documents d ON d.id=p.document_id
+                   JOIN collections c ON c.id=d.collection_id
+                   WHERE p.id=? AND d.collection_id=?""",
+                (passage_id, collection_id),
+            ).fetchone()
+        if row is None:
+            return None
+        return Passage(
+            id=row["id"], document=row["title"], title=row["title"], content=row["content"],
+            location=row["location"], path=row["path"], file_type=row["file_type"],
+            modified_at=row["modified_at"], collection=row["name"],
+            page=row["page_number"],
+            region=json.loads(row["region_json"]) if row["region_json"] else None,
+        )
+
+    def page_passages(self, path: str | Path, page: int) -> list[Passage]:
+        """Return indexed passages for one original PDF page, in document order."""
+        canonical = str(Path(path).expanduser().resolve())
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            rows = connection.execute(
+                """SELECT p.id,d.title,p.content,p.location,p.page_number,p.region_json,
+                          d.path,d.file_type,d.modified_at,c.name
+                   FROM passages p JOIN documents d ON d.id=p.document_id
+                   JOIN collections c ON c.id=d.collection_id
+                   WHERE d.collection_id=? AND d.path=? AND p.page_number=?
+                   ORDER BY p.id""",
+                (collection_id, canonical, page),
+            ).fetchall()
+        return [
+            Passage(
+                id=row["id"], document=row["title"], title=row["title"], content=row["content"],
+                location=row["location"], path=row["path"], file_type=row["file_type"],
+                modified_at=row["modified_at"], collection=row["name"],
+                page=row["page_number"], region=json.loads(row["region_json"]) if row["region_json"] else None,
+            )
+            for row in rows
+        ]
+
+
+def passage_json(passage: Passage, excerpt_limit: int = 480) -> dict[str, Any]:
+    excerpt = passage.content.strip()
+    if len(excerpt) > excerpt_limit:
+        excerpt = excerpt[:excerpt_limit].rsplit(" ", 1)[0].rstrip() + "…"
+    is_audio = passage.file_type.lower().lstrip(".") in {"wav", "mp3", "m4a", "flac", "ogg"}
+    url = f"/audio/{passage.id}" if is_audio else f"/source/{passage.id}"
+    if passage.collection != "default":
+        url += f"?collection={quote(passage.collection)}"
+    return {
+        "id": passage.id,
+        "document": passage.document,
+        "title": passage.title,
+        "file": passage.path,
+        "file_type": passage.file_type,
+        "modified_at": passage.modified_at,
+        "collection": passage.collection,
+        "excerpt": excerpt,
+        "location": passage.location,
+        "page": passage.page,
+        "region": passage.region,
+        "url": url,
+        "score": passage.score,
+    }

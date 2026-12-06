@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Configure project environment
+        run: echo "UV_PROJECT_ENVIRONMENT=${TMPDIR:-/tmp}/venv" >> "$GITHUB_ENV"
+      - name: Install Tesseract OCR language data
+        run: sudo apt-get update && sudo apt-get install --yes tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim
+      - name: Install project and test dependencies
+        run: uv sync --dev --extra ocr --extra audio
+      - name: Build wheel
+        run: uv build
+      - name: Install built wheel
+        run: uv pip install --python "$UV_PROJECT_ENVIRONMENT/bin/python" --reinstall dist/*.whl
+      - name: Run ingestion and citation tests
+        run: uv run --no-sync pytest -q
+      - name: Exercise the CLI and browser workflow
+        run: uv run --no-sync python scripts/smoke_workflow.py
+      - name: Exercise evidence-linked FAQ workflow
+        run: uv run --no-sync python scripts/faq_workflow.py
+      - name: Exercise document comparison
+        run: uv run --no-sync python scripts/compare_walkthrough.py
+      - name: Exercise multi-source comparison
+        run: uv run --no-sync python scripts/smoke_source_compare.py
+      - name: Exercise source-linked study cards
+        run: uv run --no-sync python scripts/smoke-study-cards.py
+      - name: Exercise cited answer export
+        run: uv run --no-sync python scripts/smoke-answer-export.py
+      - name: Check study deck creation help
+        run: uv run --no-sync rag-workbench study create --help
+      - name: Check multi-source comparison help
+        run: uv run --no-sync rag-workbench compare-sources --help
+      - name: Exercise spreadsheet table explorer
+        run: uv run --no-sync python scripts/smoke-table-explorer.py
+      - name: Exercise recording Q&A and playback citations
+        run: uv run --no-sync python scripts/smoke-audio-ingest.py
+      - name: Exercise scanned PDF OCR and page citations
+        run: uv run --no-sync python scripts/smoke_scanned_pdf.py
+      - name: Check installed command
+        run: uv run --no-sync local-rag --help
+      - name: Check batch-answer command
+        run: uv run --no-sync batch-answers --help

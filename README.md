@@ -1,0 +1,200 @@
+# Local RAG Workbench 本地资料问答工作台
+
+Local RAG Workbench 可在本机导入 PDF、Markdown 和纯文本资料，并通过关键词检索、问答和可点击引用查阅原文。资料与 SQLite 索引默认保存在本机。配置模型服务后，可使用已配置的 OpenAI 兼容接口或 Ollama 生成回答。
+
+## 快速开始
+
+需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在仓库根目录安装命令行工具并启动工作台：
+
+```sh
+uv tool install .
+rag-workbench collection add demo ./examples/docs
+rag-workbench ask demo "退款规则是什么？" --format json
+rag-workbench serve
+```
+
+导入命令会创建 `demo` 集合并索引示例退款政策。再次运行会检查文件变化，只重新索引已更改的资料。支持 PDF、Markdown 和纯文本。可使用 `collection remove` 移除单份资料，使用 `collection list`、`rename` 和 `delete` 管理集合。
+
+开发时也可以不安装工具，直接通过 uv 运行：
+
+```sh
+uv sync
+uv run rag-workbench collection list
+uv run rag-workbench serve
+```
+
+浏览器工作台默认位于 `http://127.0.0.1:8000`。默认数据库保存在 `~/.local/share/local-rag/`。设置 `LOCAL_RAG_DB` 可指定其他 SQLite 文件，适合临时验收或隔离不同工作区。
+
+## 功能亮点
+
+- 按集合管理文档，导入 PDF、Markdown 和文本，并查看索引进度。
+- 通过检索和问答查找资料，回答中的引用可直接打开对应原文段落、页码或页面区域。
+- 对照 2–4 份已导入资料，按比较维度分别检索并生成对照表。每格结论附原文片段与文档定位，缺少证据时标注“未找到依据”，支持打开来源和导出带引用的 Markdown。
+- 对 CSV 和 Excel 工作簿筛选记录并执行计数、求和、平均值和分组汇总，结果链接到源行和单元格。
+- 从资料生成带来源的学习卡片，或从问题清单生成可导出的 FAQ 与批量答案。
+- 为扫描 PDF 使用本地 Tesseract OCR，并在引用中查看识别文本和页面位置。
+
+## 多资料对照
+
+在浏览器工作台的资料区选择“对照比较”，选择 2–4 份资料，填写问题并调整比较维度。例如可比较“这些方案的费用和限制有什么不同？”。系统会对每份资料、每个维度单独检索，模型只根据对应资料的检索片段生成该格结论。资料没有说明的项目会显示“未找到依据”。点击引用可打开原文，结果可下载为带引用的 Markdown。
+
+也可以从命令行执行对照。先导入资料并查看编号：
+
+```sh
+rag-workbench collection add plans ./examples/source_compare
+rag-workbench documents --collection plans
+```
+
+随后将资料编号作为重复的 `--document` 参数传入，并可重复指定比较维度：
+
+```sh
+rag-workbench compare-sources --collection plans \
+  --document DOCUMENT_ID_1 --document DOCUMENT_ID_2 \
+  --question "这些方案的费用和限制有什么不同？" \
+  --dimension 费用 --dimension 使用限制 \
+  --markdown plan-comparison.md
+```
+
+`examples/source_compare/` 提供两份原创方案资料，其中一份没有披露价格，可用于核对缺失依据的处理。运行 `uv run python scripts/smoke_source_compare.py` 会通过 CLI 验证导入、检索、对照和 Markdown 导出。脚本使用当前配置的模型服务；如果没有可用模型，会明确报告模型验收未完成，并继续检查本地检索和导出链路。
+
+## 文档问答与检索
+
+命令行可以对默认集合导入、检索和提问：
+
+```sh
+uv run local-rag import ./samples/field-notes.md
+uv run local-rag search "饮水点在哪里？"
+uv run local-rag ask "饮水点在哪里？"
+```
+
+提问时可按文件名、扩展名和文件修改日期缩小检索范围：
+
+```sh
+rag-workbench ask demo "退款规则是什么？" --file refund-policy.md --type md --after 2025-01-01 --before 2025-12-31 --format json
+```
+
+将 JSON 问答结果连同原文引用导出为 Markdown：
+
+```sh
+rag-workbench answer-export answer.json --out answer.md
+```
+
+浏览器工作台允许选择集合、导入本机文件，并在提问时使用集合与来源筛选。资料列表显示索引进度，也可移除资料。答案引用会打开匹配的来源段落。
+
+## 表格浏览与精确计算
+
+在工作台打开“表格”，将 CSV 或 XLSX 文件导入当前集合。可以选择工作表、浏览行、筛选记录，并计算数量、总和、平均值或分组汇总。结果会引用来源行和相关单元格，也可下载当前结果为 CSV。
+
+命令行支持同样的精确计算：
+
+```sh
+rag-workbench table-query examples/table_explorer/expenses.xlsx --sheet Expenses --operation sum --metric Amount --filter Category=Travel
+rag-workbench table-query examples/table_explorer/sales.xlsx --sheet Sales --operation sum --metric Revenue --group-by Region --out sales-by-region.csv
+```
+
+使用 `--operation rows` 导出筛选后的记录。重复传入 `--filter` 可组合条件，支持 `Amount>=100` 这样的比较和 `Category is blank` 这样的空单元格判断。`examples/table_explorer/` 中包含多工作表的费用与销售工作簿。运行 `uv run python scripts/smoke-table-explorer.py` 可验证命令行计算、集合导入、筛选、分组汇总、来源定位和 CSV 下载。
+
+## 学习卡片
+
+在工作台选择“创建学习卡片”，选择资料并输入主题，使用已配置的模型生成卡片。可以编辑或删除卡片，然后翻看答案并记录熟悉程度。每个答案都链接到支持它的原文段落。已保存的卡组可从列表重新打开，无需再次生成。
+
+命令行也支持相同流程：
+
+```sh
+rag-workbench study create --collection demo --source refund-policy.md --topic "退款资格与处理时间" --count 8
+rag-workbench study practice DECK_ID --collection demo
+rag-workbench study export DECK_ID --collection demo --format tsv --out refund-cards.tsv
+rag-workbench study export DECK_ID --collection demo --format markdown --out refund-cards.md
+```
+
+重复传入 `--source` 可选择多份资料。Anki TSV 使用 UTF-8，包含问题和答案列，答案附带原文链接。已删除卡片不会出现在导出结果中。`examples/study_cards/water_cycle.md` 是一份小型示例资料。运行 `uv run python scripts/smoke-study-cards.py` 可验证资料导入、卡组保存、编辑、练习、来源跳转和导出。
+
+## 扫描 PDF 与 OCR
+
+扫描 PDF 会沿用 PDF 文字提取，并只对没有文字层的页面运行本机 Tesseract OCR。上传时勾选“识别扫描页面”，文件列表会显示逐页进度和可搜索页数。识别结果会按原始页码写入同一全文索引；搜索和问答引用可打开对应扫描页，并在“扫描页预览”和“识别文字”之间切换核对。中英混排资料需要安装 `eng` 与 `chi_sim` 语言数据。
+
+先安装免费的 Tesseract 和中英语言数据，再安装项目 OCR 依赖。Debian 或 Ubuntu 可运行：
+
+```sh
+sudo apt install tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim
+uv sync --extra ocr
+```
+
+macOS 可运行 `brew install tesseract`，并从 [Tesseract 官方简体中文语言包](https://github.com/tesseract-ocr/tessdata_fast/blob/main/chi_sim.traineddata)下载 `chi_sim.traineddata`，放入 Tesseract 的 `tessdata` 目录。Windows 可安装 Tesseract OCR，将程序目录加入 `PATH`，并把同一语言包放入 `tessdata` 目录。运行 `tesseract --list-langs`，确认输出同时包含 `eng` 和 `chi_sim`。随后启动工作台：
+
+```sh
+uv run rag-workbench serve
+```
+
+也可以从命令行识别 PDF 并加入资料集：
+
+```sh
+uv run rag-workbench-ocr ingest examples/ocr_ingest/scanned-manual.pdf --collection ocr-demo
+```
+
+`examples/scanned_pdf/双语扫描样例.pdf` 是本仓库生成的两页纯图像 PDF，不含隐藏文字层。第 2 页有独特短语 **LANTERN-QUARTZ-742**，适合在工作台上传后搜索并核对原页。重新生成该样例的命令和平台相关说明见[示例说明](examples/scanned_pdf/README.md)。运行以下命令会启动真实工作台、上传样例、执行本地 OCR、搜索中英内容、检查回答引用及原页预览：
+
+```sh
+uv run python scripts/smoke_scanned_pdf.py
+```
+
+如果未配置模型服务，脚本会明确报告问答模型尚未验收，同时继续检查真实 OCR、索引、搜索和原页引用。
+
+## 配置模型服务
+
+配置 OpenAI 兼容接口或 Ollama 接口后，工作台可以生成回答。使用 Ollama 时，先启动服务并下载模型，然后设置：
+
+```sh
+export LOCAL_RAG_BASE_URL=http://127.0.0.1:11434/v1
+export LOCAL_RAG_MODEL=llama3.2
+```
+
+需要身份验证的服务还需设置 `LOCAL_RAG_API_KEY`。也支持 `OPENAI_BASE_URL`、`OPENAI_MODEL` 和 `OPENAI_API_KEY`。如需使用 Ollama 原生接口，可将 `LOCAL_RAG_BASE_URL` 指向 `http://127.0.0.1:11434`。
+
+使用托管的 OpenAI 兼容服务时，将 `LOCAL_RAG_MODEL` 或 `OPENAI_MODEL` 设置为账户可用的模型 ID。若配置了 API 密钥但未指定模型，默认使用 `gpt-4o-mini`，个别服务提供商可能不支持该模型。
+
+## 批量问答
+
+可以使用 JSON 或 YAML 问题集对命名集合批量提问。将目录作为 `--collection` 参数传入时，工具会将目录导入为同名托管集合。每次运行及其引用会保存在集合所用的 SQLite 数据库中。
+
+```sh
+uv run batch-answers run examples/batch_answers/questions.yaml \
+  --collection examples/batch_answers/demo --offline \
+  --export /tmp/batch-answers.html
+```
+
+缺少相关证据的问题会标记为未回答。支持导出 `.md`、`.csv` 和 `.html`。Markdown 与 HTML 会链接到本地来源文件，并在适用时提供 PDF 页码链接。可通过 `batch-answers list --collection demo` 查看运行记录，通过 `batch-answers rerun RUN_ID QUESTION_NUMBER --collection demo` 重新回答单个问题，也可通过 `batch-answers export RUN_ID --collection demo --format html --out answers.html` 导出已有结果。
+
+运行 `uv run python scripts/smoke_batch_answers.py` 可在临时数据库中执行命令行端到端流程并生成 HTML 报告。浏览器工作台的“批量问答”视图支持上传 `.yaml`、`.yml` 或 `.json` 问题集，查看已保存运行记录、重新回答单个问题，并下载 Markdown、CSV 或 HTML。
+
+## 证据关联 FAQ
+
+创建集合、导入手册示例并生成可分享的 FAQ：
+
+```sh
+uv run rag-workbench collection create faq-demo
+uv run rag-workbench collection add faq-demo examples/faq/handbook.md
+uv run rag-workbench faq build --collection faq-demo --questions examples/faq/questions.txt --out build/faq.html
+```
+
+可直接在浏览器打开 `build/faq.html`。其中引用包含所需的来源内容，因此工作台关闭后仍可使用。将输出文件改为 `build/faq.md` 可生成 Markdown。每行是一道问题，没有匹配证据的问题会保留为未回答状态。
+
+在浏览器工作台打开“FAQ 构建器”，选择当前集合中的资料并输入问题，即可在原文旁生成答案。下载前可以编辑、调整顺序或移除问题。每个集合的 FAQ 草稿会在页面重新加载后保留。
+
+## 验证
+
+运行测试、端到端流程与构建：
+
+```sh
+uv run pytest -q
+uv run python scripts/smoke_workflow.py
+uv run python scripts/faq_workflow.py
+uv run python scripts/compare_walkthrough.py
+uv run python scripts/smoke_source_compare.py
+uv run python scripts/smoke-study-cards.py
+uv run python scripts/smoke-table-explorer.py
+uv run python scripts/smoke_scanned_pdf.py
+uv build
+```
+
+`smoke_workflow.py` 会创建临时目录和数据库，导入资料、按集合与来源筛选提问、更新并重新索引资料、移除资料，并检查返回的引用。对照冒烟脚本会单独报告模型是否完成真实调用验收。

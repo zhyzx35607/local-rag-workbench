@@ -1,0 +1,178 @@
+"""Extractive answers and optional OpenAI-compatible generation."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+
+from .storage import _QUERY_STOP_WORDS, Collection, Passage, passage_json
+
+GENERATION_USER_AGENT = "local-rag-workbench/1.0.0"
+
+
+@dataclass(frozen=True)
+class GenerationConfig:
+    base_url: str
+    model: str
+    api_key: str | None
+    ollama_native: bool = False
+
+
+def generation_config() -> GenerationConfig | None:
+    base_url = (
+        os.environ.get("LOCAL_RAG_BASE_URL")
+        or os.environ.get("OPENAI_BASE_URL")
+        or os.environ.get("OPENAI_API_BASE")
+    )
+    api_key = os.environ.get("LOCAL_RAG_API_KEY") or os.environ.get("OPENAI_API_KEY")
+    if not base_url and api_key:
+        base_url = "https://api.openai.com/v1"
+    if not base_url:
+        return None
+
+    base_url = base_url.rstrip("/")
+    configured_model = os.environ.get("LOCAL_RAG_MODEL") or os.environ.get("OPENAI_MODEL")
+    if configured_model:
+        model = configured_model
+    else:
+        model = "gpt-4o-mini" if api_key and "11434" not in base_url else "llama3.2"
+
+    ollama_native = ":11434" in base_url and not base_url.endswith("/v1")
+    return GenerationConfig(base_url, model, api_key, ollama_native)
+
+
+def _extractive_answer(question: str, passages: list[Passage]) -> str:
+    question_terms = {
+        term for term in re.findall(r"[^\W_]+", question.lower(), flags=re.UNICODE)
+        if term not in _QUERY_STOP_WORDS
+    }
+    chosen: list[str] = []
+    for passage in passages[:4]:
+        sentences = re.split(r"(?<=[.!?])\s+|\n+", passage.content.strip())
+        scored = []
+        for index, sentence in enumerate(sentences):
+            terms = set(re.findall(r"[^\W_]+", sentence.lower(), flags=re.UNICODE))
+            overlap = len(question_terms & terms)
+            if sentence.strip():
+                scored.append((overlap, index, sentence.strip()))
+        best = sorted(scored, key=lambda item: (-item[0], item[1]))[:2]
+        chosen.extend(sentence for overlap, _, sentence in best if overlap > 0)
+        if not chosen and best:
+            chosen.append(best[0][2])
+        if len(chosen) >= 3:
+            break
+    answer = " ".join(dict.fromkeys(chosen))
+    return answer or "I couldn't find a passage that answers this question. Try a broader search."
+
+
+def _chat_completion(config: GenerationConfig, messages: list[dict[str, str]]) -> str:
+    """Send messages through the configured OpenAI-compatible or Ollama connection."""
+    if config.ollama_native:
+        url = f"{config.base_url}/api/chat"
+        payload = {"model": config.model, "messages": messages, "stream": False}
+    else:
+        if config.base_url.endswith("/chat/completions"):
+            url = config.base_url
+        else:
+            url = f"{config.base_url}/chat/completions"
+        payload = {"model": config.model, "messages": messages, "temperature": 0.2}
+
+    headers = {
+        "Content-Type": "application/json",
+        "User-Agent": GENERATION_USER_AGENT,
+    }
+    if config.api_key:
+        headers["Authorization"] = f"Bearer {config.api_key}"
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=90) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", errors="replace")[:500]
+        raise RuntimeError(f"Generation endpoint returned HTTP {error.code}: {detail}") from error
+    except (urllib.error.URLError, TimeoutError) as error:
+        raise RuntimeError(f"Could not reach the generation endpoint: {error}") from error
+
+    if config.ollama_native:
+        content = result.get("message", {}).get("content")
+    else:
+        content = result.get("choices", [{}])[0].get("message", {}).get("content")
+    if not isinstance(content, str) or not content.strip():
+        raise RuntimeError("Generation endpoint returned an empty answer")
+    return content.strip()
+
+
+def _generation_request(config: GenerationConfig, question: str, passages: list[Passage]) -> str:
+    context = "\n\n".join(
+        f"[{index}] {passage.title} ({passage.location})\n{passage.content}"
+        for index, passage in enumerate(passages, start=1)
+    )
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "Answer the user's question using only the supplied local sources. "
+                "Cite supporting sources with their bracketed numbers, such as [1]. "
+                "If the sources do not contain the answer, say so."
+            ),
+        },
+        {"role": "user", "content": f"Sources:\n{context}\n\nQuestion: {question}"},
+    ]
+    return _chat_completion(config, messages)
+
+
+def answer_question(
+    collection: Collection,
+    question: str,
+    limit: int = 5,
+    *,
+    file: str | None = None,
+    file_type: str | None = None,
+    modified_after: str | None = None,
+    modified_before: str | None = None,
+) -> dict[str, object]:
+    passages = collection.search(
+        question,
+        limit=limit,
+        file=file,
+        file_type=file_type,
+        modified_after=modified_after,
+        modified_before=modified_before,
+    )
+    sources = [passage_json(passage) for passage in passages]
+    if not passages:
+        return {
+            "answer": "I couldn't find a matching passage. Import documents or try different words.",
+            "mode": "extractive",
+            "sources": [],
+        }
+
+    config = generation_config()
+    if config:
+        try:
+            return {
+                "answer": _generation_request(config, question, passages),
+                "mode": "llm",
+                "sources": sources,
+            }
+        except RuntimeError as error:
+            return {
+                "answer": _extractive_answer(question, passages),
+                "mode": "extractive",
+                "sources": sources,
+                "notice": f"Generation failed, so this is an extractive answer. {error}",
+            }
+    return {
+        "answer": _extractive_answer(question, passages),
+        "mode": "extractive",
+        "sources": sources,
+    }
