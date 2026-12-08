@@ -131,6 +131,12 @@ def test_matrix_citations_missing_cells_personal_edits_and_exports(tmp_path, mon
     assert "服务期限由我补充为 90 天。" in csv_text
     assert "个人补充" in csv_text and "[1]" in csv_text
 
+    comparison_matrices.update_cell(collection, matrix["id"], 0, documents[0], "价格由我补充。")
+    personal_csv = comparison_matrices.export_csv(
+        comparison_matrices.get_matrix(collection, matrix["id"])
+    )
+    assert "个人补充（原生成依据仅供参考，不代表个人补充内容有原文支持）" in personal_csv
+
     restored = comparison_matrices.update_cell(collection, matrix["id"], 2, documents[0], "")
     assert restored["rows"][2]["cells"][0]["origin"] == "missing"
     assert restored["rows"][2]["cells"][0]["answer"] == "未找到依据"

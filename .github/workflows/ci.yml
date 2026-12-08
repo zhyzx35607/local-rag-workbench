@@ -1,4 +1,4 @@
-name: CI
+name: 持续集成
 
 on:
   push:
@@ -6,62 +6,69 @@ on:
 
 jobs:
   test:
+    name: 完整验收
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@v5
 
-      - name: Configure project environment
+      - name: 配置项目环境
         run: echo "UV_PROJECT_ENVIRONMENT=${TMPDIR:-/tmp}/venv" >> "$GITHUB_ENV"
-      - name: Install Tesseract OCR language data
-        run: sudo apt-get update && sudo apt-get install --yes tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim
-      - name: Install project and test dependencies
+      - name: 安装 OCR 语言数据和密钥扫描工具
+        run: sudo apt-get update && sudo apt-get install --yes tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim gitleaks
+      - name: 安装项目和测试依赖
         run: uv sync --dev --extra ocr --extra audio
-      - name: Build wheel
+      - name: 构建软件包
         run: uv build
-      - name: Install built wheel
+      - name: 安装构建的软件包
         run: uv pip install --python "$UV_PROJECT_ENVIRONMENT/bin/python" --reinstall --no-deps dist/*.whl
-      - name: Run ingestion and citation tests
+      - name: 运行导入和引用测试
         run: uv run --no-sync pytest -q
+      - name: 运行代码规范检查
+        run: uv run --no-sync ruff check .
+      - name: 运行脱敏和密钥检查
+        run: uv run --no-sync python scripts/check_secrets.py
       - name: 验收网页比较表、来源和导出
         run: uv run --no-sync python scripts/smoke_comparison_matrices.py
-      - name: Exercise the CLI and browser workflow
+      - name: 验收命令行和浏览器流程
         run: uv run --no-sync python scripts/smoke_workflow.py
-      - name: Exercise evidence-linked FAQ workflow
+      - name: 验收带证据链接的常见问题流程
         run: uv run --no-sync python scripts/faq_workflow.py
-      - name: Exercise editable FAQ books
+      - name: 验收可编辑常见问题书籍
         run: uv run --no-sync python scripts/smoke-faq-books.py --http-only
-      - name: Exercise document comparison
+      - name: 验收文档比较
         run: uv run --no-sync python scripts/compare_walkthrough.py
-      - name: Exercise chapter-based document version comparison
+      - name: 验收按章节的文档版本比较
         run: uv run --no-sync python scripts/smoke_document_compare.py
-      - name: Exercise multi-source comparison
+      - name: 验收多来源比较
         run: uv run --no-sync python scripts/smoke_source_compare.py
-      - name: Exercise source-linked study cards
+      - name: 验收来源链接学习卡
         run: uv run --no-sync python scripts/smoke-study-cards.py
-      - name: Exercise cited answer export
+      - name: 验收带引用的答案导出
         run: uv run --no-sync python scripts/smoke-answer-export.py
-      - name: Check study deck creation help
+      - name: 检查学习卡创建帮助
         run: uv run --no-sync rag-workbench study create --help
-      - name: Check multi-source comparison help
+      - name: 检查多来源比较帮助
         run: uv run --no-sync rag-workbench compare-sources --help
-      - name: Exercise spreadsheet table explorer
+      - name: 验收电子表格表格浏览器
         run: uv run --no-sync python scripts/smoke-table-explorer.py
-      - name: Restore faster-whisper audio model cache
+      - name: 恢复 faster-whisper 音频模型缓存
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/faster-whisper-models
           key: faster-whisper-tiny-en-0d3d19a32d3338f10357c0889762bd8d64bbdeba
-      - name: Exercise recording Q&A and playback citations
+      - name: 验收录音问答和回放引用
         env:
           LOCAL_RAG_AUDIO_MODEL_CACHE: ${{ runner.temp }}/faster-whisper-models
         run: uv run --no-sync python scripts/smoke-audio-ingest.py
-      - name: Exercise scanned PDF OCR and page citations
+      - name: 验收扫描 PDF OCR 和页码引用
         run: uv run --no-sync python scripts/smoke_scanned_pdf.py
-      - name: Check installed command
+      - name: 检查已安装命令
         run: uv run --no-sync local-rag --help
-      - name: Check batch-answer command
+      - name: 检查批量答案命令
         run: uv run --no-sync batch-answers --help

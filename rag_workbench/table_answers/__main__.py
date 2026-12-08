@@ -18,7 +18,7 @@ def _parser() -> argparse.ArgumentParser:
     ask.add_argument("--sheet", help="Excel 工作表名称")
     ask.add_argument("--question", required=True, help="要回答的问题")
     ask.add_argument("--out", type=Path, help="结果目录或 .csv 文件路径")
-    ask.add_argument("--map", action="append", default=[], metavar="ALIAS=COLUMN", help="将查询词映射到来源列")
+    ask.add_argument("--map", action="append", default=[], metavar="别名=列名", help="将查询词映射到来源列")
     inspect = commands.add_parser("inspect", help="查看工作表名称、列名和数据预览")
     inspect.add_argument("file", type=Path, help="CSV 或 Excel 文件路径")
     inspect.add_argument("--sheet", help="Excel 工作表名称")
@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> None:
         for pair in args.map:
             alias, separator, column = pair.partition("=")
             if not separator or not alias.strip() or not column.strip():
-                parser.error(f"列映射格式无效：{pair}。请使用 ALIAS=COLUMN。")
+                parser.error(f"列映射格式无效：{pair}。请使用“别名=列名”。")
             mapping[alias.strip()] = column.strip()
         result = answer_table(args.file, args.question, args.sheet, mapping, args.out)
     except TableAnswerError as error:

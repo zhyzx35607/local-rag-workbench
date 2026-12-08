@@ -1,6 +1,8 @@
-# Synthetic table-answer examples
+# 表格问答虚构样例
 
-`orders.csv` and the `Orders` worksheet in `orders.xlsx` contain invented sample data for exercising exact table calculations. They do not describe real orders or customers.
+`orders.csv` 和 `orders.xlsx` 中的 `Orders` 工作表包含虚构数据，用于验证精确的表格计算，不代表真实订单或客户。
+
+以下命令按地区汇总销售额；示例问题使用表格原始列名对应的英文：
 
 ```sh
 python -m rag_workbench.table_answers ask examples/table_answers/orders.xlsx \
@@ -9,4 +11,4 @@ python -m rag_workbench.table_answers ask examples/table_answers/orders.xlsx \
   --out .smoke/table-answers
 ```
 
-The workbook also has an `About` worksheet documenting that the data is synthetic.
+工作簿还包含 `About` 工作表，说明这些数据为虚构样例。

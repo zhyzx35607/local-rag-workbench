@@ -23,8 +23,8 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from local_rag.answer import generation_config
-from local_rag.storage import Collection
+from local_rag.answer import generation_config  # noqa: E402 — 直接运行脚本时先加入仓库路径
+from local_rag.storage import Collection  # noqa: E402 — 同上
 
 SAMPLE = ROOT / "examples" / "study_cards" / "water_cycle.md"
 

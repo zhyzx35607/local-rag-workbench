@@ -325,12 +325,19 @@ def export_csv(matrix: dict[str, Any], base_url: str = "") -> str:
     for row in matrix["rows"]:
         for cell in row["cells"]:
             sources = cell.get("sources", [])
+            origin = cell.get("origin")
+            origin_label = {
+                "source": "原文依据",
+                "evidence": "仅检索依据",
+                "missing": "未找到",
+                "personal": "个人补充（原生成依据仅供参考，不代表个人补充内容有原文支持）",
+            }.get(origin, "")
             writer.writerow(
                 [
                     row["dimension"],
                     cell.get("document_title", ""),
                     cell.get("answer", ""),
-                    {"source": "原文依据", "evidence": "仅检索依据", "missing": "未找到", "personal": "个人补充"}.get(cell.get("origin"), ""),
+                    origin_label,
                     ", ".join(f"[{number}]" for number in range(1, len(sources) + 1)),
                     "\n".join(str(source.get("location", "")) for source in sources),
                     "\n".join(str(source.get("excerpt", "")) for source in sources),

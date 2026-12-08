@@ -215,7 +215,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             if table is not None:
                 table = {"path": Path(table["path"]), "filename": table["filename"]}
         if table is None:
-            raise HTTPException(status_code=404, detail="Table upload not found. Upload the file again to continue.")
+            raise HTTPException(status_code=404, detail="找不到表格上传记录，请重新上传文件后继续。")
         return table
 
     @app.get("/", include_in_schema=False)
@@ -313,10 +313,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
         suffix = Path(filename).suffix.casefold()
         if suffix not in {".csv", ".xlsx"}:
-            raise HTTPException(status_code=400, detail="Choose a CSV or XLSX file")
+            raise HTTPException(status_code=400, detail="请选择 CSV 或 XLSX 文件。")
         content = await request.body()
         if not content:
-            raise HTTPException(status_code=400, detail="The selected table is empty")
+            raise HTTPException(status_code=400, detail="所选表格为空。")
 
         selected = get_collection(name)
         files_directory = table_directory / "files"
@@ -375,7 +375,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def import_documents(request: ImportRequest) -> dict[str, object]:
         with progress_lock:
             if progress["active"]:
-                raise HTTPException(status_code=409, detail="An import is already in progress")
+                raise HTTPException(status_code=409, detail="已有导入任务正在进行。")
             progress.update(
                 active=True, current="", completed=0, total=0,
                 collection=request.collection, page=0, page_total=0,
@@ -470,7 +470,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def import_audio_recording(request: AudioImportRequest) -> dict[str, object]:
         with progress_lock:
             if progress["active"]:
-                raise HTTPException(status_code=409, detail="An import is already in progress")
+                raise HTTPException(status_code=409, detail="已有导入任务正在进行。")
             progress.update(
                 active=True, current="", completed=0, total=0,
                 collection=request.collection, page=0, page_total=0,
@@ -506,10 +506,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
         suffix = Path(filename).suffix.lower()
         if suffix not in {".csv", ".xlsx"}:
-            raise HTTPException(status_code=400, detail="Choose a CSV or XLSX file")
+            raise HTTPException(status_code=400, detail="请选择 CSV 或 XLSX 文件。")
         content = await request.body()
         if not content:
-            raise HTTPException(status_code=400, detail="The selected table is empty")
+            raise HTTPException(status_code=400, detail="所选表格为空。")
 
         table_id = uuid4().hex
         table_directory.mkdir(parents=True, exist_ok=True)
@@ -638,9 +638,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
         question = request.question.strip()
         if not question:
-            raise HTTPException(status_code=400, detail="Enter a table question")
+            raise HTTPException(status_code=400, detail="请输入表格问题。")
         if len(question) > 2000:
-            raise HTTPException(status_code=400, detail="A question must be 2000 characters or fewer")
+            raise HTTPException(status_code=400, detail="问题不能超过 2000 个字符。")
         table = get_table(request.table_id)
         result_id = uuid4().hex
         result_directory = table_directory / "results" / result_id
@@ -685,10 +685,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def download_table_result(result_id: str) -> FileResponse:
         result = app.state.table_results.get(result_id)
         if result is None or not result.get("csv_path"):
-            raise HTTPException(status_code=404, detail="Table result not found")
+            raise HTTPException(status_code=404, detail="找不到表格结果。")
         path = Path(result["csv_path"])
         if not path.is_file():
-            raise HTTPException(status_code=404, detail="Table result file not found")
+            raise HTTPException(status_code=404, detail="找不到表格结果文件。")
         return FileResponse(path, media_type="text/csv", filename=f"table-answer-{result_id}.csv")
 
     @app.get("/table-source/{result_id}/{row_number}", response_class=HTMLResponse, include_in_schema=False)
@@ -705,7 +705,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         if source is None:
             table = collection.table_record_by_id(result_id)
             if table is None:
-                raise HTTPException(status_code=404, detail="Source row not found")
+                raise HTTPException(status_code=404, detail="找不到来源行。")
             from rag_workbench.table_answers import TableAnswerError, source_row
 
             try:
@@ -714,7 +714,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 raise HTTPException(status_code=404, detail=str(error)) from error
             filename = table["filename"]
         if source is None:
-            raise HTTPException(status_code=404, detail="Source row not found")
+            raise HTTPException(status_code=404, detail="找不到来源行。")
         title = html.escape(str(filename))
         sheet_title = html.escape(str(source_sheet or (result or {}).get("sheet") or "CSV"))
         values = source.get("values", {})
@@ -770,9 +770,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def ask(request: AskRequest) -> dict[str, object]:
         question = request.question.strip()
         if not question:
-            raise HTTPException(status_code=400, detail="Enter a question")
+            raise HTTPException(status_code=400, detail="请输入问题。")
         if len(question) > 2000:
-            raise HTTPException(status_code=400, detail="Question is too long")
+            raise HTTPException(status_code=400, detail="问题过长。")
         selected = get_collection(request.collection)
         return answer_question(
             selected, question, file=request.file, file_type=request.file_type,
@@ -795,9 +795,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def build_faq(request: FaqBuildRequest) -> dict[str, object]:
         questions = [question.strip() for question in request.questions if question.strip()]
         if not questions:
-            raise HTTPException(status_code=400, detail="Enter at least one question")
+            raise HTTPException(status_code=400, detail="请至少输入一个问题。")
         if any(len(question) > 2000 for question in questions):
-            raise HTTPException(status_code=400, detail="A question is too long")
+            raise HTTPException(status_code=400, detail="问题过长。")
         from .faq import build_faq as build_collection_faq
 
         selected = get_collection(request.collection)
@@ -822,7 +822,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "filename": "faq.md",
                 "content_type": "text/markdown;charset=utf-8",
             }
-        raise HTTPException(status_code=400, detail="Format must be html or markdown")
+        raise HTTPException(status_code=400, detail="格式必须是 html 或 markdown。")
 
     @app.get("/api/faq-books")
     def faq_books(name: str = Query(default="default", alias="collection")) -> dict[str, object]:
@@ -851,7 +851,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         except ValueError as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
         if book is None:
-            raise HTTPException(status_code=404, detail="FAQ book not found")
+            raise HTTPException(status_code=404, detail="找不到 FAQ 文集。")
         return book
 
     @app.patch("/api/faq-books/{book_id}")
@@ -863,7 +863,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
         if book is None:
-            raise HTTPException(status_code=404, detail="FAQ book not found")
+            raise HTTPException(status_code=404, detail="找不到 FAQ 文集。")
         return book
 
     @app.delete("/api/faq-books/{book_id}")
@@ -874,7 +874,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         from rag_workbench.faq_books import delete_book
 
         if not delete_book(get_collection(name), book_id):
-            raise HTTPException(status_code=404, detail="FAQ book not found")
+            raise HTTPException(status_code=404, detail="找不到 FAQ 文集。")
         return {"deleted": book_id}
 
     @app.post("/api/faq-books/{book_id}/items")
@@ -889,7 +889,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
         if book is None:
-            raise HTTPException(status_code=404, detail="FAQ book not found")
+            raise HTTPException(status_code=404, detail="找不到 FAQ 文集。")
         return book
 
     @app.patch("/api/faq-books/{book_id}/items/{item_id}")
@@ -906,7 +906,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
         if book is None:
-            raise HTTPException(status_code=404, detail="FAQ book item not found")
+            raise HTTPException(status_code=404, detail="找不到 FAQ 文集条目。")
         return book
 
     @app.put("/api/faq-books/{book_id}/order")
@@ -918,7 +918,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
         if book is None:
-            raise HTTPException(status_code=404, detail="FAQ book not found")
+            raise HTTPException(status_code=404, detail="找不到 FAQ 文集。")
         return book
 
     @app.delete("/api/faq-books/{book_id}/items/{item_id}")
@@ -934,7 +934,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         except ValueError as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
         if book is None:
-            raise HTTPException(status_code=404, detail="FAQ book item not found")
+            raise HTTPException(status_code=404, detail="找不到 FAQ 文集条目。")
         return book
 
     @app.get("/api/faq-books/{book_id}/export")
@@ -950,7 +950,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         except ValueError as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
         if book is None:
-            raise HTTPException(status_code=404, detail="FAQ book not found")
+            raise HTTPException(status_code=404, detail="找不到 FAQ 文集。")
         try:
             content, filename, content_type = export_book(book, format)
         except ValueError as error:
@@ -998,7 +998,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
         deck = get_deck(get_collection(name), deck_id)
         if deck is None:
-            raise HTTPException(status_code=404, detail="Study deck not found")
+            raise HTTPException(status_code=404, detail="找不到学习卡组。")
         return deck
 
     @app.put("/api/study-cards/{deck_id}/cards/{card_id}")
@@ -1022,7 +1022,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
         if deck is None:
-            raise HTTPException(status_code=404, detail="Study card not found")
+            raise HTTPException(status_code=404, detail="找不到学习卡片。")
         return deck
 
     @app.delete("/api/study-cards/{deck_id}/cards/{card_id}")
@@ -1035,7 +1035,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
         deck = delete_card(get_collection(name), deck_id, card_id)
         if deck is None:
-            raise HTTPException(status_code=404, detail="Study card not found")
+            raise HTTPException(status_code=404, detail="找不到学习卡片。")
         return deck
 
     @app.get("/api/study-cards/{deck_id}/export")
@@ -1048,7 +1048,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
         deck = get_deck(get_collection(name), deck_id)
         if deck is None:
-            raise HTTPException(status_code=404, detail="Study deck not found")
+            raise HTTPException(status_code=404, detail="找不到学习卡组。")
         try:
             content, filename, content_type = export_deck(deck, format)
         except ValueError as error:
@@ -1059,11 +1059,11 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def compare(request: CompareRequest) -> dict[str, object]:
         question = request.question.strip()
         if not question:
-            raise HTTPException(status_code=400, detail="Enter a comparison question")
+            raise HTTPException(status_code=400, detail="请输入比较问题。")
         if len(question) > 2000:
-            raise HTTPException(status_code=400, detail="Question is too long")
+            raise HTTPException(status_code=400, detail="问题过长。")
         if request.document_a_id == request.document_b_id:
-            raise HTTPException(status_code=400, detail="Choose two different documents")
+            raise HTTPException(status_code=400, detail="请选择两份不同的资料。")
         try:
             return compare_documents(
                 get_collection(request.collection),
@@ -1207,7 +1207,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def source(passage_id: int, name: str = Query(default="default", alias="collection")) -> HTMLResponse:
         passage = get_collection(name).passage(passage_id)
         if passage is None:
-            raise HTTPException(status_code=404, detail="Passage not found")
+            raise HTTPException(status_code=404, detail="找不到原文片段")
         title = html.escape(passage.title)
         location = html.escape(passage.location)
         body = html.escape(passage.content)
@@ -1286,29 +1286,29 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def source_pdf(passage_id: int, name: str = Query(default="default", alias="collection")) -> FileResponse:
         passage = get_collection(name).passage(passage_id)
         if passage is None or passage.file_type != "pdf":
-            raise HTTPException(status_code=404, detail="PDF source not found")
+            raise HTTPException(status_code=404, detail="找不到 PDF 来源。")
         path = Path(passage.path)
         if not path.is_file():
-            raise HTTPException(status_code=404, detail="Original PDF is no longer available")
+            raise HTTPException(status_code=404, detail="原始 PDF 已不可用。")
         return FileResponse(path, media_type="application/pdf", filename=path.name, content_disposition_type="inline")
 
     @app.get("/source/{passage_id}/page.png", include_in_schema=False)
     def source_page_image(passage_id: int, name: str = Query(default="default", alias="collection")) -> Response:
         passage = get_collection(name).passage(passage_id)
         if passage is None or passage.file_type != "pdf" or not passage.page:
-            raise HTTPException(status_code=404, detail="PDF page not found")
+            raise HTTPException(status_code=404, detail="找不到 PDF 页面。")
         try:
             import pypdfium2 as pdfium
         except ImportError as error:
-            raise HTTPException(status_code=404, detail="PDF page rendering is unavailable") from error
+            raise HTTPException(status_code=404, detail="PDF 页面渲染不可用。") from error
         path = Path(passage.path)
         if not path.is_file():
-            raise HTTPException(status_code=404, detail="Original PDF is no longer available")
+            raise HTTPException(status_code=404, detail="原始 PDF 已不可用。")
         document = pdfium.PdfDocument(str(path))
         try:
             page_index = int(passage.page) - 1
             if page_index < 0 or page_index >= len(document):
-                raise HTTPException(status_code=404, detail="PDF page not found")
+                raise HTTPException(status_code=404, detail="找不到 PDF 页面。")
             bitmap = document[page_index].render(scale=1.5)
             image = bitmap.to_pil()
             output = BytesIO()

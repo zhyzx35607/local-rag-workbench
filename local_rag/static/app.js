@@ -1039,7 +1039,7 @@ function addComparisonDimension(value = '') {
   const row = node('div', 'compare-dimension-row');
   const input = node('input', 'compare-dimension-input');
   input.type = 'text';
-  input.maxLength = 120;
+  input.maxLength = 100;
   input.placeholder = '例如：价格';
   input.value = value;
   input.setAttribute('aria-label', '比较维度');

@@ -1,17 +1,17 @@
-# Table explorer examples
+# 表格浏览样例
 
-Import either workbook from the collection's **Tables** tab, then choose the worksheet named **Expenses** or **Sales**.
+在资料集的“表格”视图导入任一工作簿，然后选择名为 `Expenses` 或 `Sales` 的工作表。
 
-Calculate filtered travel spending:
+筛选差旅记录并计算费用总额：
 
 ```sh
 rag-workbench table-query expenses.xlsx --sheet Expenses --operation sum --metric Amount --filter Category=Travel
 ```
 
-Calculate sales totals by region and save the result:
+按地区计算销售总额并保存结果：
 
 ```sh
 rag-workbench table-query sales.xlsx --sheet Sales --operation sum --metric Revenue --group-by Region --out sales-by-region.csv
 ```
 
-The expense workbook includes a blank amount cell for average and blank-filter examples. Both workbooks contain multiple worksheets so sheet selection can be exercised.
+费用工作簿包含一个金额为空的单元格，可用于验证平均值计算和空值筛选。两个工作簿都包含多个工作表，可用于验证工作表选择。

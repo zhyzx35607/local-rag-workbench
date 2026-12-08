@@ -11,6 +11,8 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import quote
 
+from rag_workbench.cli_i18n import ChineseArgumentParser as _ChineseArgumentParser
+
 from .answer import answer_question
 from .document_compare import compare_documents
 from .faq import build_faq, faq_html, faq_markdown
@@ -19,27 +21,9 @@ from .storage import Collection
 from .web import create_app, database_path, seed_demo
 
 
-class _ChineseHelpFormatter(argparse.HelpFormatter):
-    def _format_usage(self, usage, actions, groups, prefix):
-        return super()._format_usage(usage, actions, groups, "用法：\n" if prefix is None else prefix)
-
-
-class _ChineseArgumentParser(argparse.ArgumentParser):
-    def __init__(self, *args, add_help=True, **kwargs):
-        kwargs["formatter_class"] = _ChineseHelpFormatter
-        super().__init__(*args, add_help=False, **kwargs)
-        self._positionals.title = "位置参数"
-        self._optionals.title = "选项"
-        if add_help:
-            self.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
-
-    def error(self, message):
-        self.exit(2, f"{self.prog}: 参数错误：{message}\n请使用 --help 查看用法。\n")
-
-
 def _print_answer(result: dict[str, object]) -> None:
     mode = result["mode"]
-    label = "LLM answer" if mode == "llm" else "Extractive answer"
+    label = "模型回答" if mode == "llm" else "摘录回答"
     print(f"{label}:\n{result['answer']}")
     if result.get("notice"):
         print(f"\n{result['notice']}")
@@ -50,7 +34,7 @@ def _print_answer(result: dict[str, object]) -> None:
 def _collection(database: Collection, name: str) -> Collection:
     names = {item["name"] for item in database.list_collections()}
     if name not in names:
-        raise ValueError(f"Collection '{name}' does not exist")
+        raise ValueError(f"资料集“{name}”不存在")
     return database.for_collection(name)
 
 
@@ -196,7 +180,7 @@ def _parser() -> argparse.ArgumentParser:
 
 def _read_questions(path: Path) -> list[str]:
     if not path.is_file():
-        raise ValueError(f"Questions file does not exist: {path}")
+        raise ValueError(f"问题清单文件不存在：{path}")
     questions = []
     for line in path.read_text(encoding="utf-8").splitlines():
         question = line.strip()
@@ -206,7 +190,7 @@ def _read_questions(path: Path) -> list[str]:
         if question:
             questions.append(question)
     if not questions:
-        raise ValueError(f"No questions found in {path}")
+        raise ValueError(f"问题清单中没有找到问题：{path}")
     return questions
 
 
@@ -214,26 +198,26 @@ def _read_answer_session(path: Path, answer_number: int) -> dict[str, object]:
     try:
         session = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as error:
-        raise ValueError(f"Saved answer session does not exist: {path}") from error
+        raise ValueError(f"已保存的问答会话不存在：{path}") from error
     except json.JSONDecodeError as error:
-        raise ValueError(f"Saved answer session is not valid JSON: {path}") from error
+        raise ValueError(f"已保存的问答会话不是有效 JSON：{path}") from error
 
     if not isinstance(session, dict):
-        raise ValueError("Saved answer session must be a JSON object")
+        raise ValueError("已保存的问答会话必须是 JSON 对象")
     if answer_number < 1:
-        raise ValueError("--answer must be 1 or greater")
+        raise ValueError("--answer 必须是 1 或更大的数字")
 
     answers = session.get("answers")
     if isinstance(answers, list):
         if answer_number > len(answers):
-            raise ValueError(f"Saved session has {len(answers)} answers, not answer {answer_number}")
+            raise ValueError(f"已保存的会话只有 {len(answers)} 个答案，没有答案 {answer_number}")
         answer = answers[answer_number - 1]
         if not isinstance(answer, dict):
-            raise ValueError(f"Answer {answer_number} is not a JSON object")
+            raise ValueError(f"答案 {answer_number} 不是 JSON 对象")
         return {**{key: value for key, value in session.items() if key != "answers"}, **answer}
 
     if answer_number != 1:
-        raise ValueError("A single-answer session only supports --answer 1")
+        raise ValueError("单答案会话只支持 --answer 1")
     return session
 
 
@@ -249,7 +233,7 @@ def _selected_document_ids(collection: Collection, names: list[str]) -> list[int
             if document["title"] == name or document["path"] == name or Path(document["path"]).name == name
         ]
         if len(matches) != 1:
-            raise ValueError(f"Source '{name}' did not match exactly one document")
+            raise ValueError(f"资料“{name}”未能唯一匹配一份文档")
         document_id = int(matches[0]["id"])
         if document_id not in selected:
             selected.append(document_id)
@@ -266,7 +250,7 @@ def _table_filter(value: str) -> dict[str, object]:
         }
     match = re.fullmatch(r"\s*(.+?)\s*(>=|<=|!=|<>|=|>|<)\s*(.*?)\s*", value)
     if not match or not match.group(3):
-        raise ValueError(f"Invalid table filter '{value}'. Use COLUMN=VALUE or COLUMN is blank.")
+        raise ValueError(f"表格筛选条件无效：{value}。请使用“列=值”或“列为空”。")
     return {"column": match.group(1).strip(), "operator": match.group(2), "value": match.group(3).strip()}
 
 
@@ -292,13 +276,13 @@ def _run_table_query(args: argparse.Namespace, parser: argparse.ArgumentParser) 
         return
     print(result["answer"])
     if result.get("calculation"):
-        print(f"Calculation: {result['calculation']['operation']}")
+        print(f"计算：{result['calculation']['operation']}")
     for source in result.get("source_rows", []):
         cells = ", ".join(f"{name}={value}" for name, value in source.get("values", {}).items())
         location = f"{args.sheet} · " if args.sheet else ""
-        print(f"Source: {args.file.name} · {location}row {source['row']} · {cells}")
+        print(f"来源：{args.file.name} · {location}第 {source['row']} 行 · {cells}")
     if result.get("csv_path"):
-        print(f"Result CSV: {result['csv_path']}")
+        print(f"结果 CSV：{result['csv_path']}")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -347,7 +331,7 @@ def main(argv: list[str] | None = None) -> None:
             if args.demo:
                 seeded = seed_demo(database)
                 if seeded["imported"]:
-                    print(f"Loaded {seeded['imported']} demo documents into the default collection.")
+                    print(f"已将 {seeded['imported']} 份示例资料导入默认资料集。")
             import uvicorn
 
             if not args.no_browser:
@@ -365,7 +349,7 @@ def main(argv: list[str] | None = None) -> None:
                 excerpt = result.content[:320].replace("\n", " ")
                 print(f"{result.title} · {result.location}\n{excerpt}\n")
             if not results:
-                print("No matching passages.")
+                print("没有匹配的原文片段。")
         elif args.command == "ask":
             collection_name = args.collection or "default"
             question_parts = args.question
@@ -409,7 +393,7 @@ def main(argv: list[str] | None = None) -> None:
 
                 def report_progress(current: str, completed: int, total: int) -> None:
                     if current:
-                        print(f"[{completed}/{total}] Processed {current}", file=sys.stderr, flush=True)
+                        print(f"[{completed}/{total}] 已处理 {current}", file=sys.stderr, flush=True)
 
                 result = import_path(
                     _collection(database, args.name), args.path, report_progress
@@ -432,9 +416,9 @@ def main(argv: list[str] | None = None) -> None:
                 synthesize=not args.evidence_only,
             )
             documents = result["documents"]
-            print(f"Comparing {documents['a']['title']} with {documents['b']['title']}")
+            print(f"对照：{documents['a']['title']} 与 {documents['b']['title']}")
             if result["synthesis"]:
-                label = "Configured-model synthesis" if result["mode"] == "llm" else "Evidence status"
+                label = "已配置模型生成" if result["mode"] == "llm" else "证据状态"
                 print(f"\n{label}:\n{result['synthesis']}")
             if result.get("notice"):
                 print(f"\n{result['notice']}")
@@ -443,14 +427,14 @@ def main(argv: list[str] | None = None) -> None:
                 document = side["document"]
                 print(f"\n{label} · {document['title']}")
                 if not side["has_evidence"]:
-                    print("No matching evidence found.")
+                    print("没有找到匹配的证据。")
                     continue
                 for index, source in enumerate(side["sources"], start=1):
                     print(f"[{label}{index}] {source['location']} · {source['url']}\n{source['excerpt']}")
             if args.markdown:
                 args.markdown.parent.mkdir(parents=True, exist_ok=True)
                 args.markdown.write_text(result["markdown"], encoding="utf-8")
-                print(f"\nMarkdown comparison written to {args.markdown}")
+                print(f"\nMarkdown 对照结果已写入 {args.markdown}")
         elif args.command in {"compare-sources", "source-compare"}:
             from rag_workbench.source_compare import compare_sources
 
@@ -507,11 +491,11 @@ def main(argv: list[str] | None = None) -> None:
             elif suffix in {".html", ".htm"}:
                 output = faq_html(result["items"], result["collection"])
             else:
-                raise ValueError("Output file must end in .html, .htm, .md, or .markdown")
+                raise ValueError("输出文件扩展名必须是 .html、.htm、.md 或 .markdown")
             args.out.parent.mkdir(parents=True, exist_ok=True)
             args.out.write_text(output, encoding="utf-8")
             unanswered = sum(bool(item["unanswered"]) for item in result["items"])
-            print(f"Wrote {args.out} with {len(result['items'])} questions ({len(result['items']) - unanswered} answered, {unanswered} unanswered).")
+            print(f"已写入 {args.out}，共 {len(result['items'])} 个问题（已回答 {len(result['items']) - unanswered} 个，未回答 {unanswered} 个）。")
         elif args.command == "study":
             from rag_workbench.study_cards import create_deck, export_deck, get_deck, update_card
 
@@ -519,41 +503,41 @@ def main(argv: list[str] | None = None) -> None:
             if args.study_action == "create":
                 selected_documents = _selected_document_ids(study_collection, args.source)
                 if not selected_documents:
-                    raise ValueError("Select at least one document with --source")
+                    raise ValueError("请至少使用 --source 选择一份资料")
                 deck = create_deck(study_collection, args.topic, selected_documents, count=args.count)
                 print(json.dumps(deck, ensure_ascii=False, indent=2))
             else:
                 deck = get_deck(study_collection, args.deck_id)
                 if deck is None:
-                    raise ValueError(f"Study deck '{args.deck_id}' does not exist in collection '{args.collection}'")
+                    raise ValueError(f"资料集“{args.collection}”中不存在学习卡组“{args.deck_id}”")
                 if args.study_action == "export":
                     content, filename, _content_type = export_deck(deck, args.format)
                     if args.out:
                         args.out.parent.mkdir(parents=True, exist_ok=True)
                         args.out.write_text(content, encoding="utf-8", newline="")
-                        print(f"Wrote {args.out} ({filename})")
+                        print(f"已写入 {args.out}（{filename}）")
                     else:
                         sys.stdout.write(content)
                 else:
                     active_cards = [card for card in deck["cards"] if card["status"] != "discarded"]
                     if not active_cards:
-                        print("This deck has no active cards to practice.")
+                        print("此卡组没有可练习的卡片。")
                     known = 0
                     again = 0
                     for index, card in enumerate(active_cards, start=1):
-                        print(f"\nCard {index} of {len(active_cards)}\nQ: {card['question']}")
-                        input("Press Enter to reveal the answer, or Ctrl+C to stop. ")
-                        print(f"A: {card['answer']}")
+                        print(f"\n第 {index}/{len(active_cards)} 张卡片\n问题：{card['question']}")
+                        input("按 Enter 显示答案，或按 Ctrl+C 停止。 ")
+                        print(f"答案：{card['answer']}")
                         for source in card["sources"]:
-                            print(f"Source: {source['title']} · {source['location']} · {source['url']}")
-                        choice = input("Mark [k]nown, [a]gain, or [s]kip? ").strip().casefold()
+                            print(f"来源：{source['title']} · {source['location']} · {source['url']}")
+                        choice = input("标记为 [k]掌握、[a]再练或 [s]跳过？ ").strip().casefold()
                         if choice in {"k", "known"}:
                             saved = update_card(
                                 study_collection, deck["id"], card["id"],
                                 question=card["question"], answer=card["answer"], status="known",
                             )
                             if saved is None:
-                                raise ValueError(f"Study card '{card['id']}' no longer exists")
+                                raise ValueError(f"学习卡片“{card['id']}”已不存在")
                             known += 1
                         elif choice in {"a", "again"}:
                             saved = update_card(
@@ -561,28 +545,28 @@ def main(argv: list[str] | None = None) -> None:
                                 question=card["question"], answer=card["answer"], status="again",
                             )
                             if saved is None:
-                                raise ValueError(f"Study card '{card['id']}' no longer exists")
+                                raise ValueError(f"学习卡片“{card['id']}”已不存在")
                             again += 1
-                    print(f"\nPractice complete · {known} known · {again} to review again · {len(active_cards) - known - again} skipped")
+                    print(f"\n练习完成 · 已掌握 {known} 张 · 需再练 {again} 张 · 跳过 {len(active_cards) - known - again} 张")
         elif args.command == "study-cards":
             from rag_workbench.study_cards import create_deck, export_deck, get_deck
 
             study_collection = _collection(database, args.collection)
             if args.action == "create":
                 if not args.topic:
-                    raise ValueError("Provide --topic when creating a study deck")
+                    raise ValueError("创建学习卡组时请提供 --topic")
                 selected_documents = _selected_document_ids(study_collection, args.source)
                 if not selected_documents:
-                    raise ValueError("Select at least one document with --source")
+                    raise ValueError("请至少使用 --source 选择一份资料")
                 deck = create_deck(study_collection, args.topic, selected_documents, count=args.count)
             else:
                 if not args.deck_id:
-                    raise ValueError("Provide a saved deck ID to export")
+                    raise ValueError("导出时请提供已保存的卡组编号")
                 deck = get_deck(study_collection, args.deck_id)
                 if deck is None:
-                    raise ValueError(f"Study deck '{args.deck_id}' does not exist in collection '{args.collection}'")
+                    raise ValueError(f"资料集“{args.collection}”中不存在学习卡组“{args.deck_id}”")
                 if args.topic or args.source:
-                    raise ValueError("--topic and --source are only used when creating a deck")
+                    raise ValueError("--topic 和 --source 仅用于创建卡组")
 
             if args.out:
                 content, filename, _content_type = export_deck(deck, args.format)
