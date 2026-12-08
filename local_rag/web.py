@@ -139,6 +139,29 @@ class StudyCardUpdateRequest(BaseModel):
     status: str = "kept"
 
 
+class FaqBookRequest(BaseModel):
+    collection: str = "default"
+    title: str
+
+
+class FaqBookItemRequest(BaseModel):
+    collection: str = "default"
+    question: str
+    answer: str
+    sources: list[dict[str, object]] = Field(default_factory=list)
+
+
+class FaqBookItemUpdateRequest(BaseModel):
+    collection: str = "default"
+    question: str
+    answer: str
+
+
+class FaqBookOrderRequest(BaseModel):
+    collection: str = "default"
+    item_ids: list[str]
+
+
 def database_path() -> str:
     configured = os.environ.get("LOCAL_RAG_DB")
     if configured:
@@ -784,6 +807,150 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "content_type": "text/markdown;charset=utf-8",
             }
         raise HTTPException(status_code=400, detail="Format must be html or markdown")
+
+    @app.get("/api/faq-books")
+    def faq_books(name: str = Query(default="default", alias="collection")) -> dict[str, object]:
+        from rag_workbench.faq_books import list_books
+
+        return {"books": list_books(get_collection(name))}
+
+    @app.post("/api/faq-books")
+    def create_faq_book(request: FaqBookRequest) -> dict[str, object]:
+        from rag_workbench.faq_books import create_book
+
+        try:
+            return create_book(get_collection(request.collection), request.title)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+    @app.get("/api/faq-books/{book_id}")
+    def get_faq_book(
+        book_id: str,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, object]:
+        from rag_workbench.faq_books import get_book
+
+        try:
+            book = get_book(get_collection(name), book_id)
+        except ValueError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        if book is None:
+            raise HTTPException(status_code=404, detail="FAQ book not found")
+        return book
+
+    @app.patch("/api/faq-books/{book_id}")
+    def rename_faq_book(book_id: str, request: FaqBookRequest) -> dict[str, object]:
+        from rag_workbench.faq_books import update_book
+
+        try:
+            book = update_book(get_collection(request.collection), book_id, request.title)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        if book is None:
+            raise HTTPException(status_code=404, detail="FAQ book not found")
+        return book
+
+    @app.delete("/api/faq-books/{book_id}")
+    def remove_faq_book(
+        book_id: str,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, object]:
+        from rag_workbench.faq_books import delete_book
+
+        if not delete_book(get_collection(name), book_id):
+            raise HTTPException(status_code=404, detail="FAQ book not found")
+        return {"deleted": book_id}
+
+    @app.post("/api/faq-books/{book_id}/items")
+    def add_faq_book_item(book_id: str, request: FaqBookItemRequest) -> dict[str, object]:
+        from rag_workbench.faq_books import add_item
+
+        try:
+            book = add_item(
+                get_collection(request.collection), book_id, request.question,
+                request.answer, request.sources,
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        if book is None:
+            raise HTTPException(status_code=404, detail="FAQ book not found")
+        return book
+
+    @app.patch("/api/faq-books/{book_id}/items/{item_id}")
+    def edit_faq_book_item(
+        book_id: str, item_id: str, request: FaqBookItemUpdateRequest
+    ) -> dict[str, object]:
+        from rag_workbench.faq_books import update_item
+
+        try:
+            book = update_item(
+                get_collection(request.collection), book_id, item_id,
+                request.question, request.answer,
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        if book is None:
+            raise HTTPException(status_code=404, detail="FAQ book item not found")
+        return book
+
+    @app.put("/api/faq-books/{book_id}/order")
+    def reorder_faq_book_items(book_id: str, request: FaqBookOrderRequest) -> dict[str, object]:
+        from rag_workbench.faq_books import reorder_items
+
+        try:
+            book = reorder_items(get_collection(request.collection), book_id, request.item_ids)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        if book is None:
+            raise HTTPException(status_code=404, detail="FAQ book not found")
+        return book
+
+    @app.delete("/api/faq-books/{book_id}/items/{item_id}")
+    def remove_faq_book_item(
+        book_id: str,
+        item_id: str,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, object]:
+        from rag_workbench.faq_books import delete_item
+
+        try:
+            book = delete_item(get_collection(name), book_id, item_id)
+        except ValueError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        if book is None:
+            raise HTTPException(status_code=404, detail="FAQ book item not found")
+        return book
+
+    @app.get("/api/faq-books/{book_id}/export")
+    def export_faq_book(
+        book_id: str,
+        format: str = Query(default="markdown"),
+        name: str = Query(default="default", alias="collection"),
+    ) -> Response:
+        from rag_workbench.faq_books import export_book, get_book
+
+        try:
+            book = get_book(get_collection(name), book_id)
+        except ValueError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        if book is None:
+            raise HTTPException(status_code=404, detail="FAQ book not found")
+        try:
+            content, filename, content_type = export_book(book, format)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        extension = "html" if format in {"html", "网页"} else "md"
+        safe_filename = f"faq-book.{extension}"
+        return Response(
+            content=content,
+            media_type=content_type,
+            headers={
+                "Content-Disposition": (
+                    f'attachment; filename="{safe_filename}"; '
+                    f"filename*=UTF-8''{quote(filename, safe='')}"
+                )
+            },
+        )
 
     @app.get("/api/study-cards")
     def study_card_decks(name: str = Query(default="default", alias="collection")) -> dict[str, object]:

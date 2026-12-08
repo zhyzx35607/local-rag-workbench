@@ -79,6 +79,7 @@ const elements = {
   tableColumnPreviewList: document.querySelector('#table-column-preview-list'),
   tableAnswer: document.querySelector('#table-answer'),
   showTablesView: document.querySelector('#show-tables-view'),
+  showFaqBooksView: document.querySelector('#show-faq-books-view'),
   showStudyCardsView: document.querySelector('#show-study-cards-view'),
   tablesPanel: document.querySelector('#tables-view'),
   tableList: document.querySelector('#table-list'),
@@ -532,24 +533,29 @@ function collectionChanged() {
 
 function setWorkspaceView(view) {
   const showFaq = view === 'faq';
+  const showFaqBooks = view === 'faq-books';
   const showBatch = view === 'batch';
   const showTables = view === 'tables';
   const showStudyCards = view === 'study-cards';
   const workspace = document.querySelector('.workspace');
   workspace.classList.toggle('show-faq-builder', showFaq);
+  workspace.classList.toggle('show-faq-books', showFaqBooks);
   workspace.classList.toggle('show-study-cards', showStudyCards);
   workspace.classList.toggle('show-batch-answers', showBatch);
   workspace.classList.toggle('show-tables', showTables);
   document.querySelector('#faq-builder').hidden = !showFaq;
+  document.querySelector('#faq-books-view').hidden = !showFaqBooks;
   document.querySelector('#study-cards-view').hidden = !showStudyCards;
   elements.batchPanel.hidden = !showBatch;
   elements.tablesPanel.hidden = !showTables;
-  elements.showWorkspaceView.classList.toggle('is-active', !showFaq && !showBatch && !showTables && !showStudyCards);
-  elements.showWorkspaceView.setAttribute('aria-pressed', String(!showFaq && !showBatch && !showTables && !showStudyCards));
+  elements.showWorkspaceView.classList.toggle('is-active', !showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards);
+  elements.showWorkspaceView.setAttribute('aria-pressed', String(!showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards));
   elements.showTablesView.classList.toggle('is-active', showTables);
   elements.showTablesView.setAttribute('aria-pressed', String(showTables));
   elements.showFaqView.classList.toggle('is-active', showFaq);
   elements.showFaqView.setAttribute('aria-pressed', String(showFaq));
+  elements.showFaqBooksView.classList.toggle('is-active', showFaqBooks);
+  elements.showFaqBooksView.setAttribute('aria-pressed', String(showFaqBooks));
   elements.showBatchAnswersView.classList.toggle('is-active', showBatch);
   elements.showBatchAnswersView.setAttribute('aria-pressed', String(showBatch));
   elements.showStudyCardsView.classList.toggle('is-active', showStudyCards);
@@ -572,6 +578,11 @@ function setWorkspaceView(view) {
     document.querySelector('#page-title').textContent = '构建并分享带原文依据的 FAQ。';
     document.querySelector('.welcome-row .eyebrow').textContent = 'FAQ 构建器';
     document.querySelector('.welcome-copy').textContent = '选择来源、检查有依据的答案，并下载可独立阅读的 FAQ。';
+  } else if (showFaqBooks) {
+    document.querySelector('#page-title').textContent = '整理并分享已核对的问答。';
+    document.querySelector('.welcome-row .eyebrow').textContent = '常见问题手册';
+    document.querySelector('.welcome-copy').textContent = '编辑问答，保留原文摘录，并导出可离线阅读的手册。';
+    window.dispatchEvent(new Event('faqbooksopen'));
   } else {
     document.querySelector('#page-title').textContent = '在资料中找到答案。';
     document.querySelector('.welcome-row .eyebrow').textContent = '文档工作台';
@@ -1453,6 +1464,10 @@ elements.askForm.addEventListener('submit', async (event) => {
       const exportRow = node('div', 'answer-export-row');
       const exportButton = node('button', 'button button-outline answer-export-button', '导出为 Markdown');
       exportButton.type = 'button';
+      const addToFaqBookButton = node('button', 'button button-outline answer-export-button', '加入手册');
+      addToFaqBookButton.type = 'button';
+      const addToFaqBookFeedback = node('span', 'answer-export-feedback');
+      addToFaqBookFeedback.setAttribute('role', 'status');
       const exportFeedback = node('span', 'answer-export-feedback');
       exportFeedback.setAttribute('role', 'status');
       exportButton.addEventListener('click', async () => {
@@ -1491,7 +1506,15 @@ elements.askForm.addEventListener('submit', async (event) => {
           exportButton.textContent = '导出为 Markdown';
         }
       });
-      exportRow.append(exportButton, exportFeedback);
+      addToFaqBookButton.addEventListener('click', () => {
+        window.dispatchEvent(new CustomEvent('faqbookadd', {
+          detail: {
+            question, answer: answer.answer || '', sources, collection: currentCollection,
+            button: addToFaqBookButton, feedback: addToFaqBookFeedback,
+          },
+        }));
+      });
+      exportRow.append(exportButton, addToFaqBookButton, addToFaqBookFeedback, exportFeedback);
       content.append(exportRow);
     }
     elements.answerArea.replaceChildren(content);
@@ -1663,6 +1686,7 @@ elements.downloadComparison.addEventListener('click', () => {
 
 elements.showWorkspaceView.addEventListener('click', () => setWorkspaceView('workspace'));
 elements.showFaqView.addEventListener('click', () => setWorkspaceView('faq'));
+elements.showFaqBooksView.addEventListener('click', () => setWorkspaceView('faq-books'));
 elements.showTablesView.addEventListener('click', () => setWorkspaceView('tables'));
 elements.showStudyCardsView.addEventListener('click', () => setWorkspaceView('study-cards'));
 elements.showBatchAnswersView.addEventListener('click', () => {

@@ -29,6 +29,7 @@ uv run rag-workbench serve
 
 - 按集合管理文档，导入 PDF、Markdown 和文本，并查看索引进度。
 - 通过检索和问答查找资料，回答中的引用可直接打开对应原文段落、页码或页面区域。
+- 将满意的问答加入可编辑的常见问题手册，保留回答时的原文摘录和来源位置，并导出 Markdown 或可离线阅读的单文件 HTML。
 - 对照 2–4 份已导入资料，按比较维度分别检索并生成对照表。每格结论附原文片段与文档定位，缺少证据时标注“未找到依据”，支持打开来源和导出带引用的 Markdown。
 - 对 CSV 和 Excel 工作簿筛选记录并执行计数、求和、平均值和分组汇总，结果链接到源行和单元格。
 - 从资料生成带来源的学习卡片，或从问题清单生成可导出的 FAQ 与批量答案。
@@ -186,7 +187,25 @@ uv run batch-answers run examples/batch_answers/questions.yaml \
 
 运行 `uv run python scripts/smoke_batch_answers.py` 可在临时数据库中执行命令行端到端流程并生成 HTML 报告。浏览器工作台的“批量问答”视图支持上传 `.yaml`、`.yml` 或 `.json` 问题集，查看已保存运行记录、重新回答单个问题，并下载 Markdown、CSV 或 HTML。
 
-## 证据关联 FAQ
+## 常见问题手册
+
+常见问题手册用于整理已经核对过的工作台问答。它会保存当前答案和引用的原文摘录，后续编辑问题或答案不会重新生成内容。手册及条目会保存在本地，刷新页面后仍可继续编辑。
+
+先按[配置模型服务](#配置模型服务)配置一个可用的模型服务，然后在工作台导入资料并提问：
+
+```sh
+uv run rag-workbench collection create faq-demo
+uv run rag-workbench collection add faq-demo examples/faq/handbook.md
+uv run rag-workbench serve
+```
+
+在浏览器中切换到 `faq-demo` 资料集，围绕导入资料提出问题。检查回答和引用原文后，点击该问答旁的“加入手册”，新建手册或选择已有手册。打开“常见问题手册”页面即可修改条目的问题和答案、调整顺序或删除条目。详情页保留每条问答当时引用的原文摘录、来源名称和位置，点击来源可回到工作台阅读器查看原文。
+
+手册准备好后，分别导出 Markdown 或 HTML。Markdown 适合继续编辑，HTML 是包含目录、问答、原文摘录与来源信息的单文件，可直接发给同事。关闭工作台后仍能在浏览器中打开 HTML 阅读引用依据。
+
+`examples/faq/handbook.md` 和 `examples/faq/questions.txt` 是本仓库的手册示例资料和问题清单。运行 `uv run python scripts/smoke-faq-books.py` 可通过真实问答接口验证手册编辑与持久化、来源阅读器定位以及两种导出格式。安装 Playwright 和 Chromium 后，脚本会使用浏览器界面完成流程；使用 `--require-browser --require-configured-model` 可要求真实浏览器和已配置模型服务均通过。
+
+## 从问题清单构建 FAQ
 
 创建集合、导入手册示例并生成可分享的 FAQ：
 

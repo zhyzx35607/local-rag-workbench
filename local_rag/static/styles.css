@@ -64,14 +64,54 @@ button { cursor: pointer; }
 .workspace-nav-button { min-height: 37px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; color: #7b877e; background: transparent; font-size: 11px; font-weight: 600; }
 .workspace-nav-button:hover { color: var(--green); }
 .workspace-nav-button.is-active { color: var(--green); border-bottom-color: var(--green); }
-.workspace:is(.show-faq-builder, .show-study-cards, .show-tables) .import-panel,
-.workspace:is(.show-faq-builder, .show-study-cards, .show-tables) .documents-panel,
-.workspace:is(.show-faq-builder, .show-study-cards, .show-tables) .content-grid,
-.workspace:is(.show-faq-builder, .show-study-cards, .show-tables) .comparison-panel,
-.workspace:is(.show-faq-builder, .show-study-cards, .show-tables) .workspace-footer,
-.workspace:is(.show-faq-builder, .show-study-cards, .show-tables) .collection-manager { display: none; }
+.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables) .import-panel,
+.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables) .documents-panel,
+.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables) .content-grid,
+.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables) .comparison-panel,
+.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables) .workspace-footer,
+.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables) .collection-manager { display: none; }
 .faq-builder-panel { min-height: 0; padding: 24px; }
 .faq-builder-panel[hidden] { display: none; }
+.faq-books-panel { min-height: 0; padding: 24px; }
+.faq-books-panel[hidden] { display: none; }
+.faq-books-copy { margin: 8px 0 0; color: #79847c; font-size: 11px; line-height: 1.55; }
+.faq-books-heading, .faq-book-title-form, .faq-book-toolbar, .faq-book-exports { display: flex; align-items: end; justify-content: space-between; gap: 12px; }
+.faq-book-exports { align-items: center; }
+.faq-book-toolbar { margin: 23px 0 14px; padding-bottom: 17px; border-bottom: 1px solid var(--line); }
+.faq-book-toolbar > label, .faq-book-create-form label, .faq-book-title-form label { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: #647068; font-size: 10px; font-weight: 700; }
+.faq-book-toolbar > label { flex: 1; max-width: 360px; }
+.faq-book-toolbar select, .faq-book-toolbar input, .faq-book-title-form input, .faq-book-dialog input, .faq-book-dialog select { height: 38px; padding: 0 10px; border: 1px solid #dfe5df; border-radius: 6px; color: var(--ink); background: #fff; font: inherit; font-size: 12px; font-weight: 500; }
+.faq-book-create-form { display: flex; align-items: end; gap: 9px; }
+.faq-book-create-form label { width: min(300px, 28vw); }
+.faq-book-title-form { justify-content: flex-start; margin: 16px 0; }
+.faq-book-title-form label { flex: 1; max-width: 420px; }
+.faq-book-delete { color: #a74338; }
+.faq-book-feedback { margin: 12px 0; color: var(--green); font-size: 11px; }
+.faq-book-feedback[data-kind="error"] { color: #a74338; }
+.faq-book-items { display: flex; flex-direction: column; gap: 12px; }
+.faq-book-entry { padding: 17px; border: 1px solid #e3e9e4; border-radius: 9px; background: #fff; }
+.faq-book-entry-header, .faq-book-entry-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.faq-book-entry-header { margin-bottom: 12px; color: #647068; font-size: 11px; font-weight: 700; }
+.faq-book-entry-order { display: flex; gap: 6px; }
+.faq-book-entry-order button { min-height: 29px; padding: 0 8px; }
+.faq-book-entry label { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; color: #647068; font-size: 10px; font-weight: 700; }
+.faq-book-entry textarea { width: 100%; min-height: 42px; padding: 9px 10px; border: 1px solid #dfe5df; border-radius: 6px; color: #34443a; background: #fff; font: 12px/1.6 system-ui, sans-serif; resize: vertical; }
+.faq-book-entry textarea[name="answer"] { min-height: 86px; }
+.faq-book-entry-sources { margin-top: 14px; padding-top: 12px; border-top: 1px solid #edf0ed; }
+.faq-book-entry-sources h4 { margin: 0 0 9px; color: #647068; font-size: 10px; }
+.faq-book-source { padding: 9px 10px; margin-top: 7px; border-radius: 6px; background: #f6f8f6; }
+.faq-book-source a { color: #39704e; font-size: 11px; font-weight: 700; text-decoration: none; }
+.faq-book-source p { margin: 4px 0 0; color: #5d6a61; font-size: 10px; line-height: 1.6; white-space: pre-wrap; }
+.faq-book-entry-actions { justify-content: flex-start; margin-top: 12px; }
+.faq-book-dialog { width: min(460px, 92vw); padding: 24px; border: 1px solid #dfe5df; border-radius: 12px; color: var(--ink); box-shadow: 0 15px 55px rgb(22 36 26 / 20%); }
+.faq-book-dialog::backdrop { background: rgb(24 36 27 / 38%); }
+.faq-book-dialog h2 { margin: 0 0 18px; font-size: 17px; }
+.faq-book-dialog > label, .faq-book-dialog-create label { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; color: #647068; font-size: 10px; font-weight: 700; }
+.faq-book-dialog > .button { width: 100%; margin: 4px 0 14px; }
+.faq-book-dialog-close { display: flex; justify-content: flex-end; }
+.faq-book-dialog-close button { padding: 0; }
+.faq-book-dialog-create { padding-top: 12px; border-top: 1px solid var(--line); }
+.faq-book-dialog-feedback { min-height: 15px; margin: 8px 0 0; color: #a74338; font-size: 10px; }
 .study-cards-panel { min-height: 0; padding: 24px; }
 .study-cards-panel[hidden] { display: none; }
 .study-cards-copy { margin: 8px 0 0; color: #79847c; font-size: 11px; line-height: 1.55; }
@@ -596,6 +636,14 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
   .import-progress, .feedback { grid-column: 1 / -1; }
   .panel { padding: 18px 16px; }
   .faq-builder-panel { padding: 17px 15px; }
+  .faq-books-panel { padding: 17px 15px; }
+  .faq-books-heading, .faq-book-toolbar, .faq-book-title-form { align-items: stretch; flex-direction: column; }
+  .faq-book-create-form { align-items: stretch; flex-direction: column; }
+  .faq-book-create-form label { width: 100%; }
+  .faq-book-exports { width: 100%; flex-direction: column; }
+  .faq-book-exports .button { width: 100%; }
+  .faq-book-entry-actions { align-items: stretch; flex-direction: column; }
+  .faq-book-entry-actions .button { width: 100%; }
   .study-cards-panel { padding: 17px 15px; }
   .study-card-form-row { align-items: stretch; flex-direction: column; }
   .study-card-count { width: 100%; }

@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="/static/styles.css">
     <script src="/static/source-links.js" defer></script>
     <script src="/static/app.js" defer></script>
+    <script src="/static/faq-books.js" defer></script>
     <script src="/static/faq.js" defer></script>
     <script src="/static/study-cards.js" defer></script>
   </head>
@@ -47,6 +48,7 @@
         <button id="show-workspace-view" class="workspace-nav-button is-active" type="button" aria-pressed="true">文档工作台</button>
         <button id="show-tables-view" class="workspace-nav-button" type="button" aria-pressed="false">表格</button>
         <button id="show-faq-view" class="workspace-nav-button" type="button" aria-pressed="false">FAQ 构建器</button>
+        <button id="show-faq-books-view" class="workspace-nav-button" type="button" aria-pressed="false">常见问题手册</button>
         <button id="show-batch-answers-view" class="workspace-nav-button" type="button" aria-pressed="false">批量问答</button>
         <button id="show-study-cards-view" class="workspace-nav-button" type="button" aria-pressed="false">学习卡片</button>
       </nav>
@@ -98,6 +100,58 @@
           </div>
         </div>
       </section>
+
+      <section class="panel faq-books-panel" id="faq-books-view" aria-labelledby="faq-books-title" hidden>
+        <div class="panel-heading faq-books-heading">
+          <div>
+            <p class="eyebrow">保存已核对的问答</p>
+            <h2 id="faq-books-title">常见问题手册</h2>
+            <p class="faq-books-copy">编辑条目并保留回答当时引用的原文摘录。</p>
+          </div>
+          <div class="faq-book-exports" id="faq-book-exports" hidden>
+            <button class="button button-outline" id="faq-book-export-markdown" type="button">导出 Markdown</button>
+            <button class="button button-outline" id="faq-book-export-html" type="button">导出离线 HTML</button>
+          </div>
+        </div>
+        <div class="faq-book-toolbar">
+          <label for="faq-book-select">选择手册
+            <select id="faq-book-select"><option value="">请选择手册</option></select>
+          </label>
+          <form id="faq-book-create-form" class="faq-book-create-form">
+            <label for="faq-book-new-title">新建手册
+              <input id="faq-book-new-title" type="text" maxlength="200" placeholder="例如：产品使用指南" required>
+            </label>
+            <button class="button button-green" type="submit">新建</button>
+          </form>
+        </div>
+        <form id="faq-book-title-form" class="faq-book-title-form" hidden>
+          <label for="faq-book-title-input">手册名称
+            <input id="faq-book-title-input" type="text" maxlength="200" required>
+          </label>
+          <button class="button button-outline" type="submit">保存名称</button>
+          <button class="button button-outline faq-book-delete" id="faq-book-delete" type="button">删除手册</button>
+        </form>
+        <p class="faq-book-feedback" id="faq-book-feedback" role="status" hidden></p>
+        <div class="faq-book-items" id="faq-book-items" aria-live="polite">
+          <div class="faq-empty-state"><strong>还没有手册</strong><span>新建手册，或从问答结果中加入已核对的答案。</span></div>
+        </div>
+      </section>
+
+      <dialog class="faq-book-dialog" id="faq-book-add-dialog" aria-labelledby="faq-book-dialog-title">
+        <form method="dialog" class="faq-book-dialog-close"><button class="text-button" aria-label="关闭">关闭</button></form>
+        <h2 id="faq-book-dialog-title">加入常见问题手册</h2>
+        <label for="faq-book-target-select">选择已有手册
+          <select id="faq-book-target-select"><option value="">请选择手册</option></select>
+        </label>
+        <button class="button button-green" id="faq-book-add-existing" type="button">加入所选手册</button>
+        <p class="faq-book-dialog-feedback" id="faq-book-dialog-feedback" role="status"></p>
+        <form id="faq-book-dialog-create-form" class="faq-book-dialog-create">
+          <label for="faq-book-dialog-title-input">或新建手册并加入
+            <input id="faq-book-dialog-title-input" type="text" maxlength="200" placeholder="例如：产品使用指南" required>
+          </label>
+          <button class="button button-outline" type="submit">新建并加入</button>
+        </form>
+      </dialog>
 
       <section class="panel study-cards-panel" id="study-cards-view" aria-labelledby="study-cards-title" hidden>
         <div class="panel-heading study-cards-heading">

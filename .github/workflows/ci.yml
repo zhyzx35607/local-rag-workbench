@@ -30,6 +30,8 @@ jobs:
         run: uv run --no-sync python scripts/smoke_workflow.py
       - name: Exercise evidence-linked FAQ workflow
         run: uv run --no-sync python scripts/faq_workflow.py
+      - name: Exercise editable FAQ books
+        run: uv run --no-sync python scripts/smoke-faq-books.py --http-only
       - name: Exercise document comparison
         run: uv run --no-sync python scripts/compare_walkthrough.py
       - name: Exercise chapter-based document version comparison
