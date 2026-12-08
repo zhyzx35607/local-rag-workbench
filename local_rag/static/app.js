@@ -1373,12 +1373,13 @@ elements.importForm.addEventListener('submit', async (event) => {
   const importAudio = elements.importKind.value === 'audio';
   if (importAudio && !path) return;
   if (!importAudio && !file && !path) {
-    elements.importFeedback.textContent = '请选择 PDF 文件，或输入工作台所在电脑上的文件路径。';
+    elements.importFeedback.textContent = '请选择资料文件，或输入工作台所在电脑上的文件路径。';
     elements.importFeedback.dataset.kind = 'error';
     elements.importFeedback.hidden = false;
     return;
   }
   const ocr = elements.ocrEnabled.checked;
+  const showOcrProgress = ocr && Boolean(file && file.name.toLowerCase().endsWith('.pdf'));
   setButtonBusy(elements.importButton, true, '正在导入…');
   elements.importProgress.hidden = false;
   elements.importPageProgress.hidden = true;
@@ -1386,7 +1387,7 @@ elements.importForm.addEventListener('submit', async (event) => {
   elements.importFeedback.hidden = true;
   elements.progressMessage.textContent = importAudio
     ? '正在本机转录录音…'
-    : ocr ? `正在读取文件并识别扫描版 PDF 页面${file ? `：${file.name}` : ''}…` : '正在读取文件并建立原文索引…';
+    : showOcrProgress ? `正在读取文件并识别扫描版 PDF 页面：${file.name}…` : '正在读取文件并建立原文索引…';
 
   let finished = false;
   const progressTimer = window.setInterval(async () => {
@@ -1401,7 +1402,7 @@ elements.importForm.addEventListener('submit', async (event) => {
       } else if (progress && typeof progress === 'object' && progress.active) {
         const current = progress.current ? ` · ${progress.current}` : '';
         const completed = progress.total ? ` (${progress.completed || 0}/${progress.total})` : '';
-        const activity = importAudio ? '正在转录录音' : ocr ? '正在导入并识别页面' : '正在为文档建立索引';
+        const activity = importAudio ? '正在转录录音' : showOcrProgress ? '正在导入并识别页面' : '正在为文档建立索引';
         const pages = progress.page_total ? ` · 第 ${progress.page}/${progress.page_total} 页 · 可搜索 ${progress.searchable_pages || 0} 页 · 已识别 ${progress.ocr_pages || 0} 页` : '';
         elements.progressMessage.textContent = `${activity}${current}${completed}${pages}…`;
         if (progress.page_total) {
@@ -1456,7 +1457,7 @@ elements.tableFile.addEventListener('change', () => {
 
 elements.uploadFile.addEventListener('change', () => {
   elements.importFeedback.hidden = true;
-  elements.uploadFileLabel.textContent = elements.uploadFile.files?.[0]?.name || '选择 PDF';
+  elements.uploadFileLabel.textContent = elements.uploadFile.files?.[0]?.name || '选择资料文件';
   if (elements.uploadFile.files?.[0]) elements.folderPath.value = '';
 });
 

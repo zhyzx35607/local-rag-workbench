@@ -449,20 +449,27 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 progress["active"] = False
 
     @app.post("/api/upload")
-    async def upload_pdf(
+    async def upload_document(
         request: Request,
         filename: str = Query(..., min_length=1),
         name: str = Query(default="default", alias="collection"),
         ocr: bool = Query(default=True),
     ) -> dict[str, object]:
-        """Accept a raw PDF request body, then pass the saved file through normal indexing."""
+        """Accept an uploaded document, then pass the saved file through normal indexing."""
         selected = get_collection(name)
         safe_name = Path(filename).name
-        if safe_name != filename or Path(safe_name).suffix.lower() != ".pdf":
-            raise HTTPException(status_code=400, detail="请上传 PDF 文件，并提供不含目录的文件名。")
+        suffix = Path(safe_name).suffix.lower()
+        if safe_name != filename or suffix not in {".pdf", ".md", ".markdown", ".txt"}:
+            raise HTTPException(status_code=400, detail="请上传 PDF、Markdown 或纯文本文件，并提供不含目录的文件名。")
         content = await request.body()
-        if not content.startswith(b"%PDF-"):
-            raise HTTPException(status_code=400, detail="上传内容不是有效的 PDF 文件。")
+        if suffix == ".pdf":
+            if not content.startswith(b"%PDF-"):
+                raise HTTPException(status_code=400, detail="上传内容不是有效的 PDF 文件。")
+        else:
+            try:
+                content.decode("utf-8")
+            except UnicodeDecodeError as error:
+                raise HTTPException(status_code=400, detail="文本文件必须使用 UTF-8 编码。") from error
         upload_dir = database_file.parent / f"{database_file.name}.uploads" / hashlib.sha256(name.encode()).hexdigest()[:12]
         upload_dir.mkdir(parents=True, exist_ok=True)
         uploaded_path = upload_dir / safe_name

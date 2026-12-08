@@ -24,7 +24,7 @@ _EN_DEFINITION = re.compile(
     re.IGNORECASE,
 )
 _ZH_DEFINITION = re.compile(
-    r"^(?P<term>(?:[\u3400-\u9fff]{2,30}|[A-Za-z][A-Za-z0-9]*(?:[-/][A-Za-z0-9]+)*(?:\s+[A-Za-z][A-Za-z0-9]*(?:[-/][A-Za-z0-9]+)*){0,5}))"
+    r"^(?P<term>(?:[\u3400-\u9fff]{2,30}?|[A-Za-z][A-Za-z0-9]*(?:[-/][A-Za-z0-9]+)*(?:\s+[A-Za-z][A-Za-z0-9]*(?:[-/][A-Za-z0-9]+)*){0,5}))"
     r"(?P<aliases>\s*[（(][^（）()]{2,80}[）)])?\s*"
     r"(?P<cue>是指|是把|是将|是一种|是一个|是|定义为|指的是|指|即)\s*(?P<definition>.+)$"
 )
@@ -450,7 +450,7 @@ def add_entry(collection: Collection, glossary_id: str, entry: Mapping[str, Any]
         position = connection.execute(
             "SELECT COALESCE(MAX(position), -1)+1 FROM glossary_entries WHERE glossary_id=?", (glossary_id,)
         ).fetchone()[0]
-        entry_id = _insert_entry(connection, glossary_id, int(position), normalized)
+        _insert_entry(connection, glossary_id, int(position), normalized)
         connection.execute("UPDATE glossaries SET updated_at=CURRENT_TIMESTAMP WHERE id=?", (glossary_id,))
         connection.commit()
         return _read_glossary(connection, glossary_id, collection.collection_name)["entries"][-1]

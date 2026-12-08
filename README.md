@@ -1,10 +1,10 @@
-# Local RAG Workbench 本地资料问答工作台
+# 本地资料问答工作台（Local RAG Workbench）
 
-Local RAG Workbench 可在本机导入 PDF、Markdown 和纯文本资料，并通过关键词检索、问答和可点击引用查阅原文。资料与 SQLite 索引默认保存在本机。配置模型服务后，可使用已配置的 OpenAI 兼容接口或 Ollama 生成回答。
+本地资料问答工作台可在本机导入 PDF、Markdown 和纯文本资料，通过关键词检索、问答和可点击引用查阅原文。资料与 SQLite 索引默认保存在本机。配置模型服务后，可使用 OpenAI 兼容接口或 Ollama 生成回答。
 
 ## 快速开始
 
-需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在仓库根目录安装命令行工具并启动工作台：
+需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在仓库根目录安装命令行工具，导入仓库附带的退款政策样例、尝试提问并启动网页工作台：
 
 ```sh
 uv tool install .
@@ -214,7 +214,7 @@ uv run rag-workbench serve
 
 打开 `http://127.0.0.1:8000` 并切换到 `glossary-demo`，进入“术语表”后选择要整理的资料，点击“生成候选”，勾选需要保留的词条并创建术语表。也可手动新增术语。打开条目后可编辑解释并保存；重新打开术语表会保留修改。搜索词条可定位术语，合并重复条目后，点击原文摘句或来源链接会在阅读器中打开对应资料位置。Markdown 与 CSV 导出会包含当前页面中的术语和编辑内容。
 
-`examples/glossaries/检索与来源定位技术说明.md` 是原创中英混合技术资料，其中 RAG、Embedding、OCR 等术语有明确释义，其他词语可用于检查系统是否将上下文提及误当作原文定义。首次运行浏览器验收前安装 Chromium，再执行精简的真实界面冒烟流程：
+`examples/glossaries/检索与来源定位技术说明.md` 是原创中英混合技术资料，其中 RAG、Embedding、OCR 等术语有明确释义；重排模型、混合检索等词则用于检查系统是否会把上下文提及误当作原文定义。样例目录中的说明列出了可用于验收的词条和依据。首次运行浏览器验收前安装 Chromium，再执行精简的真实界面冒烟流程：
 
 ```sh
 uv run playwright install chromium

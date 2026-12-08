@@ -393,7 +393,7 @@
         </div>
         <div class="import-copy">
           <h2 id="import-title">添加文档或录音</h2>
-          <p id="import-description">上传本地 PDF，或填写工作台所在电脑上的路径；扫描页可用中文、英文离线识别。</p>
+          <p id="import-description">上传 PDF、Markdown 或纯文本文件，也可填写工作台所在电脑上的路径；扫描页可用中文、英文离线识别。</p>
         </div>
         <form id="import-form" class="import-form">
           <label class="visually-hidden" for="import-kind">导入类型</label>
@@ -403,8 +403,8 @@
           </select>
           <label class="visually-hidden" id="folder-path-label" for="folder-path">文件夹或文件路径</label>
           <input id="folder-path" name="path" type="text" placeholder="也可输入服务器本机路径" autocomplete="off">
-          <label class="import-file-label" id="upload-file-label" for="upload-file">选择 PDF</label>
-          <input id="upload-file" name="file" type="file" accept=".pdf,application/pdf">
+          <label class="import-file-label" id="upload-file-label" for="upload-file">选择资料文件</label>
+          <input id="upload-file" name="file" type="file" accept=".pdf,.md,.markdown,.txt,application/pdf,text/markdown,text/plain">
           <button class="button button-dark" id="import-button" type="submit">
             <span>导入文件</span>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11m-4-4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
