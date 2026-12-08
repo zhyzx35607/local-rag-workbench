@@ -67,6 +67,8 @@ def test_ocr_import_mixed_pdf_keeps_native_text_and_scanned_page_evidence(tmp_pa
     assert result["errors"] == []
 
     collection = Collection(database_path).for_collection("ocr-test")
+    document = collection.documents()[0]
+    assert (document["page_count"], document["searchable_pages"], document["ocr_pages"]) == (2, 2, 1)
     native = collection.search("setup code amber")[0]
     assert native.location == "Page 1"
     assert native.page == 1
@@ -77,3 +79,5 @@ def test_ocr_import_mixed_pdf_keeps_native_text_and_scanned_page_evidence(tmp_pa
     assert citation["location"] == "第 2 页 · OCR"
     assert citation["page"] == 2
     assert citation["region"]
+    assert any("RF-2084" in passage.content for passage in collection.page_passages(source, 2))
+    assert all("RF-2084" not in passage.content for passage in collection.page_passages(source, 1))
