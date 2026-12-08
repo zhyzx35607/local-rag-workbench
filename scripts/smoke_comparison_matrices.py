@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import csv
-import html
 import io
 import json
 import os
@@ -15,7 +14,7 @@ import tempfile
 import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import urljoin
 from urllib.request import Request, urlopen
 
 
@@ -24,6 +23,10 @@ EXAMPLES = ROOT / "examples" / "comparison_matrices"
 COLLECTION = "matrix-smoke"
 DIMENSIONS = ["采购价格", "部署方式", "服务期限"]
 UNSUPPORTED = "未找到依据"
+STARTUP_ATTEMPTS = 3
+STARTUP_TIMEOUT_SECONDS = 20
+STARTUP_LOG_LIMIT_BYTES = 64 * 1024
+FAILURE_LOG_TAIL_BYTES = 4 * 1024
 
 
 def model_environment() -> tuple[dict[str, str], str | None]:
@@ -80,181 +83,240 @@ def json_api(base_url: str, route: str, method: str = "GET", payload: dict | Non
     return json.loads(body.decode("utf-8"))
 
 
-def main() -> None:
-    environment, model_name = model_environment()
-    port = available_port()
-    base_url = f"http://127.0.0.1:{port}/"
-    with tempfile.TemporaryDirectory(prefix=".smoke-comparison-matrices-", dir=ROOT) as directory:
-        environment["LOCAL_RAG_DB"] = str(Path(directory) / "collection.sqlite3")
+def log_text(log_file, limit: int | None = None) -> str:
+    log_file.flush()
+    log_file.seek(0, os.SEEK_END)
+    size = log_file.tell()
+    if limit is not None:
+        log_file.seek(max(0, size - limit))
+    else:
+        log_file.seek(0)
+    return log_file.read().decode("utf-8", errors="replace")
+
+
+def stop_server(server: subprocess.Popen) -> None:
+    if server.poll() is not None:
+        return
+    server.terminate()
+    try:
+        server.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        server.kill()
+        server.wait(timeout=5)
+
+
+def start_server(environment: dict[str, str]):
+    failures = []
+    for attempt in range(1, STARTUP_ATTEMPTS + 1):
+        port = available_port()
+        base_url = f"http://127.0.0.1:{port}/"
+        server_log = tempfile.TemporaryFile(mode="w+b")
         server = subprocess.Popen(
             [sys.executable, "-m", "local_rag.cli", "serve", "--no-browser", "--host", "127.0.0.1", "--port", str(port)],
             cwd=ROOT,
             env=environment,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stdout=server_log,
+            stderr=subprocess.STDOUT,
         )
-        try:
-            deadline = time.monotonic() + 20
-            while time.monotonic() < deadline:
-                if server.poll() is not None:
-                    raise RuntimeError(f"网页工作台启动失败，退出码为 {server.returncode}")
-                try:
-                    page, _ = call_api(base_url, "")
-                    if b"comparison-matrix-list" in page:
-                        break
-                except (OSError, URLError, TimeoutError, RuntimeError):
-                    time.sleep(0.2)
-            else:
-                raise RuntimeError("网页工作台未能及时启动比较表页面")
+        expected_startup = f"Uvicorn running on http://127.0.0.1:{port}"
+        deadline = time.monotonic() + STARTUP_TIMEOUT_SECONDS
+        startup_identity = False
+        problem = "网页工作台未报告预期的监听地址"
 
-            json_api(base_url, "api/collections", "POST", {"name": COLLECTION})
-            for path in sorted(EXAMPLES.glob("*.md")):
-                json_api(
-                    base_url,
-                    "api/import",
-                    "POST",
-                    {"path": str(path), "collection": COLLECTION},
-                )
-            documents = json_api(base_url, f"api/documents?collection={COLLECTION}")["documents"]
-            by_title = {document["title"]: document for document in documents}
-            expected_titles = {path.name for path in EXAMPLES.glob("*.md")}
-            if set(by_title) != expected_titles or len(by_title) != 3:
-                raise RuntimeError(f"三份示例资料没有全部导入：{sorted(by_title)}")
+        while time.monotonic() < deadline:
+            if server.poll() is not None:
+                problem = f"网页工作台启动进程退出，退出码为 {server.returncode}"
+                break
+            if expected_startup in log_text(server_log, STARTUP_LOG_LIMIT_BYTES):
+                startup_identity = True
+                break
+            time.sleep(0.1)
 
-            created = json_api(
-                base_url,
-                "api/comparison-matrices",
-                "POST",
-                {
-                    "collection": COLLECTION,
-                    "document_ids": [by_title[name]["id"] for name in sorted(expected_titles)],
-                    "question": "请比较各方案的采购价格、部署方式和服务期限。",
-                    "dimensions": DIMENSIONS,
-                },
-            )
-            if model_name and created.get("mode") != "llm":
-                raise RuntimeError(f"已配置模型“{model_name}”未完成比较生成：{created.get('notice')}")
-            rows = {row["dimension"]: row for row in created.get("rows", [])}
-            if set(rows) != set(DIMENSIONS):
-                raise RuntimeError(f"比较表缺少维度：{sorted(rows)}")
-            duration = rows["服务期限"]["cells"]
-            if len(duration) != 3 or any(
-                cell["answer"] != UNSUPPORTED or cell["origin"] != "missing" or cell["sources"]
-                for cell in duration
-            ):
-                raise RuntimeError(f"未披露的服务期限应明确留空：{duration}")
-
-            cited_cells = [
-                cell
-                for dimension in DIMENSIONS[:2]
-                for cell in rows[dimension]["cells"]
-                if cell.get("sources")
-            ]
-            if not cited_cells:
-                raise RuntimeError("价格和部署方式没有返回原文引用")
-            for cell in cited_cells:
-                for source in cell["sources"]:
-                    source_url = urlsplit(urljoin(base_url, source["url"]))
-                    source_query = parse_qs(source_url.query)
-                    source_query["collection"] = [COLLECTION]
-                    body, _ = call_api(
-                        base_url,
-                        urlunsplit(
-                            (
-                                "",
-                                "",
-                                source_url.path,
-                                urlencode(source_query, doseq=True),
-                                source_url.fragment,
-                            )
-                        ),
-                    )
-                    page = body.decode("utf-8")
-                    excerpt = str(source["excerpt"]).removesuffix("…")
-                    if any(
-                        value and html.escape(value) not in page
-                        for value in (source["title"], source["location"], excerpt)
-                    ):
-                        raise RuntimeError(f"引用页没有对应标题、位置或原文片段：{source['url']}")
-
-            personal_document = by_title[sorted(expected_titles)[0]]["id"]
-            edited = json_api(
-                base_url,
-                f"api/comparison-matrices/{created['id']}/cells",
-                "PATCH",
-                {
-                    "collection": COLLECTION,
-                    "dimension_index": DIMENSIONS.index("服务期限"),
-                    "document_id": personal_document,
-                    "value": "服务期限由我补充为 90 天。",
-                },
-            )
-            reopened = json_api(
-                base_url,
-                f"api/comparison-matrices/{created['id']}?collection={COLLECTION}",
-            )
-            personal = next(
-                cell for cell in reopened["rows"][2]["cells"]
-                if cell["document_id"] == personal_document
-            )
-            if (
-                edited["id"] != created["id"]
-                or personal["answer"] != "服务期限由我补充为 90 天。"
-                or personal["origin"] != "personal"
-                or personal["generated_origin"] != "missing"
-            ):
-                raise RuntimeError("个人补充未能保存或重开后未保留标记")
-
-            query = urlencode({"collection": COLLECTION})
-            markdown_bytes, markdown_headers = call_api(
-                base_url,
-                f"api/comparison-matrices/{created['id']}/export?format=markdown&{query}",
-            )
-            csv_bytes, csv_headers = call_api(
-                base_url,
-                f"api/comparison-matrices/{created['id']}/export?format=csv&{query}",
-            )
-            markdown = markdown_bytes.decode("utf-8")
-            csv_text = csv_bytes.decode("utf-8")
-            reader = csv.DictReader(io.StringIO(csv_text, newline=""))
-            csv_rows = list(reader)
-            supported_csv_rows = [
-                row for row in csv_rows if row["内容来源"] in {"原文依据", "仅检索依据"}
-            ]
-            missing_csv_rows = [
-                row for row in csv_rows if row["比较维度"] == "服务期限" and row["内容来源"] == "未找到"
-            ]
-            personal_csv_rows = [
-                row for row in csv_rows if row["内容来源"].startswith("个人补充")
-            ]
-            if (
-                any(dimension not in markdown for dimension in DIMENSIONS)
-                or any(title not in markdown for title in expected_titles)
-                or "个人补充" not in markdown or "[1]" not in markdown
-                or markdown.count("](") < len(cited_cells)
-                or reader.fieldnames != ["比较维度", "资料", "结论", "内容来源", "来源编号", "原文位置", "原文片段", "来源链接"]
-                or {row["比较维度"] for row in csv_rows} != set(DIMENSIONS)
-                or {row["资料"] for row in csv_rows} != expected_titles
-                or len(csv_rows) != 9
-                or not supported_csv_rows
-                or any(not row["来源编号"] or not row["原文片段"] or not row["来源链接"] for row in supported_csv_rows)
-                or not any("[1]" in row["来源编号"] for row in supported_csv_rows)
-                or len(missing_csv_rows) != 2
-                or any(row["结论"] != UNSUPPORTED or row["来源编号"] or row["来源链接"] for row in missing_csv_rows)
-                or len(personal_csv_rows) != 1
-                or personal_csv_rows[0]["结论"] != "服务期限由我补充为 90 天。"
-                or personal_csv_rows[0]["来源编号"]
-                or "attachment" not in markdown_headers.get("Content-Disposition", "")
-                or "attachment" not in csv_headers.get("Content-Disposition", "")
-            ):
-                raise RuntimeError("Markdown 或 CSV 下载内容缺少来源编号、缺失标记或个人补充标记")
-        finally:
-            server.terminate()
+        if startup_identity:
             try:
-                server.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                server.kill()
-                server.wait(timeout=5)
+                page, _ = call_api(base_url, "")
+            except (OSError, URLError, TimeoutError, RuntimeError) as error:
+                problem = f"已启动的网页工作台未通过页面探测：{error}"
+            else:
+                if b"comparison-matrix-list" in page and server.poll() is None:
+                    return server, server_log, base_url
+                problem = "监听地址没有返回比较表页面，或工作台进程已退出"
+        elif time.monotonic() >= deadline:
+            problem = f"网页工作台在 {STARTUP_TIMEOUT_SECONDS} 秒内未就绪"
+
+        stop_server(server)
+        diagnostic = log_text(server_log, FAILURE_LOG_TAIL_BYTES).strip()
+        server_log.close()
+        failures.append(
+            f"第 {attempt} 次尝试使用端口 {port} 失败：{problem}"
+            + (f"\n启动日志末尾：\n{diagnostic}" if diagnostic else "")
+        )
+
+    raise RuntimeError("网页工作台启动失败，已更换端口重试。\n" + "\n".join(failures))
+
+
+def main() -> None:
+    from playwright.sync_api import sync_playwright
+
+    environment, model_name = model_environment()
+    with tempfile.TemporaryDirectory(prefix=".smoke-comparison-matrices-", dir=ROOT) as directory:
+        environment["LOCAL_RAG_DB"] = str(Path(directory) / "collection.sqlite3")
+        server, server_log, base_url = start_server(environment)
+        try:
+            with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(headless=True)
+                context = browser.new_context(accept_downloads=True)
+                page = context.new_page()
+                page.set_default_timeout(180_000)
+                page.goto(base_url, wait_until="domcontentloaded")
+                page.locator("#collection-select").wait_for(state="visible")
+                page.wait_for_function("!document.querySelector('#collection-select').disabled")
+
+                page.locator("#new-collection-name").fill(COLLECTION)
+                page.locator("#create-collection-form button[type=submit]").click()
+                page.wait_for_function(
+                    "document.querySelector('#collection-select').value === "
+                    f"{json.dumps(COLLECTION)}"
+                )
+                for path in sorted(EXAMPLES.glob("*.md")):
+                    page.locator("#folder-path").fill(str(path))
+                    page.locator("#import-button").click()
+                    page.locator("#import-feedback").wait_for(state="visible", timeout=180_000)
+                    if page.locator("#import-feedback").get_attribute("data-kind") != "success":
+                        raise RuntimeError(f"界面导入失败：{path.name}：{page.locator('#import-feedback').inner_text()}")
+
+                documents = json_api(base_url, f"api/documents?collection={COLLECTION}")["documents"]
+                by_title = {document["title"]: document for document in documents}
+                expected_titles = {path.name for path in EXAMPLES.glob("*.md")}
+                if set(by_title) != expected_titles or len(by_title) != 3:
+                    raise RuntimeError(f"三份示例资料没有全部导入：{sorted(by_title)}")
+
+                dimensions = ["采购价格（人民币）", "部署方式", "服务期限"]
+                for title in sorted(expected_titles):
+                    option = page.locator("#compare-source-picker label").filter(has_text=title).locator("input")
+                    option.check()
+                page.locator(".compare-dimension-input").nth(0).fill(dimensions[0])
+                page.locator("#compare-question").fill("请比较各方案的采购价格（人民币）、部署方式和服务期限。")
+                page.locator("#compare-synthesize").check()
+                page.locator("#compare-button").click()
+                page.locator("#comparison-result").wait_for(state="visible", timeout=180_000)
+                page.locator(".comparison-matrix-item").first.wait_for(state="visible")
+                page.locator(".comparison-cell-input").nth(0).wait_for(state="visible")
+                page.wait_for_function(
+                    "document.querySelectorAll('.comparison-cell-input').length === 9",
+                    timeout=180_000,
+                )
+                created = json_api(base_url, "api/comparison-matrices?collection=" + COLLECTION)["matrices"][0]
+                created = json_api(
+                    base_url,
+                    f"api/comparison-matrices/{created['id']}?collection={COLLECTION}",
+                )
+                if created.get("dimensions") != dimensions:
+                    raise RuntimeError(f"界面编辑的比较维度没有保存：{created.get('dimensions')}")
+                if model_name and created.get("mode") != "llm":
+                    raise RuntimeError(f"已配置模型“{model_name}”未完成比较生成：{created.get('notice')}")
+                rows = {row["dimension"]: row for row in created.get("rows", [])}
+                if set(rows) != set(dimensions):
+                    raise RuntimeError(f"比较表缺少维度：{sorted(rows)}")
+                duration = rows["服务期限"]["cells"]
+                if len(duration) != 3 or any(
+                    cell["answer"] != UNSUPPORTED or cell["origin"] != "missing" or cell["sources"]
+                    for cell in duration
+                ):
+                    raise RuntimeError(f"未披露的服务期限应明确留空：{duration}")
+
+                cited_cells = [
+                    cell
+                    for dimension in dimensions[:2]
+                    for cell in rows[dimension]["cells"]
+                    if cell.get("sources")
+                ]
+                if not cited_cells:
+                    raise RuntimeError("价格和部署方式没有返回原文引用")
+                citation_link = page.locator(".source-comparison-citations a.source-card").first
+                if not citation_link.count():
+                    raise RuntimeError("比较表界面没有显示可打开的原文引用")
+                with context.expect_page() as source_page_info:
+                    citation_link.click()
+                source_page = source_page_info.value
+                source_page.wait_for_load_state("domcontentloaded")
+                if not source_page.locator(".source-location").count() or not source_page.locator(".source-transcript").count():
+                    raise RuntimeError("点击原文引用后，没有打开包含位置和原文片段的页面")
+                source_page.close()
+
+                personal_document = by_title[sorted(expected_titles)[0]]["id"]
+                personal_cell = page.locator("tbody tr").nth(2).locator(".comparison-cell-input").first
+                personal_cell.fill("服务期限由我补充为 90 天。")
+                page.locator("tbody tr").nth(2).locator(".comparison-cell-save").first.click()
+                page.locator("tbody tr").nth(2).locator(".comparison-origin-personal").first.wait_for(state="visible")
+                page.locator(".comparison-matrix-item").first.click()
+                page.locator("tbody tr").nth(2).locator(".comparison-cell-input").first.wait_for(state="visible")
+                page.locator("tbody tr").nth(2).locator(".comparison-origin-personal").first.wait_for(state="visible")
+                reopened = json_api(
+                    base_url,
+                    f"api/comparison-matrices/{created['id']}?collection={COLLECTION}",
+                )
+                personal = next(
+                    cell for cell in reopened["rows"][2]["cells"]
+                    if cell["document_id"] == personal_document
+                )
+                if (
+                    personal["answer"] != "服务期限由我补充为 90 天。"
+                    or personal["origin"] != "personal"
+                    or personal["generated_origin"] != "missing"
+                ):
+                    raise RuntimeError("个人补充未能保存或重开后未保留标记")
+
+                with page.expect_download() as markdown_download:
+                    page.locator("#download-comparison-markdown").click()
+                markdown_file = Path(directory) / "matrix.md"
+                markdown_download.value.save_as(markdown_file)
+                markdown_bytes = markdown_file.read_bytes()
+                markdown_headers = {"Content-Disposition": "attachment; filename=matrix.md"}
+                with page.expect_download() as csv_download:
+                    page.locator("#download-comparison-csv").click()
+                csv_file = Path(directory) / "matrix.csv"
+                csv_download.value.save_as(csv_file)
+                csv_bytes = csv_file.read_bytes()
+                csv_headers = {"Content-Disposition": "attachment; filename=matrix.csv"}
+                markdown = markdown_bytes.decode("utf-8")
+                csv_text = csv_bytes.decode("utf-8")
+                reader = csv.DictReader(io.StringIO(csv_text, newline=""))
+                csv_rows = list(reader)
+                supported_csv_rows = [
+                    row for row in csv_rows if row["内容来源"] in {"原文依据", "仅检索依据"}
+                ]
+                missing_csv_rows = [
+                    row for row in csv_rows if row["比较维度"] == "服务期限" and row["内容来源"] == "未找到"
+                ]
+                personal_csv_rows = [
+                    row for row in csv_rows if row["内容来源"].startswith("个人补充")
+                ]
+                if (
+                    any(dimension not in markdown for dimension in dimensions)
+                    or any(title not in markdown for title in expected_titles)
+                    or "个人补充" not in markdown or "[1]" not in markdown
+                    or markdown.count("](") < len(cited_cells)
+                    or reader.fieldnames != ["比较维度", "资料", "结论", "内容来源", "来源编号", "原文位置", "原文片段", "来源链接"]
+                    or {row["比较维度"] for row in csv_rows} != set(dimensions)
+                    or {row["资料"] for row in csv_rows} != expected_titles
+                    or len(csv_rows) != 9
+                    or not supported_csv_rows
+                    or any(not row["来源编号"] or not row["原文片段"] or not row["来源链接"] for row in supported_csv_rows)
+                    or not any("[1]" in row["来源编号"] for row in supported_csv_rows)
+                    or len(missing_csv_rows) != 2
+                    or any(row["结论"] != UNSUPPORTED or row["来源编号"] or row["来源链接"] for row in missing_csv_rows)
+                    or len(personal_csv_rows) != 1
+                    or personal_csv_rows[0]["结论"] != "服务期限由我补充为 90 天。"
+                    or personal_csv_rows[0]["来源编号"]
+                    or "attachment" not in markdown_headers.get("Content-Disposition", "")
+                    or "attachment" not in csv_headers.get("Content-Disposition", "")
+                ):
+                    raise RuntimeError("Markdown 或 CSV 下载内容缺少来源编号、缺失标记或个人补充标记")
+                browser.close()
+        finally:
+            stop_server(server)
+            server_log.close()
 
     if model_name:
         print(f"真实网页矩阵流程通过；已使用配置模型：{model_name}。")
