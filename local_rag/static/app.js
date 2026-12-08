@@ -27,6 +27,21 @@ const elements = {
   importFeedback: document.querySelector('#import-feedback'),
   documentList: document.querySelector('#document-list'),
   refreshDocumentsButton: document.querySelector('#refresh-documents-button'),
+  openVersionCompareButton: document.querySelector('#open-version-compare-button'),
+  versionComparePicker: document.querySelector('#version-compare-picker'),
+  versionOldSelection: document.querySelector('#version-old-selection'),
+  versionNewSelection: document.querySelector('#version-new-selection'),
+  versionCompareSubmit: document.querySelector('#version-compare-submit'),
+  versionCompareClear: document.querySelector('#version-compare-clear'),
+  versionCompareCancel: document.querySelector('#version-compare-cancel'),
+  versionComparisonPanel: document.querySelector('#version-comparison'),
+  versionComparisonDocuments: document.querySelector('#version-comparison-documents'),
+  versionComparisonSummary: document.querySelector('#version-comparison-summary'),
+  versionOnlyChanges: document.querySelector('#version-only-changes'),
+  versionDownloadMarkdown: document.querySelector('#version-download-markdown'),
+  versionComparisonBack: document.querySelector('#version-comparison-back'),
+  versionSectionToc: document.querySelector('#version-section-toc'),
+  versionSectionList: document.querySelector('#version-section-list'),
   searchForm: document.querySelector('#search-form'),
   searchQuery: document.querySelector('#search-query'),
   searchButton: document.querySelector('#search-button'),
@@ -108,6 +123,13 @@ let currentTableOffset = 0;
 let currentBatchRun = null;
 let batchRuns = [];
 let batchBusyIndex = null;
+let versionCompareMode = false;
+let versionOldDocumentId = null;
+let versionNewDocumentId = null;
+let versionComparisonBusy = false;
+let loadedDocuments = [];
+let currentVersionComparison = null;
+let currentVersionComparisonMarkdown = '';
 
 const TABLE_PAGE_SIZE = 50;
 
@@ -481,6 +503,14 @@ async function refreshStatus() {
 
 function collectionChanged() {
   localStorage.setItem('local-rag-current-collection', currentCollection);
+  versionCompareMode = false;
+  versionOldDocumentId = null;
+  versionNewDocumentId = null;
+  currentVersionComparison = null;
+  currentVersionComparisonMarkdown = '';
+  elements.versionComparePicker.hidden = true;
+  elements.versionComparisonPanel.hidden = true;
+  document.querySelector('.documents-panel').classList.remove('is-version-compare-mode');
   elements.compareSourcePicker.querySelectorAll('input[type="checkbox"]').forEach((input) => {
     input.checked = false;
   });
@@ -779,6 +809,209 @@ function updateCompareAvailability() {
   );
 }
 
+function updateVersionCompareSelectionUI() {
+  const oldDocument = loadedDocuments.find((item) => String(item.id) === String(versionOldDocumentId));
+  const newDocument = loadedDocuments.find((item) => String(item.id) === String(versionNewDocumentId));
+  elements.versionOldSelection.textContent = oldDocument?.title || '尚未选择';
+  elements.versionNewSelection.textContent = newDocument?.title || '尚未选择';
+  elements.versionCompareSubmit.disabled = versionComparisonBusy || !oldDocument || !newDocument;
+  elements.openVersionCompareButton.textContent = versionCompareMode ? '退出版本选择' : '比较文档版本';
+  elements.openVersionCompareButton.classList.toggle('button-green', !versionCompareMode);
+  elements.openVersionCompareButton.classList.toggle('button-outline', versionCompareMode);
+  elements.documentList.querySelectorAll('.document-row').forEach((row) => {
+    const id = row.dataset.documentId;
+    const oldButton = row.querySelector('[data-version-role="old"]');
+    const newButton = row.querySelector('[data-version-role="new"]');
+    if (oldButton) oldButton.setAttribute('aria-pressed', String(String(versionOldDocumentId) === id));
+    if (newButton) newButton.setAttribute('aria-pressed', String(String(versionNewDocumentId) === id));
+    const markers = row.querySelector('.version-role-markers');
+    if (markers) {
+      const roles = [];
+      if (String(versionOldDocumentId) === id) roles.push('旧版');
+      if (String(versionNewDocumentId) === id) roles.push('新版');
+      markers.replaceChildren(...roles.map((role) => node('span', 'version-role-marker', role)));
+    }
+  });
+}
+
+function renderDocumentList(documents) {
+  if (!documents.length) {
+    showEmpty(elements.documentList, '没有已索引的文档', '导入一个或多个文档以建立资料集。');
+    updateVersionCompareSelectionUI();
+    return;
+  }
+  elements.documentList.replaceChildren(...documents.map((document) => {
+    const row = node('div', 'document-row');
+    row.dataset.documentId = String(document.id);
+    const detail = node('span', 'document-detail');
+    const titleRow = node('span', 'document-title-row');
+    titleRow.append(node('span', 'document-title', document.title), node('span', 'version-role-markers'));
+    detail.append(titleRow);
+    if (document.file_type === 'pdf') {
+      const pageSummary = Number.isInteger(document.page_count)
+        ? `可搜索 ${document.searchable_pages || 0}/${document.page_count} 页 · OCR ${document.ocr_pages || 0} 页`
+        : `页数待识别 · 可搜索 ${document.searchable_pages || 0} 页`;
+      detail.append(node('span', 'document-page-count', pageSummary));
+    }
+    if (document.path) detail.append(node('span', 'document-metadata', document.path));
+    const actions = node('span', 'document-actions');
+    const roleActions = node('span', 'version-role-actions');
+    [['old', '设为旧版'], ['new', '设为新版']].forEach(([role, label]) => {
+      const choose = node('button', 'button button-outline version-role-button', label);
+      choose.type = 'button';
+      choose.dataset.versionRole = role;
+      choose.hidden = !versionCompareMode;
+      choose.addEventListener('click', () => {
+        if (role === 'old') versionOldDocumentId = document.id;
+        else versionNewDocumentId = document.id;
+        updateVersionCompareSelectionUI();
+      });
+      roleActions.append(choose);
+    });
+    actions.append(roleActions);
+    if (document.file_type === 'pdf' && (!Number.isInteger(document.page_count) || (document.searchable_pages || 0) < document.page_count)) {
+      const recognize = node('button', 'button button-outline document-recognize', '识别扫描页');
+      recognize.type = 'button';
+      recognize.addEventListener('click', () => {
+        elements.folderPath.value = document.path;
+        elements.uploadFile.value = '';
+        elements.ocrEnabled.checked = true;
+        elements.importKind.value = 'documents';
+        elements.importKind.dispatchEvent(new Event('change'));
+        elements.importForm.requestSubmit();
+      });
+      actions.append(recognize);
+    }
+    const remove = node('button', 'button button-outline document-remove', '移除');
+    remove.type = 'button';
+    remove.addEventListener('click', async () => {
+      if (!window.confirm(`确定从“${currentCollection}”中移除“${document.title}”吗？`)) return;
+      remove.disabled = true;
+      try {
+        await request(`/api/documents?collection=${encodeURIComponent(currentCollection)}&path=${encodeURIComponent(document.path || document.title)}`, { method: 'DELETE' });
+        await refreshDocuments();
+        await refreshStatus();
+      } catch (error) {
+        showCollectionFeedback(error.message, 'error');
+        remove.disabled = false;
+      }
+    });
+    actions.append(remove);
+    row.append(detail, actions);
+    return row;
+  }));
+  updateVersionCompareSelectionUI();
+}
+
+function versionStatusLabel(status) {
+  return ({ added: '新增', removed: '删除', changed: '修改', unchanged: '无变化' })[status] || '变化';
+}
+
+function versionSourceLink(side, label) {
+  if (!side?.url) return null;
+  const link = node('a', 'version-source-link', label);
+  link.href = side.url;
+  link.target = '_blank';
+  link.rel = 'noreferrer';
+  return link;
+}
+
+function renderVersionComparison(comparison) {
+  currentVersionComparison = comparison;
+  currentVersionComparisonMarkdown = comparison.markdown || '';
+  const documents = comparison.documents || {};
+  const oldTitle = documents.a?.title || '旧版文档';
+  const newTitle = documents.b?.title || '新版文档';
+  elements.versionComparisonDocuments.textContent = `旧版：${oldTitle}　→　新版：${newTitle}`;
+  const changedCount = (comparison.sections || []).filter((section) => section.status !== 'unchanged').length;
+  elements.versionComparisonSummary.textContent = comparison.has_changes
+    ? `发现 ${changedCount} 个有变化的章节。标记仅表示抽取文本差异，版式变化不代表业务结论。`
+    : '两版文档没有文本变化。';
+  delete elements.versionComparisonSummary.dataset.kind;
+  elements.versionDownloadMarkdown.disabled = !currentVersionComparisonMarkdown;
+
+  const sections = comparison.sections || [];
+  const visibleSections = elements.versionOnlyChanges.checked
+    ? sections.filter((section) => section.status !== 'unchanged')
+    : sections;
+  if (!visibleSections.length) {
+    elements.versionSectionToc.replaceChildren();
+    showEmpty(
+      elements.versionSectionList,
+      comparison.has_changes ? '没有可显示的章节' : '两版文档没有文本变化',
+      elements.versionOnlyChanges.checked ? '关闭“只看变化”即可查看两版全文。' : '文档章节内容一致。',
+    );
+    return;
+  }
+
+  const tocItems = [];
+  const sectionCards = [];
+  visibleSections.forEach((section) => {
+    const originalIndex = sections.indexOf(section);
+    const sectionId = `version-section-${originalIndex}`;
+    const tocLink = node('a', 'version-section-toc-link');
+    tocLink.href = `#${sectionId}`;
+    tocLink.append(
+      node('span', 'version-section-toc-title', section.title || `第 ${originalIndex + 1} 节`),
+      node('span', `version-status version-status-${section.status}`, versionStatusLabel(section.status)),
+    );
+    tocItems.push(tocLink);
+
+    const card = node('article', `version-section-card version-section-${section.status}`);
+    card.id = sectionId;
+    const heading = node('div', 'version-section-heading');
+    heading.append(
+      node('h3', '', section.title || `第 ${originalIndex + 1} 节`),
+      node('span', `version-status version-status-${section.status}`, versionStatusLabel(section.status)),
+    );
+    card.append(heading);
+
+    const originals = node('div', 'version-originals');
+    [['a', '旧版', section.a], ['b', '新版', section.b]].forEach(([sideKey, side]) => {
+      const column = node('section', `version-original version-original-${sideKey}`);
+      const columnHeading = node('div', 'version-original-heading');
+      columnHeading.append(node('strong', '', sideKey === 'a' ? oldTitle : newTitle));
+      if (side?.location) columnHeading.append(node('span', '', formatLocation(side.location)));
+      column.append(columnHeading, node('pre', 'version-original-text', side?.text || '（此版本没有本章节）'));
+      const sourceLink = versionSourceLink(side, sideKey === 'a' ? '打开旧版来源位置' : '打开新版来源位置');
+      if (sourceLink) column.append(sourceLink);
+      originals.append(column);
+    });
+    card.append(originals);
+
+    if (section.changes?.length) {
+      const changes = node('div', 'version-changes');
+      changes.append(node('h4', '', '具体变化'));
+      section.changes.forEach((change) => {
+        const changeKind = change.kind || '修改';
+        const changeCard = node('article', `version-change version-change-${changeKind}`);
+        changeCard.append(node('span', 'version-change-kind', changeKind));
+        const pieces = node('div', 'version-change-pieces');
+        if (change.before) {
+          const before = node('div', 'version-change-piece version-change-before');
+          before.append(node('strong', '', '旧版原文'), node('p', '', change.before));
+          const link = versionSourceLink({ ...section.a, url: change.before_url || section.a?.url }, '打开旧版来源位置');
+          if (link) before.append(link);
+          pieces.append(before);
+        }
+        if (change.after) {
+          const after = node('div', 'version-change-piece version-change-after');
+          after.append(node('strong', '', '新版原文'), node('p', '', change.after));
+          const link = versionSourceLink({ ...section.b, url: change.after_url || section.b?.url }, '打开新版来源位置');
+          if (link) after.append(link);
+          pieces.append(after);
+        }
+        changeCard.append(pieces);
+        changes.append(changeCard);
+      });
+      card.append(changes);
+    }
+    sectionCards.push(card);
+  });
+  elements.versionSectionToc.replaceChildren(...tocItems);
+  elements.versionSectionList.replaceChildren(...sectionCards);
+}
+
 async function refreshDocuments() {
   const previousIds = new Set(
     [...elements.compareSourcePicker.querySelectorAll('input[type="checkbox"]:checked')]
@@ -786,6 +1019,10 @@ async function refreshDocuments() {
   );
   const payload = await request(`/api/documents?collection=${encodeURIComponent(currentCollection)}`);
   const documents = payload.documents || [];
+  loadedDocuments = documents;
+  const availableIds = new Set(documents.map((document) => String(document.id)));
+  if (!availableIds.has(String(versionOldDocumentId))) versionOldDocumentId = null;
+  if (!availableIds.has(String(versionNewDocumentId))) versionNewDocumentId = null;
   if (!documents.length) {
     showEmpty(elements.compareSourcePicker, '暂无可比较的资料', '导入两份或更多资料后即可开始比较。');
   } else {
@@ -826,53 +1063,7 @@ async function refreshDocuments() {
   elements.filterFile.value = documents.some((document) => (document.path || document.title) === previousFile) ? previousFile : '';
   elements.filterType.value = typeValues.includes(previousType) ? previousType : '';
 
-  if (!documents.length) {
-    showEmpty(elements.documentList, '没有已索引的文档', '导入一个或多个文档以建立资料集。');
-  } else {
-    elements.documentList.replaceChildren(...documents.map((document) => {
-      const row = node('div', 'document-row');
-      const detail = node('span', 'document-detail');
-      detail.append(node('span', 'document-title', document.title));
-      if (document.file_type === 'pdf') {
-        const pageSummary = Number.isInteger(document.page_count)
-          ? `可搜索 ${document.searchable_pages || 0}/${document.page_count} 页 · OCR ${document.ocr_pages || 0} 页`
-          : `页数待识别 · 可搜索 ${document.searchable_pages || 0} 页`;
-        detail.append(node('span', 'document-page-count', pageSummary));
-      }
-      if (document.path) detail.append(node('span', 'document-metadata', document.path));
-      const actions = node('span', 'document-actions');
-      if (document.file_type === 'pdf' && (!Number.isInteger(document.page_count) || (document.searchable_pages || 0) < document.page_count)) {
-        const recognize = node('button', 'button button-outline document-recognize', '识别扫描页');
-        recognize.type = 'button';
-        recognize.addEventListener('click', () => {
-          elements.folderPath.value = document.path;
-          elements.uploadFile.value = '';
-          elements.ocrEnabled.checked = true;
-          elements.importKind.value = 'documents';
-          elements.importKind.dispatchEvent(new Event('change'));
-          elements.importForm.requestSubmit();
-        });
-        actions.append(recognize);
-      }
-      const remove = node('button', 'button button-outline document-remove', '移除');
-      remove.type = 'button';
-      remove.addEventListener('click', async () => {
-        if (!window.confirm(`确定从“${currentCollection}”中移除“${document.title}”吗？`)) return;
-        remove.disabled = true;
-        try {
-          await request(`/api/documents?collection=${encodeURIComponent(currentCollection)}&path=${encodeURIComponent(document.path || document.title)}`, { method: 'DELETE' });
-          await refreshDocuments();
-          await refreshStatus();
-        } catch (error) {
-          showCollectionFeedback(error.message, 'error');
-          remove.disabled = false;
-        }
-      });
-      actions.append(remove);
-      row.append(detail, actions);
-      return row;
-    }));
-  }
+  renderDocumentList(documents);
   updateCompareAvailability();
   window.dispatchEvent(new Event('documentschanged'));
 }
@@ -1316,6 +1507,94 @@ elements.openSourceCompareButton.addEventListener('click', () => {
   elements.compareForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
   elements.compareQuestion.focus({ preventScroll: true });
 });
+
+elements.openVersionCompareButton.addEventListener('click', () => {
+  versionCompareMode = !versionCompareMode;
+  if (!versionCompareMode) {
+    versionOldDocumentId = null;
+    versionNewDocumentId = null;
+  }
+  elements.versionComparePicker.hidden = !versionCompareMode;
+  document.querySelector('.documents-panel').classList.toggle('is-version-compare-mode', versionCompareMode);
+  renderDocumentList(loadedDocuments);
+  if (versionCompareMode) {
+    elements.versionComparePicker.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    elements.documentList.querySelector('[data-version-role="old"]')?.focus({ preventScroll: true });
+  }
+});
+
+elements.versionCompareClear.addEventListener('click', () => {
+  versionOldDocumentId = null;
+  versionNewDocumentId = null;
+  updateVersionCompareSelectionUI();
+});
+
+elements.versionCompareCancel.addEventListener('click', () => {
+  versionCompareMode = false;
+  versionOldDocumentId = null;
+  versionNewDocumentId = null;
+  elements.versionComparePicker.hidden = true;
+  document.querySelector('.documents-panel').classList.remove('is-version-compare-mode');
+  renderDocumentList(loadedDocuments);
+});
+
+elements.versionCompareSubmit.addEventListener('click', async () => {
+  if (versionComparisonBusy || versionOldDocumentId === null || versionNewDocumentId === null) return;
+  versionComparisonBusy = true;
+  const comparisonCollection = currentCollection;
+  const documentAId = Number(versionOldDocumentId);
+  const documentBId = Number(versionNewDocumentId);
+  updateVersionCompareSelectionUI();
+  elements.versionComparisonPanel.hidden = false;
+  elements.versionComparisonSummary.textContent = '正在按章节比较两版文档…';
+  elements.versionSectionToc.replaceChildren();
+  elements.versionSectionList.replaceChildren(node('p', 'loading-state', '正在读取已有提取文本并匹配章节…'));
+  elements.versionComparisonPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  try {
+    const comparison = await request('/api/document-compare', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        collection: comparisonCollection,
+        document_a_id: documentAId,
+        document_b_id: documentBId,
+      }),
+    });
+    if (comparisonCollection !== currentCollection) return;
+    renderVersionComparison(comparison);
+  } catch (error) {
+    if (comparisonCollection !== currentCollection) return;
+    elements.versionComparisonSummary.textContent = error.message;
+    elements.versionComparisonSummary.dataset.kind = 'error';
+    elements.versionSectionList.replaceChildren();
+  } finally {
+    versionComparisonBusy = false;
+    updateVersionCompareSelectionUI();
+  }
+});
+
+elements.versionOnlyChanges.addEventListener('change', () => {
+  if (currentVersionComparison) renderVersionComparison(currentVersionComparison);
+});
+
+elements.versionDownloadMarkdown.addEventListener('click', () => {
+  if (!currentVersionComparisonMarkdown) return;
+  const file = new Blob([currentVersionComparisonMarkdown], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(file);
+  const link = node('a');
+  link.href = url;
+  link.download = '文档改动清单.md';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+elements.versionComparisonBack.addEventListener('click', () => {
+  elements.versionComparisonPanel.hidden = true;
+  document.querySelector('.documents-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+
 elements.compareQuestion.addEventListener('input', updateCompareAvailability);
 
 elements.compareForm.addEventListener('submit', async (event) => {

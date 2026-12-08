@@ -402,12 +402,48 @@
             <h2 id="documents-title">此资料集中的文档</h2>
           </div>
           <div class="document-heading-actions">
-            <button id="open-source-compare-button" class="button button-green" type="button">对照比较</button>
+            <button id="open-version-compare-button" class="button button-green" type="button">比较文档版本</button>
+            <button id="open-source-compare-button" class="button button-outline" type="button">按问题比较</button>
             <button id="refresh-documents-button" class="button button-outline" type="button">刷新</button>
+          </div>
+        </div>
+        <div id="version-compare-picker" class="version-compare-picker" hidden>
+          <p>为两版文档分别选择“旧版”和“新版”；同一文档也可用于核对是否有文本变化。</p>
+          <div class="version-compare-selection" aria-live="polite">
+            <span>旧版：<strong id="version-old-selection">尚未选择</strong></span>
+            <span>新版：<strong id="version-new-selection">尚未选择</strong></span>
+            <div class="version-compare-picker-actions">
+              <button id="version-compare-submit" class="button button-green" type="button" disabled>查看章节改动</button>
+              <button id="version-compare-clear" class="button button-outline" type="button">清空选择</button>
+              <button id="version-compare-cancel" class="text-button" type="button">取消</button>
+            </div>
           </div>
         </div>
         <div id="document-list" class="document-list" aria-live="polite">
           <div class="empty-state document-empty"><p>正在加载文档</p><span>已索引的文件会显示在这里。</span></div>
+        </div>
+      </section>
+
+      <section class="panel version-comparison-panel" id="version-comparison" aria-labelledby="version-comparison-title" hidden>
+        <div class="panel-heading version-comparison-heading">
+          <div>
+            <p class="eyebrow">文档版本对比</p>
+            <h2 id="version-comparison-title">按章节查看改动</h2>
+            <p id="version-comparison-documents" class="version-comparison-documents"></p>
+          </div>
+          <div class="version-comparison-actions">
+            <label class="version-only-changes-toggle"><input id="version-only-changes" type="checkbox">只看变化</label>
+            <button id="version-download-markdown" class="button button-outline" type="button" disabled>导出 Markdown</button>
+            <button id="version-comparison-back" class="button button-outline" type="button">返回文档列表</button>
+          </div>
+        </div>
+        <p id="version-comparison-summary" class="version-comparison-summary" role="status" aria-live="polite"></p>
+        <div class="version-comparison-layout">
+          <aside class="version-section-sidebar" aria-label="章节目录">
+            <h3>章节目录</h3>
+            <nav id="version-section-toc" class="version-section-toc"></nav>
+          </aside>
+          <div id="version-section-list" class="version-section-list" aria-live="polite"></div>
         </div>
       </section>
 

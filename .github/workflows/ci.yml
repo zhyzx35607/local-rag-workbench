@@ -32,6 +32,8 @@ jobs:
         run: uv run --no-sync python scripts/faq_workflow.py
       - name: Exercise document comparison
         run: uv run --no-sync python scripts/compare_walkthrough.py
+      - name: Exercise chapter-based document version comparison
+        run: uv run --no-sync python scripts/smoke_document_compare.py
       - name: Exercise multi-source comparison
         run: uv run --no-sync python scripts/smoke_source_compare.py
       - name: Exercise source-linked study cards

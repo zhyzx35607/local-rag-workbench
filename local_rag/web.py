@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from .answer import answer_question
 from .document_compare import compare_documents
+from rag_workbench.document_compare import compare_document_versions
 from .ingest import import_path, ocr_status
 from .storage import Collection, passage_json
 from rag_workbench.answer_export import render_answer_markdown
@@ -68,6 +69,12 @@ class CompareRequest(BaseModel):
     document_b_id: int
     question: str
     synthesize: bool = True
+    collection: str = "default"
+
+
+class DocumentVersionCompareRequest(BaseModel):
+    document_a_id: int
+    document_b_id: int
     collection: str = "default"
 
 
@@ -909,6 +916,17 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 question,
                 dimensions=dimensions or None,
                 synthesize=request.synthesize,
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+
+    @app.post("/api/document-compare")
+    def document_version_compare(request: DocumentVersionCompareRequest) -> dict[str, object]:
+        try:
+            return compare_document_versions(
+                get_collection(request.collection),
+                request.document_a_id,
+                request.document_b_id,
             )
         except ValueError as error:
             raise HTTPException(status_code=404, detail=str(error)) from error

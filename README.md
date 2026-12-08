@@ -57,6 +57,19 @@ rag-workbench compare-sources --collection plans \
 
 `examples/source_compare/` 提供两份原创方案资料，其中一份没有披露价格，可用于核对缺失依据的处理。运行 `uv run python scripts/smoke_source_compare.py` 会通过 CLI 验证导入、检索、对照和 Markdown 导出。脚本使用当前配置的模型服务；如果没有可用模型，会明确报告模型验收未完成，并继续检查本地检索和导出链路。
 
+## 文档版本比较
+
+在资料列表选择“比较文档版本”，为两份文档分别设为旧版和新版，再选择“查看章节改动”。比较页按章节并列显示两版原文，将新增、删除和修改的文本标出来；点击章节或变化片段可回到对应来源。可切换“只看变化”和全文，并下载包含文档名称、章节、变更片段及来源位置的 Markdown 清单。结果只反映提取到的文本差异，不推断业务含义，也不把 PDF 版式变化当作业务变化。首轮支持 Markdown、纯文本和可提取文字的 PDF；扫描 PDF 沿用现有导入能力，不新增 OCR 识别流程。
+
+可以用仓库中的原创产品说明体验新增章节、删除条款和局部文字修改。先将样例目录导入资料集，再启动工作台：
+
+```sh
+uv run rag-workbench collection add version-demo ./examples/document_compare
+uv run rag-workbench serve
+```
+
+在 `http://127.0.0.1:8000` 选择 `version-demo`，点击“比较文档版本”，将“青禾设备巡检平台产品说明_1.2.md”设为旧版，将“青禾设备巡检平台产品说明_1.3.md”设为新版，然后选择“查看章节改动”。核对新增的“移动端提醒”、删除的“人工巡检表归档”和修改后的告警通知，点击变化两侧的来源链接查看原文，再下载 Markdown 清单。把 1.3 同时设为旧版和新版再次比较，应显示没有文本变化。也可运行 `uv run python scripts/smoke_document_compare.py`，通过真实本地 Web 服务自动核对导入、章节结果、来源链接和 Markdown 内容。
+
 ## 文档问答与检索
 
 命令行可以对默认集合导入、检索和提问：
@@ -196,6 +209,7 @@ uv run pytest -q
 uv run python scripts/smoke_workflow.py
 uv run python scripts/faq_workflow.py
 uv run python scripts/compare_walkthrough.py
+uv run python scripts/smoke_document_compare.py
 uv run python scripts/smoke_source_compare.py
 uv run python scripts/smoke-study-cards.py
 uv run python scripts/smoke-table-explorer.py

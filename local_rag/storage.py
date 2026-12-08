@@ -581,6 +581,28 @@ class Collection:
             ).fetchone()
         return dict(row) if row is not None else None
 
+    def document_passages(self, document_id: int) -> list[Passage]:
+        """Return all extracted passages for one document in their original order."""
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            rows = connection.execute(
+                """SELECT p.id,d.title,p.content,p.location,p.page_number,p.region_json,
+                          d.path,d.file_type,d.modified_at,c.name
+                   FROM passages p JOIN documents d ON d.id=p.document_id
+                   JOIN collections c ON c.id=d.collection_id
+                   WHERE d.id=? AND d.collection_id=? ORDER BY p.id""",
+                (document_id, collection_id),
+            ).fetchall()
+        return [
+            Passage(
+                id=row["id"], document=row["title"], title=row["title"], content=row["content"],
+                location=row["location"], path=row["path"], file_type=row["file_type"],
+                modified_at=row["modified_at"], collection=row["name"],
+                page=row["page_number"], region=json.loads(row["region_json"]) if row["region_json"] else None,
+            )
+            for row in rows
+        ]
+
     def search(
         self,
         query: str,
