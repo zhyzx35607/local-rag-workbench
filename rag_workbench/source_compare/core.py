@@ -159,8 +159,8 @@ def _retrieve_for_dimension(
     indexed_ids = {passage.id for passage in indexed}
     scored: list[tuple[int, float, Passage]] = []
     for passage in document_passages:
-        content = passage.content.lower()
-        matched_terms = sum(term in content for term in terms)
+        search_text = f"{passage.location}\n{passage.content}".lower()
+        matched_terms = sum(term in search_text for term in terms)
         if matched_terms:
             scored.append((matched_terms, 1.0 if passage.id in indexed_ids else 0.0, passage))
         elif passage.id in indexed_ids:

@@ -59,14 +59,18 @@ const elements = {
   compareSourcePicker: document.querySelector('#compare-source-picker'),
   compareQuestion: document.querySelector('#compare-question'),
   compareDimensions: document.querySelector('#compare-dimensions'),
+  addCompareDimension: document.querySelector('#add-compare-dimension'),
   compareSynthesize: document.querySelector('#compare-synthesize'),
   compareButton: document.querySelector('#compare-button'),
   compareFeedback: document.querySelector('#compare-feedback'),
+  refreshComparisonMatrices: document.querySelector('#refresh-comparison-matrices'),
+  comparisonMatrixList: document.querySelector('#comparison-matrix-list'),
   comparisonResult: document.querySelector('#comparison-result'),
   compareMode: document.querySelector('#compare-mode'),
   compareNotice: document.querySelector('#compare-notice'),
   sourceComparisonTable: document.querySelector('#source-comparison-table'),
-  downloadComparison: document.querySelector('#download-comparison'),
+  downloadComparisonMarkdown: document.querySelector('#download-comparison-markdown'),
+  downloadComparisonCsv: document.querySelector('#download-comparison-csv'),
   tableUploadForm: document.querySelector('#table-upload-form'),
   tableFile: document.querySelector('#table-file'),
   tablePreviewButton: document.querySelector('#table-preview-button'),
@@ -113,7 +117,7 @@ const elements = {
 };
 
 let currentCollection = localStorage.getItem('local-rag-current-collection') || 'default';
-let currentComparisonMarkdown = '';
+let currentComparisonMatrix = null;
 let currentAnswerForExport = null;
 let comparisonBusy = false;
 let currentTableId = null;
@@ -515,11 +519,13 @@ function collectionChanged() {
   elements.compareSourcePicker.querySelectorAll('input[type="checkbox"]').forEach((input) => {
     input.checked = false;
   });
-  currentComparisonMarkdown = '';
+  currentComparisonMatrix = null;
   elements.comparisonResult.hidden = true;
-  elements.downloadComparison.disabled = true;
+  elements.downloadComparisonMarkdown.disabled = true;
+  elements.downloadComparisonCsv.disabled = true;
   elements.compareFeedback.hidden = true;
   updateCompareAvailability();
+  refreshComparisonMatrices().catch((error) => showComparisonFeedback(error.message, 'error'));
   elements.answerArea.replaceChildren();
   const answerPlaceholder = node('div', 'answer-placeholder');
   answerPlaceholder.append(
@@ -1023,6 +1029,179 @@ function renderVersionComparison(comparison) {
   elements.versionSectionList.replaceChildren(...sectionCards);
 }
 
+function comparisonDimensions() {
+  return [...elements.compareDimensions.querySelectorAll('.compare-dimension-input')]
+    .map((input) => input.value.trim())
+    .filter(Boolean);
+}
+
+function addComparisonDimension(value = '') {
+  const row = node('div', 'compare-dimension-row');
+  const input = node('input', 'compare-dimension-input');
+  input.type = 'text';
+  input.maxLength = 120;
+  input.placeholder = '例如：价格';
+  input.value = value;
+  input.setAttribute('aria-label', '比较维度');
+  const remove = node('button', 'text-button compare-remove-dimension', '删除');
+  remove.type = 'button';
+  remove.setAttribute('aria-label', value ? `删除比较维度：${value}` : '删除比较维度');
+  remove.addEventListener('click', () => row.remove());
+  row.append(input, remove);
+  elements.compareDimensions.append(row);
+  if (!value) input.focus();
+}
+
+function showComparisonFeedback(message, kind = 'success') {
+  elements.compareFeedback.textContent = message;
+  elements.compareFeedback.dataset.kind = kind;
+  elements.compareFeedback.hidden = !message;
+}
+
+function comparisonMatrixPath(id = '') {
+  const base = '/api/comparison-matrices';
+  return id ? `${base}/${encodeURIComponent(id)}` : base;
+}
+
+async function refreshComparisonMatrices(preferredId = currentComparisonMatrix?.id) {
+  elements.comparisonMatrixList.replaceChildren(node('p', 'faq-muted', '正在加载已保存的比较表…'));
+  const payload = await request(`${comparisonMatrixPath()}?collection=${encodeURIComponent(currentCollection)}`);
+  const matrices = payload.matrices || [];
+  if (!matrices.length) {
+    elements.comparisonMatrixList.replaceChildren(node('p', 'faq-muted', '此资料集中还没有已保存的比较表。'));
+    return;
+  }
+  elements.comparisonMatrixList.replaceChildren(...matrices.map((matrix) => {
+    const item = node('button', 'comparison-matrix-item');
+    item.type = 'button';
+    item.classList.toggle('is-selected', matrix.id === preferredId);
+    const documentCount = (matrix.documents || []).length;
+    const detail = `${documentCount} 份资料 · ${(matrix.dimensions || []).length} 个维度`;
+    item.append(node('strong', '', matrix.title || matrix.question || '未命名比较表'));
+    item.append(node('span', '', detail));
+    item.addEventListener('click', () => openComparisonMatrix(matrix.id));
+    return item;
+  }));
+}
+
+function comparisonOriginLabel(origin) {
+  return ({ source: '来源支持', evidence: '仅检索依据', missing: '未找到', personal: '个人补充' })[origin] || '未找到';
+}
+
+function renderComparisonMatrix(matrix) {
+  const table = node('table', 'source-comparison-grid');
+  const head = node('thead');
+  const header = node('tr');
+  header.append(node('th', '', '比较维度'));
+  (matrix.documents || []).forEach((item) => header.append(node('th', '', item.title)));
+  head.append(header);
+  const body = node('tbody');
+  (matrix.rows || []).forEach((row, dimensionIndex) => {
+    const rowElement = node('tr');
+    rowElement.append(node('th', '', row.dimension));
+    row.cells.forEach((cell) => {
+      const tableCell = node('td', 'source-comparison-cell comparison-matrix-cell');
+      const origin = cell.origin || (cell.has_evidence ? 'source' : 'missing');
+      tableCell.append(node('span', `comparison-origin comparison-origin-${origin}`, comparisonOriginLabel(origin)));
+      const answer = node('textarea', 'comparison-cell-input');
+      answer.rows = 3;
+      answer.maxLength = 10000;
+      answer.value = cell.answer || '';
+      answer.placeholder = origin === 'missing' ? '未找到，可补充个人判断' : '填写比较结论';
+      answer.setAttribute('aria-label', `${row.dimension} · ${cell.document_title || '资料'} 的比较结论`);
+      const save = node('button', 'button button-outline comparison-cell-save', '保存此格');
+      save.type = 'button';
+      save.addEventListener('click', async () => {
+        save.disabled = true;
+        save.textContent = '正在保存…';
+        try {
+          const updated = await request(`${comparisonMatrixPath(matrix.id)}/cells`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              collection: currentCollection,
+              dimension_index: dimensionIndex,
+              document_id: cell.document_id,
+              value: answer.value,
+            }),
+          });
+          currentComparisonMatrix = updated;
+          elements.compareMode.textContent = updated.mode === 'llm' ? '已配置模型生成' : '检索证据';
+          elements.compareMode.dataset.mode = updated.mode === 'llm' ? 'llm' : 'extractive';
+          elements.compareNotice.hidden = !updated.notice;
+          elements.compareNotice.textContent = updated.notice || '';
+          renderComparisonMatrix(updated);
+          await refreshComparisonMatrices(updated.id);
+          showComparisonFeedback('此格已保存。手动填写的内容会标记为个人补充。');
+        } catch (error) {
+          showComparisonFeedback(error.message, 'error');
+          save.disabled = false;
+          save.textContent = '保存此格';
+        }
+      });
+      tableCell.append(answer, save);
+      if (cell.sources?.length) {
+        const sources = node('div', 'source-comparison-citations');
+        if (origin === 'personal') {
+          sources.append(node('p', 'comparison-reference-note', '原生成依据，仅供参考，不代表个人补充有原文支持。'));
+        }
+        sources.append(...cell.sources.map((source, index) => makeSourceCard(source, true, `依据 ${index + 1}`)));
+        tableCell.append(sources);
+      }
+      rowElement.append(tableCell);
+    });
+    body.append(rowElement);
+  });
+  table.append(head, body);
+  const scroll = node('div', 'source-comparison-scroll');
+  scroll.append(table);
+  elements.sourceComparisonTable.replaceChildren(scroll);
+}
+
+function selectComparisonInputs(matrix) {
+  const wanted = new Set((matrix.documents || []).map((document) => String(document.id)));
+  elements.compareSourcePicker.querySelectorAll('input[type="checkbox"]').forEach((input) => {
+    input.checked = wanted.has(input.value);
+  });
+  elements.compareQuestion.value = matrix.question || '';
+  elements.compareDimensions.replaceChildren();
+  (matrix.dimensions || []).forEach((dimension) => addComparisonDimension(dimension));
+  updateCompareAvailability();
+}
+
+async function openComparisonMatrix(id) {
+  const collection = currentCollection;
+  showComparisonFeedback('正在打开比较表…');
+  try {
+    const matrix = await request(`${comparisonMatrixPath(id)}?collection=${encodeURIComponent(collection)}`);
+    if (collection !== currentCollection) return;
+    currentComparisonMatrix = matrix;
+    selectComparisonInputs(matrix);
+    elements.comparisonResult.hidden = false;
+    elements.compareMode.textContent = matrix.mode === 'llm' ? '已配置模型生成' : '检索证据';
+    elements.compareMode.dataset.mode = matrix.mode === 'llm' ? 'llm' : 'extractive';
+    elements.compareNotice.hidden = !matrix.notice;
+    elements.compareNotice.textContent = matrix.notice || '';
+    elements.downloadComparisonMarkdown.disabled = false;
+    elements.downloadComparisonCsv.disabled = false;
+    renderComparisonMatrix(matrix);
+    await refreshComparisonMatrices(matrix.id);
+    showComparisonFeedback('已打开已保存的比较表，可编辑单格并保存。');
+  } catch (error) {
+    showComparisonFeedback(error.message, 'error');
+  }
+}
+
+function downloadComparison(format) {
+  if (!currentComparisonMatrix) return;
+  const link = node('a');
+  link.href = `${comparisonMatrixPath(currentComparisonMatrix.id)}/export?format=${encodeURIComponent(format)}&collection=${encodeURIComponent(currentCollection)}`;
+  link.download = `资料比较表-${currentComparisonMatrix.id}.${format === 'markdown' ? 'md' : 'csv'}`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
 async function refreshDocuments() {
   const previousIds = new Set(
     [...elements.compareSourcePicker.querySelectorAll('input[type="checkbox"]:checked')]
@@ -1174,35 +1353,6 @@ elements.refreshDocumentsButton.addEventListener('click', async () => {
     showCollectionFeedback(error.message, 'error');
   }
 });
-
-function renderSourceComparison(comparison) {
-  const table = node('table', 'source-comparison-grid');
-  const head = node('thead');
-  const header = node('tr');
-  header.append(node('th', '', '比较维度'));
-  comparison.documents.forEach((item) => header.append(node('th', '', item.title)));
-  head.append(header);
-  const body = node('tbody');
-  comparison.rows.forEach((row) => {
-    const rowElement = node('tr');
-    rowElement.append(node('th', '', row.dimension));
-    row.cells.forEach((cell) => {
-      const tableCell = node('td', 'source-comparison-cell');
-      tableCell.append(node('p', cell.has_evidence ? 'source-comparison-answer' : 'source-comparison-missing', cell.answer));
-      if (cell.sources?.length) {
-        const sources = node('div', 'source-comparison-citations');
-        sources.append(...cell.sources.map((source, index) => makeSourceCard(source, true, `依据 ${index + 1}`)));
-        tableCell.append(sources);
-      }
-      rowElement.append(tableCell);
-    });
-    body.append(rowElement);
-  });
-  table.append(head, body);
-  const scroll = node('div', 'source-comparison-scroll');
-  scroll.append(table);
-  elements.sourceComparisonTable.replaceChildren(scroll);
-}
 
 elements.importForm.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -1619,6 +1769,12 @@ elements.versionComparisonBack.addEventListener('click', () => {
 });
 
 elements.compareQuestion.addEventListener('input', updateCompareAvailability);
+elements.addCompareDimension.addEventListener('click', () => addComparisonDimension());
+elements.refreshComparisonMatrices.addEventListener('click', () => {
+  refreshComparisonMatrices().catch((error) => showComparisonFeedback(error.message, 'error'));
+});
+elements.downloadComparisonMarkdown.addEventListener('click', () => downloadComparison('markdown'));
+elements.downloadComparisonCsv.addEventListener('click', () => downloadComparison('csv'));
 
 elements.compareForm.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -1626,62 +1782,48 @@ elements.compareForm.addEventListener('submit', async (event) => {
   const documentIds = [...elements.compareSourcePicker.querySelectorAll('input[type="checkbox"]:checked')]
     .map((input) => Number(input.value));
   const comparisonCollection = currentCollection;
-  const dimensions = elements.compareDimensions.value.split('\n').map((item) => item.trim()).filter(Boolean);
+  const dimensions = comparisonDimensions();
   if (comparisonBusy || !question || documentIds.length < 2 || documentIds.length > 4) return;
   comparisonBusy = true;
   setButtonBusy(elements.compareButton, true, '正在比较…');
-  currentComparisonMarkdown = '';
-  elements.downloadComparison.disabled = true;
-  elements.compareFeedback.hidden = true;
+  currentComparisonMatrix = null;
+  elements.downloadComparisonMarkdown.disabled = true;
+  elements.downloadComparisonCsv.disabled = true;
+  showComparisonFeedback('');
   elements.comparisonResult.hidden = false;
   elements.sourceComparisonTable.replaceChildren(node('div', 'loading-state', '正在按资料检索原文并生成对照表…'));
   try {
-    const comparison = await request('/api/source-compare', {
+    const comparison = await request(comparisonMatrixPath(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        collection: comparisonCollection,
         document_ids: documentIds,
         question,
         dimensions,
+        limit: 5,
         synthesize: elements.compareSynthesize.checked,
-        collection: comparisonCollection,
       }),
     });
     if (comparisonCollection !== currentCollection) return;
-    currentComparisonMarkdown = comparison.markdown || '';
-    elements.downloadComparison.disabled = !currentComparisonMarkdown;
+    currentComparisonMatrix = comparison;
+    elements.downloadComparisonMarkdown.disabled = false;
+    elements.downloadComparisonCsv.disabled = false;
     elements.compareMode.textContent = comparison.mode === 'llm' ? '已配置模型生成' : '检索证据';
     elements.compareMode.dataset.mode = comparison.mode === 'llm' ? 'llm' : 'extractive';
     elements.compareNotice.hidden = !comparison.notice;
     elements.compareNotice.textContent = comparison.notice || '';
-    renderSourceComparison(comparison);
+    renderComparisonMatrix(comparison);
+    await refreshComparisonMatrices(comparison.id);
+    showComparisonFeedback('比较表已生成并自动保存，可编辑任意单元格。');
   } catch (error) {
     elements.comparisonResult.hidden = true;
-    elements.compareFeedback.textContent = error.message;
-    elements.compareFeedback.dataset.kind = 'error';
-    elements.compareFeedback.hidden = false;
+    showComparisonFeedback(error.message, 'error');
   } finally {
     comparisonBusy = false;
     setButtonBusy(elements.compareButton, false, '开始比较');
     updateCompareAvailability();
   }
-});
-
-elements.downloadComparison.addEventListener('click', () => {
-  if (!currentComparisonMarkdown) return;
-  const markdown = currentComparisonMarkdown.replace(/\]\((\/source\/[^)]+)\)/g, (match, path) => {
-    const separator = path.includes('?') ? '&' : '?';
-    return `](${window.location.origin}${path}${path.includes('collection=') ? '' : `${separator}collection=${encodeURIComponent(currentCollection)}`})`;
-  });
-  const file = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
-  const url = URL.createObjectURL(file);
-  const link = node('a');
-  link.href = url;
-  link.download = '资料对照结果.md';
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
 elements.showWorkspaceView.addEventListener('click', () => setWorkspaceView('workspace'));
@@ -1746,6 +1888,7 @@ elements.batchExportActions.addEventListener('click', (event) => {
 });
 
 async function initializeWorkspace() {
+  ['价格', '部署方式', '服务期限'].forEach((dimension) => addComparisonDimension(dimension));
   await refreshCollections();
   collectionChanged();
   await Promise.all([refreshStatus(), refreshDocuments()]);

@@ -1,0 +1,106 @@
+from local_rag.answer import GenerationConfig
+from rag_workbench import comparison_matrices
+from rag_workbench.source_compare import core as source_compare_core
+from local_rag.ingest import import_path
+from local_rag.storage import Collection
+
+
+def test_matrix_citations_missing_cells_personal_edits_and_exports(tmp_path, monkeypatch):
+    monkeypatch.setattr(source_compare_core, "generation_config", lambda: None)
+    database_path = tmp_path / "collection.sqlite3"
+    collection = Collection(database_path)
+    documents = []
+    for name, price, deployment in (
+        ("星桥方案.md", "每席每月 128 元", "部署在客户自有机房"),
+        ("青禾方案.md", "年度采购价为 3600 元", "部署在供应商托管云端"),
+    ):
+        source = tmp_path / name
+        source.write_text(f"## 价格\n\n{price}。\n\n## 部署方式\n\n{deployment}。", encoding="utf-8")
+        import_path(collection, source)
+        documents.append(next(document["id"] for document in collection.documents() if document["title"] == name))
+
+    dimensions = ["价格", "部署方式", "服务期限"]
+    matrix = comparison_matrices.create_matrix(
+        collection,
+        documents,
+        "请对比这些方案的采购价格、部署方式和服务期限。",
+        dimensions,
+    )
+    rows = {row["dimension"]: row for row in matrix["rows"]}
+
+    assert set(rows) == set(dimensions)
+    for dimension in dimensions[:2]:
+        assert len(rows[dimension]["cells"]) == 2
+        for cell in rows[dimension]["cells"]:
+            assert cell["origin"] == "evidence"
+            assert cell["sources"]
+            for source in cell["sources"]:
+                passage = collection.passage(source["id"])
+                assert passage is not None
+                assert passage.title == cell["document_title"]
+                assert source["url"] == f"/source/{passage.id}"
+
+    missing = rows["服务期限"]["cells"]
+    assert all(cell["origin"] == "missing" for cell in missing)
+    assert all(cell["answer"] == "未找到依据" and not cell["sources"] for cell in missing)
+
+    edited = comparison_matrices.update_cell(
+        collection, matrix["id"], 2, documents[0], "服务期限由我补充为 90 天。"
+    )
+    reopened = comparison_matrices.get_matrix(Collection(database_path), matrix["id"])
+    assert edited is not None and reopened is not None
+    personal = next(cell for cell in reopened["rows"][2]["cells"] if cell["document_id"] == documents[0])
+    assert personal["answer"] == "服务期限由我补充为 90 天。"
+    assert personal["origin"] == "personal"
+    assert personal["generated_answer"] == "未找到依据"
+    assert personal["generated_origin"] == "missing"
+
+    markdown = comparison_matrices.export_markdown(reopened)
+    csv_text = comparison_matrices.export_csv(reopened)
+    assert "服务期限由我补充为 90 天。" in markdown
+    assert "个人补充" in markdown and "[1]" in markdown
+    citation = reopened["rows"][0]["cells"][0]["sources"][0]
+    expected_link = f"[[1] {citation['title']} · {citation['location']}]({citation['url']})"
+    assert expected_link in markdown
+    assert "服务期限由我补充为 90 天。" in csv_text
+    assert "个人补充" in csv_text and "[1]" in csv_text
+
+    restored = comparison_matrices.update_cell(collection, matrix["id"], 2, documents[0], "")
+    assert restored["rows"][2]["cells"][0]["origin"] == "missing"
+    assert restored["rows"][2]["cells"][0]["answer"] == "未找到依据"
+
+    evidence_only = comparison_matrices.create_matrix(
+        collection, documents, "仅查看价格原文。", ["价格"], synthesize=False
+    )
+    assert evidence_only["mode"] == "evidence"
+    assert "已关闭模型生成" in evidence_only["notice"]
+    assert all(cell["origin"] == "evidence" for cell in evidence_only["rows"][0]["cells"])
+
+
+def test_annual_price_and_undisclosed_term_do_not_support_invented_duration(tmp_path, monkeypatch):
+    collection = Collection(tmp_path / "collection.sqlite3")
+    documents = []
+    for name, text in (
+        ("未披露期限.md", "年度价格 18000 元，合同期限未披露。"),
+        ("明确期限.md", "年度价格 18000 元，合同期限为一年。"),
+    ):
+        source = tmp_path / name
+        source.write_text(text, encoding="utf-8")
+        import_path(collection, source)
+        documents.append(next(document["id"] for document in collection.documents() if document["title"] == name))
+
+    def model_response(config, question, dimensions, selected, evidence):
+        assert all(evidence["服务期限"][document_id] for document_id in documents)
+        return {"rows": [{"dimension": "服务期限", "cells": [
+            {"document_id": document_id, "answer": "服务期限为一年", "source_ids": [
+                passage.id for passage in evidence["服务期限"][document_id]
+            ]} for document_id in documents
+        ]}]}
+
+    monkeypatch.setattr(source_compare_core, "generation_config", lambda: GenerationConfig("", "", None))
+    monkeypatch.setattr(source_compare_core, "_request_model", model_response)
+    matrix = comparison_matrices.create_matrix(collection, documents, "比较服务期限", ["服务期限"])
+    missing, supported = matrix["rows"][0]["cells"]
+    assert missing["answer"] == "未找到依据" and missing["origin"] == "missing"
+    assert not missing["sources"]
+    assert supported["answer"] == "服务期限为一年" and supported["origin"] == "source"

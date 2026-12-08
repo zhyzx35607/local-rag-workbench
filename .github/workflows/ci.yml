@@ -26,6 +26,8 @@ jobs:
         run: uv pip install --python "$UV_PROJECT_ENVIRONMENT/bin/python" --reinstall --no-deps dist/*.whl
       - name: Run ingestion and citation tests
         run: uv run --no-sync pytest -q
+      - name: 验收网页比较表、来源和导出
+        run: uv run --no-sync python scripts/smoke_comparison_matrices.py
       - name: Exercise the CLI and browser workflow
         run: uv run --no-sync python scripts/smoke_workflow.py
       - name: Exercise evidence-linked FAQ workflow

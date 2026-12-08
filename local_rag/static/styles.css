@@ -536,6 +536,28 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
 .source-comparison-missing { color: #82724f; }
 .source-comparison-citations { display: flex; flex-direction: column; gap: 7px; margin-top: 10px; }
 .source-comparison-citations .source-card { width: 100%; background: #fbfcfb; }
+.comparison-intro, .comparison-reference-note { margin: 7px 0; color: #647068; font-size: 11px; line-height: 1.6; }
+.saved-comparisons { margin-bottom: 18px; }
+.compare-subheading, .comparison-summary, .comparison-downloads { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.compare-subheading h3 { margin: 0; color: #45574a; font-size: 12px; }
+.comparison-matrix-list { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.comparison-matrix-item { display: flex; flex-direction: column; gap: 5px; max-width: 100%; padding: 10px 12px; border: 1px solid #dce5dd; border-radius: 7px; background: #fff; color: #45574a; text-align: left; cursor: pointer; }
+.comparison-matrix-item strong { overflow-wrap: anywhere; font-size: 11px; }
+.comparison-matrix-item span { font-size: 10px; color: #647068; }
+.comparison-matrix-item:hover, .comparison-matrix-item.is-selected { border-color: var(--green); background: #f5f9f5; }
+.compare-dimensions { display: flex; flex-direction: column; gap: 7px; }
+.compare-dimension-row { display: flex; align-items: center; gap: 8px; }
+.compare-dimension-input { flex: 1; min-width: 0; }
+.compare-add-dimension { align-self: flex-start; }
+.comparison-origin { display: inline-block; margin-bottom: 8px; padding: 3px 7px; border-radius: 4px; background: #eaf3ec; color: #3e6247; font-size: 10px; }
+.comparison-origin-missing { background: #f6f0e3; color: #82724f; }
+.comparison-origin-personal { background: #eaf0fb; color: #3d5b8d; }
+.comparison-origin-evidence { background: #f0f2f0; color: #647068; }
+.comparison-cell-input { display: block; width: 100%; min-height: 84px; padding: 8px; resize: vertical; border: 1px solid #dce5dd; border-radius: 5px; color: #35463a; background: #fff; font: inherit; font-size: 11px; line-height: 1.6; }
+.comparison-cell-input:focus { outline: 2px solid var(--green); outline-offset: 1px; }
+.comparison-cell-save { margin-top: 7px; }
+.compare-feedback { margin: 10px 0; color: #3e6247; font-size: 11px; line-height: 1.6; }
+.compare-feedback[data-kind="error"] { color: #a74338; }
 
 .workspace-footer { display: flex; justify-content: space-between; padding: 19px 3px 0; color: #929c95; font-size: 10px; }
 .workspace-footer a { color: #68766c; text-decoration: none; }

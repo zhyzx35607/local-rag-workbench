@@ -86,6 +86,22 @@ class SourceCompareRequest(BaseModel):
     collection: str = "default"
 
 
+class ComparisonMatrixRequest(BaseModel):
+    document_ids: list[int]
+    question: str
+    dimensions: list[str] = Field(default_factory=list)
+    limit: int = 5
+    synthesize: bool = True
+    collection: str = "default"
+
+
+class ComparisonCellUpdateRequest(BaseModel):
+    dimension_index: int
+    document_id: int
+    value: str
+    collection: str = "default"
+
+
 class FaqBuildRequest(BaseModel):
     collection: str = "default"
     questions: list[str]
@@ -190,7 +206,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         try:
             return collection.for_collection(name)
         except (KeyError, ValueError) as error:
-            raise HTTPException(status_code=404, detail=f"Collection not found: {name}") from error
+            raise HTTPException(status_code=404, detail=f"未找到资料集：{name}") from error
 
     def get_table(table_id: str) -> dict[str, object]:
         table = app.state.table_uploads.get(table_id)
@@ -1097,6 +1113,95 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             )
         except ValueError as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
+
+    @app.post("/api/comparison-matrices")
+    def create_comparison_matrix(request: ComparisonMatrixRequest) -> dict[str, object]:
+        from rag_workbench.comparison_matrices import create_matrix
+
+        try:
+            return create_matrix(
+                get_collection(request.collection),
+                request.document_ids,
+                request.question,
+                dimensions=request.dimensions or None,
+                limit=request.limit,
+                synthesize=request.synthesize,
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        except RuntimeError as error:
+            raise HTTPException(status_code=502, detail=str(error)) from error
+
+    @app.get("/api/comparison-matrices")
+    def comparison_matrices(name: str = Query(default="default", alias="collection")) -> dict[str, object]:
+        from rag_workbench.comparison_matrices import list_matrices
+
+        return {"matrices": list_matrices(get_collection(name))}
+
+    @app.get("/api/comparison-matrices/{matrix_id}")
+    def read_comparison_matrix(
+        matrix_id: str, name: str = Query(default="default", alias="collection")
+    ) -> dict[str, object]:
+        from rag_workbench.comparison_matrices import get_matrix
+
+        matrix = get_matrix(get_collection(name), matrix_id)
+        if matrix is None:
+            raise HTTPException(status_code=404, detail="未找到这张比较表")
+        return matrix
+
+    @app.patch("/api/comparison-matrices/{matrix_id}/cells")
+    def update_comparison_matrix_cell(
+        matrix_id: str, request: ComparisonCellUpdateRequest
+    ) -> dict[str, object]:
+        from rag_workbench.comparison_matrices import update_cell
+
+        try:
+            matrix = update_cell(
+                get_collection(request.collection),
+                matrix_id,
+                request.dimension_index,
+                request.document_id,
+                request.value,
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        if matrix is None:
+            raise HTTPException(status_code=404, detail="未找到这张比较表")
+        return matrix
+
+    @app.get("/api/comparison-matrices/{matrix_id}/export")
+    def export_comparison_matrix(
+        matrix_id: str,
+        request: Request,
+        format: str = "markdown",
+        name: str = Query(default="default", alias="collection"),
+    ) -> Response:
+        from rag_workbench.comparison_matrices import export_csv, export_markdown, get_matrix
+
+        matrix = get_matrix(get_collection(name), matrix_id)
+        if matrix is None:
+            raise HTTPException(status_code=404, detail="未找到这张比较表")
+        if format == "markdown":
+            content = export_markdown(matrix, str(request.base_url))
+            filename = f"比较表-{matrix_id}.md"
+            media_type = "text/markdown; charset=utf-8"
+            fallback = f"comparison-matrix-{matrix_id}.md"
+        elif format == "csv":
+            content = export_csv(matrix, str(request.base_url))
+            filename = f"比较表-{matrix_id}.csv"
+            media_type = "text/csv; charset=utf-8"
+            fallback = f"comparison-matrix-{matrix_id}.csv"
+        else:
+            raise HTTPException(status_code=400, detail="导出格式须为 markdown 或 csv")
+        disposition = (
+            f'attachment; filename="{fallback}"; '
+            f"filename*=UTF-8''{quote(filename, safe='')}"
+        )
+        return Response(
+            content=content,
+            media_type=media_type,
+            headers={"Content-Disposition": disposition},
+        )
 
     @app.get("/source/{passage_id}", response_class=HTMLResponse, include_in_schema=False)
     def source(passage_id: int, name: str = Query(default="default", alias="collection")) -> HTMLResponse:

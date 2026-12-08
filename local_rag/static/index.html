@@ -573,6 +573,16 @@
           <div>
             <p class="eyebrow">资料对照</p>
             <h2 id="compare-title">对照比较</h2>
+            <p class="comparison-intro">生成的比较表会自动保存。每格保留原文依据；手动填写的内容会标记为个人补充。</p>
+          </div>
+        </div>
+        <div class="saved-comparisons">
+          <div class="compare-subheading">
+            <h3>已保存的比较表</h3>
+            <button id="refresh-comparison-matrices" class="text-button" type="button">刷新</button>
+          </div>
+          <div id="comparison-matrix-list" class="comparison-matrix-list" aria-live="polite">
+            <p class="faq-muted">正在加载已保存的比较表…</p>
           </div>
         </div>
         <form id="compare-form" class="compare-form">
@@ -587,8 +597,9 @@
             <input id="compare-question" name="question" type="text" placeholder="例如：这些方案的费用和限制有什么不同？" required>
           </div>
           <div class="compare-field">
-            <label for="compare-dimensions">比较维度 <span>每行一个维度，可自行调整；留空使用默认维度</span></label>
-            <textarea id="compare-dimensions" name="dimensions" rows="3" placeholder="费用&#10;限制&#10;适用范围"></textarea>
+            <span class="compare-label">比较维度 <span>可增加或删除维度</span></span>
+            <div id="compare-dimensions" class="compare-dimensions" aria-label="比较维度"></div>
+            <button id="add-compare-dimension" class="button button-outline compare-add-dimension" type="button">添加维度</button>
           </div>
           <div class="compare-question-row">
             <button class="button button-green" id="compare-button" type="submit" disabled>
@@ -607,7 +618,10 @@
               <span class="answer-mode" id="compare-mode"></span>
               <p class="answer-notice" id="compare-notice" hidden></p>
             </div>
-            <button class="button button-outline" id="download-comparison" type="button">导出含引用的 Markdown</button>
+            <div class="comparison-downloads">
+              <button class="button button-outline" id="download-comparison-markdown" type="button">下载 Markdown</button>
+              <button class="button button-outline" id="download-comparison-csv" type="button">下载 CSV</button>
+            </div>
           </div>
           <div class="source-comparison-table" id="source-comparison-table">
           </div>
