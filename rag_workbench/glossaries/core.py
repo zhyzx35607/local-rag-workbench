@@ -394,6 +394,41 @@ def _normalize_entry(entry: Mapping[str, Any], collection: str) -> dict[str, Any
     }
 
 
+def _verified_candidate(collection: Collection, entry: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep only evidence that still matches the selected source passages."""
+    normalized = _normalize_entry(entry, collection.collection_name)
+    verified_sources: list[dict[str, Any]] = []
+    definitions: list[dict[str, Any]] = []
+    term_key = _term_key(normalized["term"])
+
+    for source in normalized["sources"]:
+        try:
+            passage = collection.passage(int(source.get("id")))
+        except (TypeError, ValueError):
+            continue
+        if passage is None:
+            continue
+        excerpt = str(source.get("excerpt") or "").strip()
+        if excerpt not in _sentences(passage.content):
+            continue
+        if term_key not in {_term_key(term) for term in _terms_in_sentence(excerpt)}:
+            continue
+
+        verified_sources.append(_source_for_passage(passage, excerpt, collection.collection_name))
+        definition = _explicit_definition(excerpt)
+        if definition and _term_key(definition[0]) == term_key:
+            item = {"text": definition[1], "source_id": passage.id}
+            if item not in definitions:
+                definitions.append(item)
+
+    normalized["sources"] = verified_sources
+    normalized["excerpt"] = verified_sources[0]["excerpt"] if verified_sources else ""
+    normalized["source_definitions"] = definitions
+    normalized["source_definition"] = definitions[0]["text"] if definitions else ""
+    normalized["source_definition_status"] = "source_defined" if definitions else "not_in_source"
+    return normalized
+
+
 def create_glossary(
     collection: Collection, title: str, entries: list[Mapping[str, Any]] | None = None
 ) -> dict[str, Any]:
@@ -409,7 +444,9 @@ def create_glossary(
             (glossary_id, collection_id, title),
         )
         for position, entry in enumerate(entries or []):
-            _insert_entry(connection, glossary_id, position, _normalize_entry(entry, collection.collection_name))
+            verified = _verified_candidate(collection, entry)
+            verified["explanation_origin"] = "user_added" if verified["explanation"] else ""
+            _insert_entry(connection, glossary_id, position, verified)
         connection.commit()
         result = _read_glossary(connection, glossary_id, collection.collection_name)
     assert result is not None
@@ -443,8 +480,9 @@ def add_entry(collection: Collection, glossary_id: str, entry: Mapping[str, Any]
     normalized["source_definition"] = ""
     normalized["source_definition_status"] = "not_in_source"
     normalized["source_definitions"] = []
-    if normalized["explanation"]:
-        normalized["explanation_origin"] = "user_added"
+    normalized["excerpt"] = ""
+    normalized["sources"] = []
+    normalized["explanation_origin"] = "user_added" if normalized["explanation"] else ""
     with _connect(collection.database_path) as connection:
         _glossary_id(connection, glossary_id, collection.collection_name)
         position = connection.execute(
@@ -595,7 +633,11 @@ def export_markdown(glossary: Mapping[str, Any]) -> str:
             lines.extend((f"**别名：** {', '.join(aliases)}", ""))
         explanation = str(entry.get("explanation") or "").strip()
         if explanation:
-            origin = "用户补充" if entry.get("explanation_origin") in {"user_added", "user_edited"} else "补充解释"
+            origin = {
+                "user_added": "用户补充",
+                "user_edited": "用户补充",
+                "model_generated": "模型补充",
+            }.get(entry.get("explanation_origin"), "补充解释")
             lines.extend((f"**{origin}：** {explanation}", ""))
         definition = str(entry.get("source_definition") or "").strip()
         if entry.get("source_definition_status") == "source_defined" and definition:
@@ -635,7 +677,11 @@ def export_csv(glossary: Mapping[str, Any]) -> str:
             "术语": entry.get("term", ""),
             "别名": "; ".join(str(item) for item in entry.get("aliases", [])),
             "解释": entry.get("explanation", ""),
-            "解释来源": {"user_added": "用户补充", "user_edited": "用户修改"}.get(entry.get("explanation_origin"), ""),
+            "解释来源": {
+                "user_added": "用户补充",
+                "user_edited": "用户修改",
+                "model_generated": "模型补充",
+            }.get(entry.get("explanation_origin"), ""),
             "原文明确定义": entry.get("source_definition", "") if entry.get("source_definition_status") == "source_defined" else "",
             "原文定义状态": "原文有明确定义" if entry.get("source_definition_status") == "source_defined" else "原文未定义",
             "原文摘句": entry.get("excerpt", ""),

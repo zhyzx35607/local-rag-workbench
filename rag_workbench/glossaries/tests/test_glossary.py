@@ -34,6 +34,22 @@ def test_extracted_terms_keep_evidence_through_edits_merge_and_exports(tmp_path)
     assert expanded["sources"][0]["location"]
     assert expanded["sources"][0]["url"].startswith("/source/")
 
+    forged = {
+        **rag,
+        "explanation": "未通过模型端点生成的解释",
+        "explanation_origin": "model_generated",
+        "source_definition": "这段文字并不存在于资料中",
+        "source_definition_status": "source_defined",
+        "excerpt": "伪造的原文摘句",
+        "sources": [{**rag["sources"][0], "url": "https://example.invalid/"}],
+    }
+    checked = create_glossary(collection, "来源核验", [forged])["entries"][0]
+    assert checked["source_definition_status"] == "not_in_source"
+    assert not checked["source_definition"]
+    assert checked["excerpt"] == rag["sources"][0]["excerpt"]
+    assert checked["sources"][0]["url"].startswith("/source/")
+    assert checked["explanation_origin"] == "user_added"
+
     glossary = create_glossary(collection, "检索技术术语", [expanded, rag])
     rag_entry = next(item for item in glossary["entries"] if item["term"] == "RAG")
     rag_entry = update_entry(collection, glossary["id"], rag_entry["id"], {"explanation": "检索增强生成的缩写"})
@@ -50,5 +66,6 @@ def test_extracted_terms_keep_evidence_through_edits_merge_and_exports(tmp_path)
     markdown = export_markdown(reopened)
     csv_text = export_csv(reopened)
     assert "原文未定义" in markdown and "用户补充" in markdown
+    assert "模型补充" not in markdown
     assert "原文有明确定义" in csv_text and "检索增强生成的缩写" in csv_text
     assert merged["explanation"] in markdown and merged["explanation"] in csv_text
