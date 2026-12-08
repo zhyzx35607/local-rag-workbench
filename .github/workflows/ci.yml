@@ -23,7 +23,7 @@ jobs:
       - name: Build wheel
         run: uv build
       - name: Install built wheel
-        run: uv pip install --python "$UV_PROJECT_ENVIRONMENT/bin/python" --reinstall dist/*.whl
+        run: uv pip install --python "$UV_PROJECT_ENVIRONMENT/bin/python" --reinstall --no-deps dist/*.whl
       - name: Run ingestion and citation tests
         run: uv run --no-sync pytest -q
       - name: Exercise the CLI and browser workflow

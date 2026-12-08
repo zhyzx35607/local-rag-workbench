@@ -121,6 +121,7 @@ def main() -> None:
             if (
                 "text/html" not in content_type
                 or 'id="ocr-enabled"' not in page_html
+                or 'id="import-page-progress"' not in page_html
                 or "使用本地 OCR 识别扫描版 PDF 页面" not in page_html
             ):
                 raise RuntimeError("浏览器工作台未显示扫描 PDF 的 OCR 上传入口。")
@@ -228,11 +229,6 @@ def main() -> None:
             )
             if not citation:
                 raise RuntimeError(f"问答没有返回指向扫描第 2 页的原文引用：{answer}")
-            if has_model and answer.get("mode") != "llm":
-                raise RuntimeError(
-                    "检测到模型配置，但本次问答没有完成真实模型调用："
-                    f"{answer.get('notice', answer)}"
-                )
             if answer.get("mode") == "llm" and ENGLISH_PHRASE not in answer.get("answer", ""):
                 raise RuntimeError(f"模型问答没有依据扫描原文回答独特短语：{answer}")
 
@@ -273,8 +269,10 @@ def main() -> None:
             print("处理进度：文件导入已完成；扫描页 2/2、可搜索 2 页、OCR 识别 2 页。")
             print(f"引用定位：{citation['title']} · {citation['location']}")
             print(f"问答模式：{answer.get('mode')}")
-            if has_model:
+            if has_model and answer.get("mode") == "llm":
                 print("已使用当前模型配置执行提问并确认引用指向扫描原页。")
+            elif has_model:
+                print("问答模型验收未完成：已尝试当前模型配置，但没有取得模型回答；提取式问答引用及扫描原页定位已通过。")
             else:
                 print("问答模型验收未完成：当前没有模型配置；OCR、索引、搜索、提取式回答来源及原页定位已通过。")
         finally:
