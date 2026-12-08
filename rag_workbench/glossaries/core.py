@@ -450,7 +450,7 @@ def add_entry(collection: Collection, glossary_id: str, entry: Mapping[str, Any]
         position = connection.execute(
             "SELECT COALESCE(MAX(position), -1)+1 FROM glossary_entries WHERE glossary_id=?", (glossary_id,)
         ).fetchone()[0]
-        entry_id = _insert_entry(connection, glossary_id, int(position), normalized)
+        _insert_entry(connection, glossary_id, int(position), normalized)
         connection.execute("UPDATE glossaries SET updated_at=CURRENT_TIMESTAMP WHERE id=?", (glossary_id,))
         connection.commit()
         return _read_glossary(connection, glossary_id, collection.collection_name)["entries"][-1]
