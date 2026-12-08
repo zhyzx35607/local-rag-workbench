@@ -214,7 +214,14 @@ uv run rag-workbench serve
 
 打开 `http://127.0.0.1:8000` 并切换到 `glossary-demo`，进入“术语表”后选择要整理的资料，点击“生成候选”，勾选需要保留的词条并创建术语表。也可手动新增术语。打开条目后可编辑解释并保存；重新打开术语表会保留修改。搜索词条可定位术语，合并重复条目后，点击原文摘句或来源链接会在阅读器中打开对应资料位置。Markdown 与 CSV 导出会包含当前页面中的术语和编辑内容。
 
-`examples/glossaries/检索与来源定位技术说明.md` 是原创中英混合技术资料，其中 RAG、Embedding、OCR 等术语有明确释义，其他词语可用于检查系统是否将上下文提及误当作原文定义。运行 `uv run python scripts/smoke_glossaries.py` 可验证真实上传、候选整理、编辑与重新打开、来源定位及导出流程。
+`examples/glossaries/检索与来源定位技术说明.md` 是原创中英混合技术资料，其中 RAG、Embedding、OCR 等术语有明确释义，其他词语可用于检查系统是否将上下文提及误当作原文定义。首次运行浏览器验收前安装 Chromium，再执行精简的真实界面冒烟流程：
+
+```sh
+uv run playwright install chromium
+uv run python scripts/smoke_glossaries.py
+```
+
+脚本通过浏览器上传资料，检查候选词条的保留与排除、编辑释义后的持久化、来源跳转，以及 Markdown 和 CSV 下载。
 
 ## 常见问题手册
 
