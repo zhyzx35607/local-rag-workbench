@@ -100,6 +100,7 @@ def _add_origins(matrix: dict[str, Any]) -> None:
             answer = str(cell.get("answer", "")).strip()
             if not answer or NO_EVIDENCE in answer or not cell.get("sources"):
                 origin = "missing"
+                cell["sources"] = []
             else:
                 origin = "source" if synthesized else "evidence"
             cell["generated_answer"] = answer if answer else NO_EVIDENCE

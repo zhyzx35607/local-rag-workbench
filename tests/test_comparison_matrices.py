@@ -149,6 +149,49 @@ def test_matrix_citations_missing_cells_personal_edits_and_exports(tmp_path, mon
     assert all(cell["origin"] == "evidence" for cell in evidence_only["rows"][0]["cells"])
 
 
+def test_unverified_model_answer_does_not_keep_retrieved_sources(tmp_path, monkeypatch):
+    collection = Collection(tmp_path / "collection.sqlite3")
+    source = tmp_path / "价格方案.md"
+    other_source = tmp_path / "部署方案.md"
+    source.write_text("## 价格\n\n标准版每年采购价为 18000 元。", encoding="utf-8")
+    other_source.write_text("支持本地部署。", encoding="utf-8")
+    import_path(collection, source)
+    import_path(collection, other_source)
+    document_ids = [document["id"] for document in collection.documents()]
+    document_id = document_ids[0]
+
+    def model_response(config, question, dimensions, selected, evidence):
+        assert evidence["价格"][document_id]
+        return {
+            "rows": [
+                {
+                    "dimension": "价格",
+                    "cells": [
+                        {
+                            "document_id": document_id,
+                            "answer": "未找到依据",
+                            "source_ids": [],
+                        }
+                    ],
+                }
+            ]
+        }
+
+    monkeypatch.setattr(
+        source_compare_core, "generation_config", lambda: GenerationConfig("", "", None)
+    )
+    monkeypatch.setattr(source_compare_core, "_request_model", model_response)
+    matrix = comparison_matrices.create_matrix(
+        collection, document_ids, "比较价格", ["价格"]
+    )
+    cell = matrix["rows"][0]["cells"][0]
+
+    assert cell["has_evidence"] is True
+    assert cell["answer"] == "未找到依据"
+    assert cell["origin"] == "missing"
+    assert cell["sources"] == []
+
+
 def test_annual_price_and_undisclosed_term_do_not_support_invented_duration(tmp_path, monkeypatch):
     collection = Collection(tmp_path / "collection.sqlite3")
     documents = []
