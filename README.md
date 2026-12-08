@@ -111,7 +111,7 @@ rag-workbench study export DECK_ID --collection demo --format markdown --out ref
 
 ## 扫描 PDF 与 OCR
 
-扫描 PDF 会沿用 PDF 文字提取，并只对没有文字层的页面运行本机 Tesseract OCR。上传时勾选“识别扫描页面”，文件列表会显示逐页进度和可搜索页数。识别结果会按原始页码写入同一全文索引；搜索和问答引用可打开对应扫描页，并在“扫描页预览”和“识别文字”之间切换核对。中英混排资料需要安装 `eng` 与 `chi_sim` 语言数据。
+扫描 PDF 会沿用 PDF 文字提取，只对没有文字层的页面运行本机 Tesseract OCR。导入面板勾选“使用本地 OCR 识别扫描版 PDF 页面”即可识别中文和英文。处理提示会显示正在识别的页码、可搜索页数和已识别页数，资料列表会显示总页数、可搜索页数与 OCR 页数。识别结果按原始页码写入同一全文索引；搜索结果和问答引用可打开对应扫描页，并在“扫描页预览”和“识别文字”之间切换核对。OCR 在本机运行，无需云端或付费 OCR 服务。中英混排资料需要安装 `eng` 与 `chi_sim` 语言数据。
 
 先安装免费的 Tesseract 和中英语言数据，再安装项目 OCR 依赖。Debian 或 Ubuntu 可运行：
 
@@ -120,13 +120,19 @@ sudo apt install tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim
 uv sync --extra ocr
 ```
 
-macOS 可运行 `brew install tesseract`，并从 [Tesseract 官方简体中文语言包](https://github.com/tesseract-ocr/tessdata_fast/blob/main/chi_sim.traineddata)下载 `chi_sim.traineddata`，放入 Tesseract 的 `tessdata` 目录。Windows 可安装 Tesseract OCR，将程序目录加入 `PATH`，并把同一语言包放入 `tessdata` 目录。运行 `tesseract --list-langs`，确认输出同时包含 `eng` 和 `chi_sim`。随后启动工作台：
+macOS 可运行 `brew install tesseract`，并从 [Tesseract 官方简体中文语言包](https://github.com/tesseract-ocr/tessdata_fast/blob/main/chi_sim.traineddata)下载 `chi_sim.traineddata`，放入 Tesseract 的 `tessdata` 目录。Windows 可安装 Tesseract OCR，将程序目录加入 `PATH`，并把同一语言包放入 `tessdata` 目录。运行 `tesseract --list-langs`，确认输出同时包含 `eng` 和 `chi_sim`。OCR CLI 的简体中文帮助可用以下命令查看：
+
+```sh
+uv run rag-workbench-ocr --help
+```
+
+随后启动工作台：
 
 ```sh
 uv run rag-workbench serve
 ```
 
-也可以从命令行识别 PDF 并加入资料集：
+也可以从命令行识别 PDF 并加入资料集。命令会显示中文文件进度和逐页 OCR 进度：
 
 ```sh
 uv run rag-workbench-ocr ingest examples/ocr_ingest/scanned-manual.pdf --collection ocr-demo

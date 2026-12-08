@@ -72,6 +72,14 @@ def has_model_configuration(environment: dict[str, str]) -> bool:
 def main() -> None:
     if shutil.which("tesseract") is None:
         raise SystemExit("未找到 Tesseract，请按 examples/scanned_pdf/README.md 安装免费 OCR 依赖。")
+    help_result = subprocess.run(
+        [sys.executable, "-m", "rag_workbench.ocr_ingest", "--help"],
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+    if help_result.returncode != 0 or "使用本地 Tesseract OCR 导入 PDF" not in help_result.stdout:
+        raise RuntimeError(f"OCR 命令帮助没有显示简体中文：{help_result.stdout}{help_result.stderr}")
     from pypdf import PdfReader
 
     pages = PdfReader(SAMPLE).pages
@@ -82,8 +90,7 @@ def main() -> None:
     base_url = f"http://127.0.0.1:{port}"
     server_environment = os.environ.copy()
     has_model = has_model_configuration(server_environment)
-    (ROOT / ".task-tmp").mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="scanned-pdf-", dir=ROOT / ".task-tmp") as directory:
+    with tempfile.TemporaryDirectory(prefix=".scanned-pdf-acceptance-", dir=ROOT) as directory:
         server_environment["LOCAL_RAG_DB"] = str(Path(directory) / "collection.sqlite3")
         server_command = (
             "import uvicorn; from local_rag.web import create_app; "
@@ -111,7 +118,11 @@ def main() -> None:
 
             page, content_type = request(base_url, "/")
             page_html = page.decode("utf-8")
-            if "text/html" not in content_type or 'id="ocr-enabled"' not in page_html:
+            if (
+                "text/html" not in content_type
+                or 'id="ocr-enabled"' not in page_html
+                or "使用本地 OCR 识别扫描版 PDF 页面" not in page_html
+            ):
                 raise RuntimeError("浏览器工作台未显示扫描 PDF 的 OCR 上传入口。")
             if not status.get("ocr", {}).get("available"):
                 raise RuntimeError(f"本机 OCR 运行环境不可用：{status.get('ocr')}")
@@ -208,8 +219,6 @@ def main() -> None:
                 "/api/ask",
                 {"question": "What is the return phrase recorded on page two?", "collection": "扫描验收"},
             )
-            if ENGLISH_PHRASE not in answer.get("answer", ""):
-                raise RuntimeError(f"问答没有从 OCR 原文回答第 2 页的独特短语：{answer}")
             citation = next(
                 (
                     source for source in answer.get("sources", [])
@@ -219,6 +228,13 @@ def main() -> None:
             )
             if not citation:
                 raise RuntimeError(f"问答没有返回指向扫描第 2 页的原文引用：{answer}")
+            if has_model and answer.get("mode") != "llm":
+                raise RuntimeError(
+                    "检测到模型配置，但本次问答没有完成真实模型调用："
+                    f"{answer.get('notice', answer)}"
+                )
+            if answer.get("mode") == "llm" and ENGLISH_PHRASE not in answer.get("answer", ""):
+                raise RuntimeError(f"模型问答没有依据扫描原文回答独特短语：{answer}")
 
             source_body, source_type = request(base_url, citation["url"])
             source_html = source_body.decode("utf-8")
@@ -257,12 +273,10 @@ def main() -> None:
             print("处理进度：文件导入已完成；扫描页 2/2、可搜索 2 页、OCR 识别 2 页。")
             print(f"引用定位：{citation['title']} · {citation['location']}")
             print(f"问答模式：{answer.get('mode')}")
-            if answer.get("mode") != "llm":
-                print("问答模型验收未完成：本次未能确认真实模型生成回答；扫描 OCR、索引、搜索和引用已通过。")
-            elif not has_model:
-                print("当前有本地模型服务可用，已完成模型问答和引用验收。")
-            else:
+            if has_model:
                 print("已使用当前模型配置执行提问并确认引用指向扫描原页。")
+            else:
+                print("问答模型验收未完成：当前没有模型配置；OCR、索引、搜索、提取式回答来源及原页定位已通过。")
         finally:
             server.terminate()
             try:

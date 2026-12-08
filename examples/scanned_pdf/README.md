@@ -5,7 +5,7 @@
 - 第 1 页为入站记录，包含 `CEDAR-RIVER-318`。
 - 第 2 页为归航记录，包含独特英文短语 **LANTERN-QUARTZ-742**，以及用于验证中文检索的“校验短语”。
 
-启动工作台，选择此 PDF 并勾选“识别扫描页面（OCR）”。处理完成后，资料列表应显示 **可搜索 2 / 2 页**。搜索 `LANTERN-QUARTZ-742`，点击结果应打开第 2 页；切换“识别文字”可与原扫描图核对。
+启动工作台，导入此 PDF 并保持“使用本地 OCR 识别扫描版 PDF 页面”选中。处理完成后，资料列表应显示 **可搜索 2/2 页 · OCR 2 页**。搜索 `LANTERN-QUARTZ-742`，点击结果应打开第 2 页；在“扫描页预览”和“识别文字”之间切换，可核对扫描图与识别结果。
 
 安装 OCR 的免费依赖与语言包后，可运行完整验收：
 
@@ -13,9 +13,10 @@
 uv run python scripts/smoke_scanned_pdf.py
 ```
 
-若需重新生成样例，安装项目 OCR 依赖，并指定支持简体中文的字体：
+若需重新生成样例，安装项目 OCR 依赖和支持简体中文的字体，并指定字体文件：
 
 ```sh
+sudo apt install fonts-wqy-zenhei
 python scripts/generate_scanned_pdf.py --font /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc
 ```
 
