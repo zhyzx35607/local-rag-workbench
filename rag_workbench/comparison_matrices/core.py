@@ -14,84 +14,14 @@ from urllib.parse import urlsplit
 
 from local_rag.storage import Collection
 from rag_workbench.source_compare import compare_sources
-from rag_workbench.source_compare.core import NO_EVIDENCE
+from rag_workbench.source_compare.core import (
+    NO_EVIDENCE,
+    _duration_values,
+    _supported_service_durations,
+)
 
 
 _SERVICE_DURATION_DIMENSION = re.compile(r"服务期限|服务期|合同期限|合同期|订阅期限|订阅期|服务有效期")
-_SERVICE_DURATION_LABEL = r"(?:服务(?:保障)?|合同|订阅|授权|许可|使用|维保|试用|质保)(?:期限|期|有效期|持续至|至)"
-_SERVICE_DURATION_VALUE = r"(?:\d{1,4}|[一二三四五六七八九十百千万两零〇]+)\s*(?:年|个?月|天|日)"
-_SERVICE_DURATION_DATE = r"20\d{2}\s*年\s*\d{1,2}\s*月(?:\s*\d{1,2}\s*[日号]?)?"
-_SERVICE_DURATION_EVIDENCE = re.compile(
-    rf"(?:{_SERVICE_DURATION_LABEL}.{{0,12}}(?:{_SERVICE_DURATION_VALUE}|{_SERVICE_DURATION_DATE})|"
-    rf"{_SERVICE_DURATION_VALUE}.{{0,6}}{_SERVICE_DURATION_LABEL})"
-)
-_UNDISCLOSED_SERVICE_DURATION = re.compile(r"未披露|未提供|未约定|未说明|暂无|不详|以合同为准")
-_DURATION_MENTION = re.compile(
-    rf"(?P<date>{_SERVICE_DURATION_DATE})|"
-    rf"(?P<number>\d{{1,4}}|[一二三四五六七八九十百千万两零〇]+)\s*(?P<unit>年|个?月|天|日)"
-)
-_CHINESE_DIGITS = {
-    "零": 0,
-    "〇": 0,
-    "一": 1,
-    "二": 2,
-    "两": 2,
-    "三": 3,
-    "四": 4,
-    "五": 5,
-    "六": 6,
-    "七": 7,
-    "八": 8,
-    "九": 9,
-}
-_CHINESE_UNITS = {"十": 10, "百": 100, "千": 1000}
-
-
-def _number_value(value: str) -> int:
-    if value.isdigit():
-        return int(value)
-    if all(character in _CHINESE_DIGITS for character in value):
-        digits = "".join(str(_CHINESE_DIGITS[character]) for character in value)
-        return int(digits)
-
-    total = section = current = 0
-    for character in value:
-        if character in _CHINESE_DIGITS:
-            current = _CHINESE_DIGITS[character]
-        elif character in _CHINESE_UNITS:
-            section += (current or 1) * _CHINESE_UNITS[character]
-            current = 0
-        elif character == "万":
-            total += (section + current) * 10_000
-            section = current = 0
-    return total + section + current
-
-
-def _duration_values(text: str) -> set[tuple[str, int | str]]:
-    values = set()
-    for match in _DURATION_MENTION.finditer(text):
-        if match["date"]:
-            values.add(("date", re.sub(r"\s+", "", match["date"])))
-            continue
-        number = _number_value(match["number"])
-        unit = match["unit"]
-        if unit == "年":
-            values.add(("months", number * 12))
-        elif unit.endswith("月"):
-            values.add(("months", number))
-        else:
-            values.add(("days", number))
-    return values
-
-
-def _supported_service_durations(excerpt: str) -> set[tuple[str, int | str]]:
-    values = set()
-    for sentence in re.split(r"[。；;,，\n]+", excerpt):
-        if _UNDISCLOSED_SERVICE_DURATION.search(sentence):
-            continue
-        for match in _SERVICE_DURATION_EVIDENCE.finditer(sentence):
-            values.update(_duration_values(match.group(0)))
-    return values
 
 
 def _now() -> str:

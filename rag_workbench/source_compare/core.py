@@ -37,6 +37,34 @@ _MONEY_TEXT = re.compile(
     r"[数几若干上近余\d,一二三四五六七八九十百千万亿两零〇]+(?:\.\d+)?\s*(?:元|块|美元|美金|人民币))",
     flags=re.IGNORECASE,
 )
+_SERVICE_DURATION_LABEL = r"(?:服务(?:保障)?|合同|订阅|授权|许可|使用|维保|试用|质保)(?:期限|期|有效期|持续至|至)"
+_DURATION_COMPONENT = r"(?:\d{1,4}|[一二三四五六七八九十百千万两零〇]+)\s*(?:年|个?月|天|日)"
+_SERVICE_DURATION_VALUE = rf"{_DURATION_COMPONENT}(?:\s*(?:又|零|和)?\s*{_DURATION_COMPONENT})*"
+_SERVICE_DURATION_DATE = r"20\d{2}\s*年\s*\d{1,2}\s*月(?:\s*\d{1,2}\s*[日号]?)?"
+_SERVICE_DURATION_EVIDENCE = re.compile(
+    rf"(?:{_SERVICE_DURATION_LABEL}.{{0,12}}(?:{_SERVICE_DURATION_VALUE}|{_SERVICE_DURATION_DATE})|"
+    rf"{_SERVICE_DURATION_VALUE}.{{0,6}}{_SERVICE_DURATION_LABEL})"
+)
+_UNDISCLOSED_SERVICE_DURATION = re.compile(r"未披露|未提供|未约定|未说明|暂无|不详|以合同为准")
+_DURATION_MENTION = re.compile(
+    rf"(?P<date>{_SERVICE_DURATION_DATE})|"
+    r"(?P<number>\d{1,4}|[一二三四五六七八九十百千万两零〇]+)\s*(?P<unit>年|个?月|天|日)"
+)
+_CHINESE_DIGITS = {
+    "零": 0,
+    "〇": 0,
+    "一": 1,
+    "二": 2,
+    "两": 2,
+    "三": 3,
+    "四": 4,
+    "五": 5,
+    "六": 6,
+    "七": 7,
+    "八": 8,
+    "九": 9,
+}
+_CHINESE_UNITS = {"十": 10, "百": 100, "千": 1000}
 _FREE_CHARGE = re.compile(
     r"免费|不收费|无需.{0,4}付费|无需.{0,4}费用|免收.{0,3}费|"
     r"不收取.{0,3}费|免缴|免除费用|零费用|零收费|无.{0,3}费用"
@@ -48,6 +76,98 @@ _DIMENSION_TERMS = {
     "期限": {"期限", "有效期", "到期", "天", "年", "月", "期限"},
     "支持": {"支持", "客服", "服务", "响应", "维护", "保障", "工作日", "小时"},
 }
+
+
+def _number_value(value: str) -> int:
+    if value.isdigit():
+        return int(value)
+    if all(character in _CHINESE_DIGITS for character in value):
+        digits = "".join(str(_CHINESE_DIGITS[character]) for character in value)
+        return int(digits)
+
+    total = section = current = 0
+    for character in value:
+        if character in _CHINESE_DIGITS:
+            current = _CHINESE_DIGITS[character]
+        elif character in _CHINESE_UNITS:
+            section += (current or 1) * _CHINESE_UNITS[character]
+            current = 0
+        elif character == "万":
+            total += (section + current) * 10_000
+            section = current = 0
+    return total + section + current
+
+
+def _duration_values(text: str) -> set[tuple[str, int | str]]:
+    values = set()
+    matches = list(_DURATION_MENTION.finditer(text))
+    index = 0
+    while index < len(matches):
+        match = matches[index]
+        if match["date"]:
+            values.add(("date", re.sub(r"\s+", "", match["date"])))
+            index += 1
+            continue
+
+        months = days = 0
+        while index < len(matches):
+            match = matches[index]
+            if match["date"]:
+                break
+            number = _number_value(match["number"])
+            unit = match["unit"]
+            if unit == "年":
+                months += number * 12
+            elif unit.endswith("月"):
+                months += number
+            else:
+                days += number
+            index += 1
+            if index == len(matches):
+                break
+            separator = text[match.end():matches[index].start()]
+            if not re.fullmatch(r"\s*(?:(?:又|零|和)\s*)?", separator):
+                break
+        if months:
+            values.add(("months", months))
+        if days:
+            values.add(("days", days))
+    return values
+
+
+def _supported_service_durations(excerpt: str) -> set[tuple[str, int | str]]:
+    values = set()
+    for sentence in re.split(r"[。；;,，\n]+", excerpt):
+        if _UNDISCLOSED_SERVICE_DURATION.search(sentence):
+            continue
+        for match in _SERVICE_DURATION_EVIDENCE.finditer(sentence):
+            values.update(_duration_values(match.group(0)))
+    return values
+
+
+def _duration_numbers_are_supported(
+    answer: str,
+    sources: list[Passage],
+    unsupported_numbers: set[str],
+) -> bool:
+    answer_evidence = list(_SERVICE_DURATION_EVIDENCE.finditer(answer))
+    if not answer_evidence:
+        return False
+
+    for number in re.finditer(r"\d[\d,]*(?:\.\d+)?", answer):
+        if number.group() in unsupported_numbers and not any(
+            evidence.start() <= number.start() and number.end() <= evidence.end()
+            for evidence in answer_evidence
+        ):
+            return False
+
+    answer_values = set().union(
+        *(_duration_values(evidence.group()) for evidence in answer_evidence)
+    )
+    cited_values = set().union(
+        *(_supported_service_durations(passage.content) for passage in sources)
+    )
+    return bool(answer_values) and answer_values.issubset(cited_values)
 
 
 def _validate_inputs(
@@ -281,7 +401,10 @@ def _money_is_supported(answer: str, sources: list[Passage]) -> bool:
         for passage in sources
         for number in re.findall(r"\d[\d,]*(?:\.\d+)?", passage.content)
     }
-    if not answer_numbers.issubset(cited_numbers):
+    unsupported_numbers = answer_numbers - cited_numbers
+    if unsupported_numbers and not _duration_numbers_are_supported(
+        answer, sources, unsupported_numbers
+    ):
         return False
 
     answer_amounts = list(_MONEY_AMOUNT.finditer(answer))

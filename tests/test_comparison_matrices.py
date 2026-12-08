@@ -150,6 +150,7 @@ def test_annual_price_and_undisclosed_term_do_not_support_invented_duration(tmp_
         ("未披露期限.md", "年度价格 18000 元，合同期限未披露。"),
         ("明确期限.md", "年度价格 18000 元，合同期限为一年。"),
         ("模型期限不符.md", "合同期限为一年。"),
+        ("复合期限.md", "合同期限为一年六个月。"),
     ):
         source = tmp_path / name
         source.write_text(text, encoding="utf-8")
@@ -162,6 +163,7 @@ def test_annual_price_and_undisclosed_term_do_not_support_invented_duration(tmp_
             documents[0]: "服务期限为一年",
             documents[1]: "服务期限为十二个月",
             documents[2]: "服务期限为十年",
+            documents[3]: "服务期限为18个月",
         }
         return {"rows": [{"dimension": "服务期限", "cells": [
             {"document_id": document_id, "answer": answers[document_id], "source_ids": [
@@ -172,9 +174,10 @@ def test_annual_price_and_undisclosed_term_do_not_support_invented_duration(tmp_
     monkeypatch.setattr(source_compare_core, "generation_config", lambda: GenerationConfig("", "", None))
     monkeypatch.setattr(source_compare_core, "_request_model", model_response)
     matrix = comparison_matrices.create_matrix(collection, documents, "比较服务期限", ["服务期限"])
-    missing, supported, mismatch = matrix["rows"][0]["cells"]
+    missing, supported, mismatch, compound = matrix["rows"][0]["cells"]
     assert missing["answer"] == "未找到依据" and missing["origin"] == "missing"
     assert not missing["sources"]
     assert supported["answer"] == "服务期限为十二个月" and supported["origin"] == "source"
     assert mismatch["answer"] == "未找到依据" and mismatch["origin"] == "missing"
     assert not mismatch["sources"]
+    assert compound["answer"] == "服务期限为18个月" and compound["origin"] == "source"
