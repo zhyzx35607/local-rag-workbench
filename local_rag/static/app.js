@@ -23,6 +23,7 @@ const elements = {
   importButton: document.querySelector('#import-button'),
   importProgress: document.querySelector('#import-progress'),
   progressMessage: document.querySelector('#progress-message'),
+  importPageProgress: document.querySelector('#import-page-progress'),
   importFeedback: document.querySelector('#import-feedback'),
   documentList: document.querySelector('#document-list'),
   refreshDocumentsButton: document.querySelector('#refresh-documents-button'),
@@ -1016,6 +1017,8 @@ elements.importForm.addEventListener('submit', async (event) => {
   const ocr = elements.ocrEnabled.checked;
   setButtonBusy(elements.importButton, true, '正在导入…');
   elements.importProgress.hidden = false;
+  elements.importPageProgress.hidden = true;
+  elements.importPageProgress.value = 0;
   elements.importFeedback.hidden = true;
   elements.progressMessage.textContent = importAudio
     ? '正在本机转录录音…'
@@ -1037,6 +1040,11 @@ elements.importForm.addEventListener('submit', async (event) => {
         const activity = importAudio ? '正在转录录音' : ocr ? '正在导入并识别页面' : '正在为文档建立索引';
         const pages = progress.page_total ? ` · 第 ${progress.page}/${progress.page_total} 页 · 可搜索 ${progress.searchable_pages || 0} 页 · 已识别 ${progress.ocr_pages || 0} 页` : '';
         elements.progressMessage.textContent = `${activity}${current}${completed}${pages}…`;
+        if (progress.page_total) {
+          elements.importPageProgress.max = progress.page_total;
+          elements.importPageProgress.value = progress.page;
+          elements.importPageProgress.hidden = false;
+        }
       }
     } catch {
       // Keep the import request in control of the visible result.
@@ -1073,6 +1081,7 @@ elements.importForm.addEventListener('submit', async (event) => {
     elements.importFeedback.hidden = false;
   } finally {
     elements.importProgress.hidden = true;
+    elements.importPageProgress.hidden = true;
     setButtonBusy(elements.importButton, false, importAudio ? '导入录音' : '导入文件');
   }
 });

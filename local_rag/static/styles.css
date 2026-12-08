@@ -238,6 +238,7 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
 .button-green:hover { background: var(--green-dark); }
 .import-progress, .feedback { grid-column: 2 / -1; margin: -6px 0 0; font-size: 11px; }
 .import-progress { display: flex; align-items: center; gap: 9px; color: #52675a; }
+.import-progress progress { width: 110px; height: 7px; flex: 0 0 auto; accent-color: var(--green); }
 .progress-spinner { width: 13px; height: 13px; border: 2px solid #d8e5da; border-top-color: var(--green); border-radius: 50%; animation: spin .7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .feedback { color: var(--green); }
