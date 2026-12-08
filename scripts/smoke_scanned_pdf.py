@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
@@ -70,6 +71,13 @@ def has_model_configuration(environment: dict[str, str]) -> bool:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="验收扫描版 PDF 的 OCR、问答与原页引用。")
+    parser.add_argument(
+        "--require-llm",
+        action="store_true",
+        help="要求本次问答由配置的真实模型生成，否则验收失败。",
+    )
+    arguments = parser.parse_args()
     if shutil.which("tesseract") is None:
         raise SystemExit("未找到 Tesseract，请按 examples/scanned_pdf/README.md 安装免费 OCR 依赖。")
     help_result = subprocess.run(
@@ -220,6 +228,10 @@ def main() -> None:
                 "/api/ask",
                 {"question": "What is the return phrase recorded on page two?", "collection": "扫描验收"},
             )
+            if arguments.require_llm and answer.get("mode") != "llm":
+                raise RuntimeError(
+                    f"要求真实模型问答，但工作台返回 {answer.get('mode')}：{answer.get('notice', '')}"
+                )
             citation = next(
                 (
                     source for source in answer.get("sources", [])
@@ -270,6 +282,7 @@ def main() -> None:
             print(f"引用定位：{citation['title']} · {citation['location']}")
             print(f"问答模式：{answer.get('mode')}")
             if has_model and answer.get("mode") == "llm":
+                print(f"模型回答：{answer.get('answer')}")
                 print("已使用当前模型配置执行提问并确认引用指向扫描原页。")
             elif has_model:
                 print("问答模型验收未完成：已尝试当前模型配置，但没有取得模型回答；提取式问答引用及扫描原页定位已通过。")

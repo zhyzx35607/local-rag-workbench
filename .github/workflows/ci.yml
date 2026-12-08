@@ -44,7 +44,14 @@ jobs:
         run: uv run --no-sync rag-workbench compare-sources --help
       - name: Exercise spreadsheet table explorer
         run: uv run --no-sync python scripts/smoke-table-explorer.py
+      - name: Restore faster-whisper audio model cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/faster-whisper-models
+          key: faster-whisper-tiny-en-0d3d19a32d3338f10357c0889762bd8d64bbdeba
       - name: Exercise recording Q&A and playback citations
+        env:
+          LOCAL_RAG_AUDIO_MODEL_CACHE: ${{ runner.temp }}/faster-whisper-models
         run: uv run --no-sync python scripts/smoke-audio-ingest.py
       - name: Exercise scanned PDF OCR and page citations
         run: uv run --no-sync python scripts/smoke_scanned_pdf.py
