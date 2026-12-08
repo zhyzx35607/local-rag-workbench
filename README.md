@@ -29,6 +29,7 @@ uv run rag-workbench serve
 
 - 按集合管理文档，导入 PDF、Markdown 和文本，并查看索引进度。
 - 通过检索和问答查找资料，回答中的引用可直接打开对应原文段落、页码或页面区域。
+- 从选定资料整理可编辑术语表，保留别名、释义、原文摘句和来源位置，支持搜索、合并、来源跳转及 Markdown／CSV 导出。
 - 将满意的问答加入可编辑的常见问题手册，保留回答时的原文摘录和来源位置，并导出 Markdown 或可离线阅读的单文件 HTML。
 - 对照 2–4 份已导入资料，按比较维度分别检索并生成一次性对照表。每格结论附原文片段与文档定位，缺少证据时标注“未找到依据”，支持打开来源和导出带引用的 Markdown。
 - 对照 2–4 份已导入资料，按比较维度生成可保存、可编辑的比较矩阵。结论附原文片段与文档定位，缺少证据时标注“未找到依据”；支持个人补充、重新打开，以及导出带引用的 Markdown 和 CSV。
@@ -198,6 +199,22 @@ uv run batch-answers run examples/batch_answers/questions.yaml \
 缺少相关证据的问题会标记为未回答。支持导出 `.md`、`.csv` 和 `.html`。Markdown 与 HTML 会链接到本地来源文件，并在适用时提供 PDF 页码链接。可通过 `batch-answers list --collection demo` 查看运行记录，通过 `batch-answers rerun RUN_ID QUESTION_NUMBER --collection demo` 重新回答单个问题，也可通过 `batch-answers export RUN_ID --collection demo --format html --out answers.html` 导出已有结果。
 
 运行 `uv run python scripts/smoke_batch_answers.py` 可在临时数据库中执行命令行端到端流程并生成 HTML 报告。浏览器工作台的“批量问答”视图支持上传 `.yaml`、`.yml` 或 `.json` 问题集，查看已保存运行记录、重新回答单个问题，并下载 Markdown、CSV 或 HTML。
+
+## 可编辑术语表
+
+术语表按专业词汇整理资料中的术语、缩写和别名，并保留出现原句与可点击的来源位置。只有资料明确说明含义时，条目才会把释义标为原文定义；手动补写的解释会标明来源，不会伪装成资料原话。术语表独立于常见问题手册保存。
+
+可以从浏览器导入资料，也可以先用命令行准备示例集合：
+
+```sh
+uv run rag-workbench collection create glossary-demo
+uv run rag-workbench collection add glossary-demo examples/glossaries
+uv run rag-workbench serve
+```
+
+打开 `http://127.0.0.1:8000` 并切换到 `glossary-demo`，进入“术语表”后选择要整理的资料，点击“生成候选”，勾选需要保留的词条并创建术语表。也可手动新增术语。打开条目后可编辑解释并保存；重新打开术语表会保留修改。搜索词条可定位术语，合并重复条目后，点击原文摘句或来源链接会在阅读器中打开对应资料位置。Markdown 与 CSV 导出会包含当前页面中的术语和编辑内容。
+
+`examples/glossaries/检索与来源定位技术说明.md` 是原创中英混合技术资料，其中 RAG、Embedding、OCR 等术语有明确释义，其他词语可用于检查系统是否将上下文提及误当作原文定义。运行 `uv run python scripts/smoke_glossaries.py` 可验证真实上传、候选整理、编辑与重新打开、来源定位及导出流程。
 
 ## 常见问题手册
 

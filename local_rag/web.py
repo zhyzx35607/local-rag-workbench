@@ -178,6 +178,45 @@ class FaqBookOrderRequest(BaseModel):
     item_ids: list[str]
 
 
+class GlossaryCandidatesRequest(BaseModel):
+    collection: str = "default"
+    documents: list[int]
+
+
+class GlossaryCreateRequest(BaseModel):
+    collection: str = "default"
+    title: str = "我的术语表"
+    entries: list[dict[str, object]] = Field(default_factory=list)
+
+
+class GlossaryEntryRequest(BaseModel):
+    collection: str = "default"
+    term: str = ""
+    aliases: list[str] = Field(default_factory=list)
+    explanation: str = ""
+    explanation_origin: str = "user_added"
+    source_definition: str = ""
+    source_definition_status: str = "not_in_source"
+    excerpt: str = ""
+    sources: list[dict[str, object]] = Field(default_factory=list)
+
+
+class GlossaryEntryUpdateRequest(BaseModel):
+    collection: str = "default"
+    term: str | None = None
+    aliases: list[str] | None = None
+    explanation: str | None = None
+    explanation_origin: str | None = None
+    source_definition: str | None = None
+    source_definition_status: str | None = None
+
+
+class GlossaryMergeRequest(BaseModel):
+    collection: str = "default"
+    target_id: str
+    source_ids: list[str]
+
+
 def database_path() -> str:
     configured = os.environ.get("LOCAL_RAG_DB")
     if configured:
@@ -823,6 +862,118 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "content_type": "text/markdown;charset=utf-8",
             }
         raise HTTPException(status_code=400, detail="格式必须是 html 或 markdown。")
+
+    @app.get("/api/glossaries")
+    def glossaries(name: str = Query(default="default", alias="collection")) -> dict[str, object]:
+        from rag_workbench.glossaries import list_glossaries
+
+        return {"glossaries": list_glossaries(get_collection(name))}
+
+    @app.post("/api/glossaries/candidates")
+    def glossary_candidates(request: GlossaryCandidatesRequest) -> dict[str, object]:
+        from rag_workbench.glossaries import extract_candidates
+
+        try:
+            candidates = extract_candidates(get_collection(request.collection), request.documents)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return {"candidates": candidates}
+
+    @app.post("/api/glossaries")
+    def create_glossary_route(request: GlossaryCreateRequest) -> dict[str, object]:
+        from rag_workbench.glossaries import create_glossary
+
+        try:
+            return create_glossary(get_collection(request.collection), request.title, request.entries)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+    @app.get("/api/glossaries/{glossary_id}")
+    def get_glossary_route(
+        glossary_id: str,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, object]:
+        from rag_workbench.glossaries import get_glossary
+
+        glossary = get_glossary(get_collection(name), glossary_id)
+        if glossary is None:
+            raise HTTPException(status_code=404, detail="找不到术语表。")
+        return glossary
+
+    @app.get("/api/glossaries/{glossary_id}/entries")
+    def search_glossary_entries(
+        glossary_id: str,
+        query: str = Query(default=""),
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, object]:
+        from rag_workbench.glossaries import get_glossary, search_entries
+
+        glossary = get_glossary(get_collection(name), glossary_id)
+        if glossary is None:
+            raise HTTPException(status_code=404, detail="找不到术语表。")
+        return {"entries": search_entries(glossary, query)}
+
+    @app.patch("/api/glossaries/{glossary_id}/entries/{entry_id}")
+    def update_glossary_entry(
+        glossary_id: str, entry_id: str, request: GlossaryEntryUpdateRequest
+    ) -> dict[str, object]:
+        from rag_workbench.glossaries import update_entry
+
+        fields = request.model_dump(exclude={"collection"}, exclude_unset=True)
+        try:
+            return update_entry(get_collection(request.collection), glossary_id, entry_id, fields)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+    @app.post("/api/glossaries/{glossary_id}/entries")
+    def add_glossary_entry(glossary_id: str, request: GlossaryEntryRequest) -> dict[str, object]:
+        from rag_workbench.glossaries import add_entry
+
+        try:
+            entry = request.model_dump(exclude={"collection"})
+            return add_entry(get_collection(request.collection), glossary_id, entry)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+    @app.post("/api/glossaries/{glossary_id}/merge")
+    def merge_glossary_entries(glossary_id: str, request: GlossaryMergeRequest) -> dict[str, object]:
+        from rag_workbench.glossaries import merge_entries
+
+        try:
+            return merge_entries(
+                get_collection(request.collection), glossary_id, request.target_id, request.source_ids
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+    @app.get("/api/glossaries/{glossary_id}/export")
+    def export_glossary(
+        glossary_id: str,
+        format: str = Query(default="markdown"),
+        name: str = Query(default="default", alias="collection"),
+    ) -> Response:
+        from rag_workbench.glossaries import export_csv, export_markdown, get_glossary
+
+        glossary = get_glossary(get_collection(name), glossary_id)
+        if glossary is None:
+            raise HTTPException(status_code=404, detail="找不到术语表。")
+        title = str(glossary.get("title") or "术语表")
+        if format in {"md", "markdown"}:
+            content = export_markdown(glossary)
+            extension = "md"
+            media_type = "text/markdown; charset=utf-8"
+        elif format == "csv":
+            content = "\ufeff" + export_csv(glossary)
+            extension = "csv"
+            media_type = "text/csv; charset=utf-8"
+        else:
+            raise HTTPException(status_code=400, detail="格式必须是 markdown 或 csv。")
+        filename = quote(f"{title}.{extension}", safe="")
+        return Response(
+            content=content,
+            media_type=media_type,
+            headers={"Content-Disposition": f'attachment; filename="glossary.{extension}"; filename*=UTF-8\'\'{filename}'},
+        )
 
     @app.get("/api/faq-books")
     def faq_books(name: str = Query(default="default", alias="collection")) -> dict[str, object]:

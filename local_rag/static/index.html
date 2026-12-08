@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="/static/styles.css">
     <script src="/static/source-links.js" defer></script>
     <script src="/static/app.js" defer></script>
+    <script src="/static/glossary.js" defer></script>
     <script src="/static/faq-books.js" defer></script>
     <script src="/static/faq.js" defer></script>
     <script src="/static/study-cards.js" defer></script>
@@ -49,9 +50,81 @@
         <button id="show-tables-view" class="workspace-nav-button" type="button" aria-pressed="false">表格</button>
         <button id="show-faq-view" class="workspace-nav-button" type="button" aria-pressed="false">FAQ 构建器</button>
         <button id="show-faq-books-view" class="workspace-nav-button" type="button" aria-pressed="false">常见问题手册</button>
+        <button id="show-glossaries-view" class="workspace-nav-button" type="button" aria-pressed="false">术语表</button>
         <button id="show-batch-answers-view" class="workspace-nav-button" type="button" aria-pressed="false">批量问答</button>
         <button id="show-study-cards-view" class="workspace-nav-button" type="button" aria-pressed="false">学习卡片</button>
       </nav>
+
+      <section class="panel glossaries-panel" id="glossaries-view" aria-labelledby="glossaries-title" hidden>
+        <div class="panel-heading glossary-heading">
+          <div>
+            <p class="eyebrow">保留原文依据的术语整理</p>
+            <h2 id="glossaries-title">从所选资料整理术语</h2>
+            <p class="glossary-copy">候选术语只从原文提取；资料中没有的解释不会冒充原文定义。</p>
+          </div>
+          <div class="glossary-exports">
+            <button id="glossary-export-markdown" class="button button-outline" type="button" disabled>导出 Markdown</button>
+            <button id="glossary-export-csv" class="button button-outline" type="button" disabled>导出 CSV</button>
+          </div>
+        </div>
+
+        <section class="glossary-source-picker" aria-labelledby="glossary-source-title">
+          <div class="faq-subheading">
+            <h3 id="glossary-source-title">选择资料并提取候选术语</h3>
+            <button id="glossary-refresh-documents" class="text-button" type="button">刷新资料</button>
+          </div>
+          <div id="glossary-document-list" class="glossary-document-list" aria-live="polite">
+            <p class="faq-muted">正在加载资料…</p>
+          </div>
+          <div class="glossary-extract-row">
+            <p id="glossary-feedback" class="glossary-feedback" role="status" hidden></p>
+            <button id="glossary-extract-button" class="button button-green" type="button">提取候选术语</button>
+          </div>
+          <div id="glossary-candidates" class="glossary-candidates" aria-live="polite">
+            <div class="faq-empty-state"><strong>候选术语会显示在这里</strong><span>选择一份或多份资料后开始提取。</span></div>
+          </div>
+          <form id="glossary-create-form" class="glossary-create-form">
+            <label for="glossary-new-title">保存为术语表
+              <input id="glossary-new-title" type="text" maxlength="200" placeholder="例如：检索增强生成术语表" required>
+            </label>
+            <button id="glossary-create-button" class="button button-outline" type="submit" disabled>保存所选词条</button>
+          </form>
+        </section>
+
+        <div class="glossary-library-heading">
+          <div>
+            <p class="eyebrow">已保存并可继续编辑</p>
+            <h3>术语表</h3>
+          </div>
+          <label for="glossary-select">选择术语表
+            <select id="glossary-select"><option value="">请选择术语表</option></select>
+          </label>
+        </div>
+        <div class="glossary-toolbar">
+          <label class="glossary-search-label" for="glossary-search">按术语搜索
+            <input id="glossary-search" type="search" placeholder="搜索术语、别名或解释…" autocomplete="off" disabled>
+          </label>
+          <button class="button button-outline glossary-merge-button" type="button" disabled>合并所选词条（首条为保留项）</button>
+        </div>
+        <p id="glossary-entries-feedback" class="glossary-feedback" role="status" hidden></p>
+        <div id="glossary-entries" class="glossary-entries" aria-live="polite">
+          <div class="faq-empty-state"><strong>选择或创建术语表</strong><span>保存后的词条可修改、合并并导出。</span></div>
+        </div>
+
+        <form id="glossary-add-form" class="glossary-add-form">
+          <h3>手动新增词条</h3>
+          <label>术语
+            <input name="term" type="text" maxlength="200" required>
+          </label>
+          <label>别名 <span>可用逗号分隔</span>
+            <input name="aliases" type="text" maxlength="500" placeholder="例如：检索增强生成">
+          </label>
+          <label>解释 <span>用户补充内容会明确标记为补充</span>
+            <textarea name="explanation" rows="3" placeholder="写下便于理解的解释"></textarea>
+          </label>
+          <button class="button button-green" type="submit" disabled>新增词条</button>
+        </form>
+      </section>
 
       <section class="panel faq-builder-panel" id="faq-builder" aria-labelledby="faq-builder-title" hidden>
         <div class="panel-heading faq-builder-heading">
