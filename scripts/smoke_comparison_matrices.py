@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import csv
 import html
+import io
 import json
 import os
 import socket
@@ -215,11 +216,34 @@ def main() -> None:
             )
             markdown = markdown_bytes.decode("utf-8")
             csv_text = csv_bytes.decode("utf-8")
-            csv_rows = list(csv.DictReader(csv_text.splitlines()))
+            reader = csv.DictReader(io.StringIO(csv_text, newline=""))
+            csv_rows = list(reader)
+            supported_csv_rows = [
+                row for row in csv_rows if row["内容来源"] in {"原文依据", "仅检索依据"}
+            ]
+            missing_csv_rows = [
+                row for row in csv_rows if row["比较维度"] == "服务期限" and row["内容来源"] == "未找到"
+            ]
+            personal_csv_rows = [
+                row for row in csv_rows if row["内容来源"].startswith("个人补充")
+            ]
             if (
-                "个人补充" not in markdown or "[1]" not in markdown
-                or "个人补充" not in csv_text or "[1]" not in csv_text
-                or "未找到依据" not in csv_text or len(csv_rows) != 9
+                any(dimension not in markdown for dimension in DIMENSIONS)
+                or any(title not in markdown for title in expected_titles)
+                or "个人补充" not in markdown or "[1]" not in markdown
+                or markdown.count("](") < len(cited_cells)
+                or reader.fieldnames != ["比较维度", "资料", "结论", "内容来源", "来源编号", "原文位置", "原文片段", "来源链接"]
+                or {row["比较维度"] for row in csv_rows} != set(DIMENSIONS)
+                or {row["资料"] for row in csv_rows} != expected_titles
+                or len(csv_rows) != 9
+                or not supported_csv_rows
+                or any(not row["来源编号"] or not row["原文片段"] or not row["来源链接"] for row in supported_csv_rows)
+                or not any("[1]" in row["来源编号"] for row in supported_csv_rows)
+                or len(missing_csv_rows) != 2
+                or any(row["结论"] != UNSUPPORTED or row["来源编号"] or row["来源链接"] for row in missing_csv_rows)
+                or len(personal_csv_rows) != 1
+                or personal_csv_rows[0]["结论"] != "服务期限由我补充为 90 天。"
+                or personal_csv_rows[0]["来源编号"]
                 or "attachment" not in markdown_headers.get("Content-Disposition", "")
                 or "attachment" not in csv_headers.get("Content-Disposition", "")
             ):
