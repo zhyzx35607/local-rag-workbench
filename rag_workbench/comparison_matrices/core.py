@@ -26,6 +26,72 @@ _SERVICE_DURATION_EVIDENCE = re.compile(
     rf"{_SERVICE_DURATION_VALUE}.{{0,6}}{_SERVICE_DURATION_LABEL})"
 )
 _UNDISCLOSED_SERVICE_DURATION = re.compile(r"未披露|未提供|未约定|未说明|暂无|不详|以合同为准")
+_DURATION_MENTION = re.compile(
+    rf"(?P<date>{_SERVICE_DURATION_DATE})|"
+    rf"(?P<number>\d{{1,4}}|[一二三四五六七八九十百千万两零〇]+)\s*(?P<unit>年|个?月|天|日)"
+)
+_CHINESE_DIGITS = {
+    "零": 0,
+    "〇": 0,
+    "一": 1,
+    "二": 2,
+    "两": 2,
+    "三": 3,
+    "四": 4,
+    "五": 5,
+    "六": 6,
+    "七": 7,
+    "八": 8,
+    "九": 9,
+}
+_CHINESE_UNITS = {"十": 10, "百": 100, "千": 1000}
+
+
+def _number_value(value: str) -> int:
+    if value.isdigit():
+        return int(value)
+    if all(character in _CHINESE_DIGITS for character in value):
+        digits = "".join(str(_CHINESE_DIGITS[character]) for character in value)
+        return int(digits)
+
+    total = section = current = 0
+    for character in value:
+        if character in _CHINESE_DIGITS:
+            current = _CHINESE_DIGITS[character]
+        elif character in _CHINESE_UNITS:
+            section += (current or 1) * _CHINESE_UNITS[character]
+            current = 0
+        elif character == "万":
+            total += (section + current) * 10_000
+            section = current = 0
+    return total + section + current
+
+
+def _duration_values(text: str) -> set[tuple[str, int | str]]:
+    values = set()
+    for match in _DURATION_MENTION.finditer(text):
+        if match["date"]:
+            values.add(("date", re.sub(r"\s+", "", match["date"])))
+            continue
+        number = _number_value(match["number"])
+        unit = match["unit"]
+        if unit == "年":
+            values.add(("months", number * 12))
+        elif unit.endswith("月"):
+            values.add(("months", number))
+        else:
+            values.add(("days", number))
+    return values
+
+
+def _supported_service_durations(excerpt: str) -> set[tuple[str, int | str]]:
+    values = set()
+    for sentence in re.split(r"[。；;,，\n]+", excerpt):
+        if _UNDISCLOSED_SERVICE_DURATION.search(sentence):
+            continue
+        for match in _SERVICE_DURATION_EVIDENCE.finditer(sentence):
+            values.update(_duration_values(match.group(0)))
+    return values
 
 
 def _now() -> str:
@@ -76,15 +142,16 @@ def _apply_service_duration_guard(matrix: dict[str, Any]) -> None:
         if not _SERVICE_DURATION_DIMENSION.search(row["dimension"]):
             continue
         for cell in row["cells"]:
-            sources = [
-                source
-                for source in cell["sources"]
-                if any(
-                    _SERVICE_DURATION_EVIDENCE.search(sentence)
-                    and not _UNDISCLOSED_SERVICE_DURATION.search(sentence)
-                    for sentence in re.split(r"[。；;,，\n]+", str(source.get("excerpt", "")))
-                )
-            ]
+            sources = []
+            supported_values = set()
+            for source in cell["sources"]:
+                values = _supported_service_durations(str(source.get("excerpt", "")))
+                if values:
+                    sources.append(source)
+                    supported_values.update(values)
+            answer_values = _duration_values(str(cell.get("answer", "")))
+            if answer_values and not answer_values.issubset(supported_values):
+                sources = []
             cell["sources"] = sources
             if not sources:
                 cell["answer"] = NO_EVIDENCE
