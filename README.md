@@ -52,6 +52,8 @@ rag-workbench serve
 
 `examples/comparison_matrices/` 的三份原创产品方案都列出了价格和部署方式，但未说明服务期限，适合验证有原文依据、未找到和个人补充状态。运行 `uv run python scripts/smoke_comparison_matrices.py` 可通过真实浏览器工作台导入这三份资料、生成比较表、打开出处、编辑并重开、下载 Markdown 和 CSV；若环境配置了模型，脚本会检查模型生成是否成功。没有可用模型时，可运行 `uv run python scripts/smoke_comparison_matrices.py --retrieval-only` 验证检索依据、保存、出处和导出；该模式不验收模型生成。
 
+最近一次实际浏览器验收结果见 [`examples/comparison_matrices/冒烟记录.md`](examples/comparison_matrices/冒烟记录.md)。在没有可用模型服务的环境中，记录应明确区分已通过的检索与来源流程，以及尚未通过的模型生成验收。
+
 命令行 `compare-sources` 仍适合一次性生成不需保存编辑的对照结果。先导入资料并查看编号：
 
 ```sh
@@ -266,9 +268,11 @@ uv run python scripts/faq_workflow.py
 uv run python scripts/compare_walkthrough.py
 uv run python scripts/smoke_document_compare.py
 uv run python scripts/smoke_source_compare.py
+uv run python scripts/smoke_comparison_matrices.py --retrieval-only
 uv run python scripts/smoke-study-cards.py
 uv run python scripts/smoke-table-explorer.py
 uv run python scripts/smoke_scanned_pdf.py
+uv run python scripts/check_secrets.py
 uv build
 ```
 
