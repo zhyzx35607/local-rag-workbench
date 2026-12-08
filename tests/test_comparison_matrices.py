@@ -1,8 +1,74 @@
+from fastapi.testclient import TestClient
 from local_rag.answer import GenerationConfig
-from rag_workbench import comparison_matrices
-from rag_workbench.source_compare import core as source_compare_core
 from local_rag.ingest import import_path
 from local_rag.storage import Collection
+from local_rag.web import create_app
+from rag_workbench import comparison_matrices
+from rag_workbench.source_compare import core as source_compare_core
+
+
+def test_comparison_matrix_api_round_trip_keeps_source_links_in_named_collection(tmp_path):
+    app = create_app(tmp_path / "collection.sqlite3")
+    client = TestClient(app)
+    collection = "vendor-plans"
+    assert client.post("/api/collections", json={"name": collection}).status_code == 200
+
+    for filename, statement in (
+        ("星桥方案.md", "提供工作日 9:00 至 18:00 客服支持。"),
+        ("青禾方案.md", "提供每周七天、每天 24 小时客服支持。"),
+    ):
+        source = tmp_path / filename
+        source.write_text(statement, encoding="utf-8")
+        response = client.post(
+            "/api/import", json={"path": str(source), "collection": collection}
+        )
+        assert response.status_code == 200
+
+    selected = app.state.collection.for_collection(collection)
+    document_ids = [document["id"] for document in selected.documents()]
+    created = client.post(
+        "/api/comparison-matrices",
+        json={
+            "collection": collection,
+            "document_ids": document_ids,
+            "question": "比较客服支持时间",
+            "dimensions": ["客服支持"],
+            "synthesize": False,
+        },
+    )
+    assert created.status_code == 200
+    matrix_id = created.json()["id"]
+    listed = client.get(
+        "/api/comparison-matrices", params={"collection": collection}
+    ).json()["matrices"]
+    assert any(matrix["id"] == matrix_id for matrix in listed)
+
+    detail = client.get(
+        f"/api/comparison-matrices/{matrix_id}", params={"collection": collection}
+    ).json()
+    citation = detail["rows"][0]["cells"][0]["sources"][0]
+    assert citation["url"].endswith(f"?collection={collection}")
+    source_page = client.get(citation["url"])
+    assert source_page.status_code == 200
+    assert "客服支持" in source_page.text
+
+    updated = client.patch(
+        f"/api/comparison-matrices/{matrix_id}/cells",
+        json={
+            "collection": collection,
+            "dimension_index": 0,
+            "document_id": document_ids[0],
+            "value": "个人补充客服电话",
+        },
+    )
+    assert updated.status_code == 200
+    exported = client.get(
+        f"/api/comparison-matrices/{matrix_id}/export",
+        params={"collection": collection, "format": "markdown"},
+    )
+    markdown = exported.text
+    assert "个人补充客服电话" in markdown
+    assert f"http://testserver{citation['url']}" in markdown
 
 
 def test_matrix_citations_missing_cells_personal_edits_and_exports(tmp_path, monkeypatch):
