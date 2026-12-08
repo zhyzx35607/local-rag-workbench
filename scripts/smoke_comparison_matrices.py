@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import csv
 import io
 import json
@@ -158,7 +159,16 @@ def start_server(environment: dict[str, str]):
 def main() -> None:
     from playwright.sync_api import sync_playwright
 
+    parser = argparse.ArgumentParser(description="通过真实网页验证比较表和来源链路")
+    parser.add_argument(
+        "--retrieval-only",
+        action="store_true",
+        help="不调用配置模型，只验证检索依据、保存、出处和导出",
+    )
+    args = parser.parse_args()
     environment, model_name = model_environment()
+    if args.retrieval_only:
+        model_name = None
     with tempfile.TemporaryDirectory(prefix=".smoke-comparison-matrices-", dir=ROOT) as directory:
         environment["LOCAL_RAG_DB"] = str(Path(directory) / "collection.sqlite3")
         server, server_log, base_url = start_server(environment)
@@ -197,7 +207,10 @@ def main() -> None:
                     option.check()
                 page.locator(".compare-dimension-input").nth(0).fill(dimensions[0])
                 page.locator("#compare-question").fill("请比较各方案的采购价格（人民币）、部署方式和服务期限。")
-                page.locator("#compare-synthesize").check()
+                if model_name:
+                    page.locator("#compare-synthesize").check()
+                else:
+                    page.locator("#compare-synthesize").uncheck()
                 page.locator("#compare-button").click()
                 page.locator("#comparison-result").wait_for(state="visible", timeout=180_000)
                 page.locator(".comparison-matrix-item").first.wait_for(state="visible")
@@ -215,6 +228,8 @@ def main() -> None:
                     raise RuntimeError(f"界面编辑的比较维度没有保存：{created.get('dimensions')}")
                 if model_name and created.get("mode") != "llm":
                     raise RuntimeError(f"已配置模型“{model_name}”未完成比较生成：{created.get('notice')}")
+                if not model_name and created.get("mode") != "evidence":
+                    raise RuntimeError(f"检索模式未按预期生成比较表：{created.get('mode')}")
                 rows = {row["dimension"]: row for row in created.get("rows", [])}
                 if set(rows) != set(dimensions):
                     raise RuntimeError(f"比较表缺少维度：{sorted(rows)}")

@@ -1076,8 +1076,10 @@ function comparisonMatrixPath(id = '') {
 }
 
 async function refreshComparisonMatrices(preferredId = currentComparisonMatrix?.id) {
+  const collection = currentCollection;
   elements.comparisonMatrixList.replaceChildren(node('p', 'faq-muted', '正在加载已保存的比较表…'));
-  const payload = await request(`${comparisonMatrixPath()}?collection=${encodeURIComponent(currentCollection)}`);
+  const payload = await request(`${comparisonMatrixPath()}?collection=${encodeURIComponent(collection)}`);
+  if (collection !== currentCollection) return;
   const matrices = payload.matrices || [];
   if (!matrices.length) {
     elements.comparisonMatrixList.replaceChildren(node('p', 'faq-muted', '此资料集中还没有已保存的比较表。'));
