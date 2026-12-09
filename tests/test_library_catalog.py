@@ -1,3 +1,7 @@
+import re
+from html import unescape
+from urllib.parse import parse_qs, urlsplit
+
 from fastapi.testclient import TestClient
 
 from local_rag.ingest import import_path
@@ -28,3 +32,49 @@ def test_collection_catalog_exports_offline_html_with_search_and_sources(tmp_pat
     assert "/source/" in page and "collection=%E7%A4%BA%E4%BE%8B%E8%B5%84%E6%96%99" in page
     assert 'id="search"' in page and "按标题筛选" in page
     assert "addEventListener('input'" in page and "<script src=" not in page
+
+
+def test_catalog_keeps_same_named_documents_and_source_links_in_their_collection(tmp_path):
+    app = create_app(tmp_path / "collection.sqlite3")
+    source = tmp_path / "退款规则.md"
+    samples = {
+        "项目甲 & 共享": "项目甲签收后 30 天内可申请退款。",
+        "项目乙": "项目乙签收后 7 天内可申请退款。",
+    }
+    for name, summary in samples.items():
+        app.state.collection.create_collection(name)
+        source.write_text(f"# 退款规则\n\n{summary}\n", encoding="utf-8")
+        import_path(app.state.collection.for_collection(name), source)
+
+    with TestClient(app) as client:
+        for name, summary in samples.items():
+            other_name = next(item for item in samples if item != name)
+            documents = client.get("/api/documents", params={"collection": name})
+            assert documents.status_code == 200
+            entries = documents.json()["documents"]
+            assert len(entries) == 1
+            assert entries[0]["title"] == source.name
+            assert summary in entries[0]["summary"]
+            assert samples[other_name] not in entries[0]["summary"]
+
+            exported = client.get(
+                "/api/documents/catalog/export", params={"collection": name}
+            )
+            assert exported.status_code == 200
+            assert summary in exported.text
+            assert samples[other_name] not in exported.text
+            links = re.findall(r'href="([^"]+)"', exported.text)
+            assert len(links) == 1
+            source_url = unescape(links[0])
+            parsed = urlsplit(source_url)
+            assert (parsed.scheme, parsed.netloc) == ("http", "testserver")
+            assert parse_qs(parsed.query) == {"collection": [name]}
+            assert entries[0]["source_url"] == f"{parsed.path}?{parsed.query}"
+
+            original = client.get(source_url)
+            assert original.status_code == 200
+            assert summary in original.text
+            assert samples[other_name] not in original.text
+            assert client.get(
+                parsed.path, params={"collection": other_name}
+            ).status_code == 404

@@ -108,6 +108,10 @@ uv run rag-workbench serve
 
 打开 `http://127.0.0.1:8000`，切换到 `catalog-demo`，在资料列表中可按标题筛选，并点击“导出资料目录”。下载的 HTML 包含标题筛选框和每份资料的摘要；展开“查看来源信息”可查看来源文件名、原文位置，并在工作台运行时通过来源链接打开原文。HTML 可直接用浏览器离线打开，目录筛选和已导出的来源信息无需启动工作台；来源链接指向导出时的工作台地址，只有该地址可访问时才能打开原文。
 
+运行 `uv run python scripts/smoke_library_catalog.py` 可用仓库示例资料验证真实工作台中的空间切换、标题筛选、摘要与来源查看、HTML 下载，以及关闭工作台后的离线打开和筛选。
+
+2026-12-09 验收记录：目录相关测试 3 项通过；浏览器冒烟通过当前空间隔离、下载文件与导出接口一致、离线来源信息和筛选可读且无网络请求等检查。脱敏与密钥扫描结果记录在下方验证章节。
+
 ## 文档问答与检索
 
 命令行可以对默认集合导入、检索和提问：
@@ -320,6 +324,7 @@ uv run python scripts/smoke_workflow.py
 uv run python scripts/faq_workflow.py
 uv run python scripts/compare_walkthrough.py
 uv run python scripts/smoke_document_compare.py
+uv run python scripts/smoke_library_catalog.py
 uv run python scripts/smoke_source_compare.py
 uv run python scripts/smoke_comparison_matrices.py --retrieval-only
 uv run python scripts/smoke-study-cards.py
@@ -330,3 +335,5 @@ uv build
 ```
 
 `smoke_workflow.py` 会创建临时目录和数据库，导入资料、按集合与来源筛选提问、更新并重新索引资料、移除资料，并检查返回的引用。对照冒烟脚本会单独报告模型是否完成真实调用验收。
+
+2026-12-09 脱敏与密钥扫描：运行 `scripts/check_secrets.py` 检查 Git 提交历史和工作区资料与代码，均通过，未发现当前环境密钥原值。

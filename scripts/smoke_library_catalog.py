@@ -1,23 +1,28 @@
-"""Exercise collection catalog export through the live app and an offline browser."""
+"""通过真实工作台和浏览器验收资料目录及离线打开。"""
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import socket
 import subprocess
 import sys
 import tempfile
 import time
+from html import unescape
 from pathlib import Path
 from urllib.error import URLError
-from urllib.parse import urljoin
+from urllib.parse import parse_qs, quote, urljoin, urlsplit
 from urllib.request import urlopen
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SAMPLES = ROOT / "examples" / "docs"
+SAMPLES = ROOT / "examples"
+CURRENT_COLLECTION = "目录验收 & 项目甲"
+OTHER_COLLECTION = "项目乙"
 
 
 def _port() -> int:
@@ -26,20 +31,42 @@ def _port() -> int:
         return int(listener.getsockname()[1])
 
 
+def _import_samples(environment: dict[str, str], name: str, path: Path) -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "local_rag.cli", "collection", "add", name, str(path)],
+        cwd=ROOT,
+        env=environment,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    imported = json.loads(result.stdout)
+    assert imported["imported"] == 1 and imported["errors"] == []
+
+
+def _assert_source_page(page, source_url: str, included: str, excluded: str) -> None:
+    response = page.request.get(source_url)
+    assert response.status == 200
+    body = response.text()
+    assert included in body and excluded not in body
+
+
+def _assert_server_stopped(port: int) -> None:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+            raise AssertionError("工作台在离线验收时仍可连接")
+    except OSError:
+        pass
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="library-catalog-", dir=ROOT) as temporary:
         temp_path = Path(temporary)
         environment = os.environ.copy()
         environment["LOCAL_RAG_DB"] = str(temp_path / "collection.sqlite3")
-        imported = subprocess.run(
-            [sys.executable, "-m", "local_rag.cli", "collection", "add", "catalog-demo", str(SAMPLES)],
-            cwd=ROOT,
-            env=environment,
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        assert '"imported": 1' in imported.stdout and '"errors": []' in imported.stdout
+        _import_samples(environment, CURRENT_COLLECTION, SAMPLES / "docs")
+        _import_samples(environment, CURRENT_COLLECTION, SAMPLES / "collections" / "项目甲")
+        _import_samples(environment, OTHER_COLLECTION, SAMPLES / "collections" / "项目乙")
 
         port = _port()
         base_url = f"http://127.0.0.1:{port}"
@@ -61,11 +88,12 @@ def main() -> int:
             stderr=subprocess.STDOUT,
         )
         try:
-            for _ in range(300):
+            startup_deadline = time.monotonic() + 60
+            while time.monotonic() < startup_deadline:
                 if server.poll() is not None:
                     raise RuntimeError("工作台启动失败")
                 try:
-                    with urlopen(base_url, timeout=2) as response:
+                    with urlopen(base_url, timeout=1) as response:
                         assert response.status == 200
                     break
                 except URLError:
@@ -74,53 +102,141 @@ def main() -> int:
                 raise RuntimeError("等待工作台启动超时")
 
             catalog_path = temp_path / "资料目录.html"
+            source_urls: list[str] = []
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch()
                 page = browser.new_page(accept_downloads=True)
                 page.goto(base_url)
-                page.locator("#collection-select").select_option("catalog-demo")
-                row = page.locator("#document-list .document-row")
-                row.filter(has_text="refund-policy.md").wait_for()
-                assert "来源：" in row.inner_text()
+                page.locator("#collection-select").select_option(CURRENT_COLLECTION)
+
+                count = page.locator("#document-catalog-count")
+                expect(count).to_have_text("共 2 份资料")
+                rows = page.locator("#document-list .document-row")
+                expect(rows).to_have_count(2)
+                policy_row = rows.filter(has_text="退款规则.md")
+                expect(policy_row).to_have_count(1)
+                expect(policy_row.locator(".document-summary")).to_contain_text("30 天")
 
                 search = page.locator("#document-catalog-search")
-                search.fill("no matching title")
-                assert page.locator("#document-list .document-row").count() == 0
+                search.fill("退款规则")
+                expect(rows).to_have_count(1)
+                expect(rows.first.locator(".document-title")).to_have_text("退款规则.md")
+                search.fill("5 个工作日")
+                expect(rows).to_have_count(0)
                 search.fill("refund")
-                assert page.locator("#document-list .document-row").count() == 1
+                expect(rows).to_have_count(1)
+                expect(rows.first.locator(".document-title")).to_have_text("refund-policy.md")
                 search.fill("")
 
-                source_url = row.locator(".document-source-link").get_attribute("href")
-                assert source_url
-                source_response = page.request.get(urljoin(base_url, source_url))
-                assert source_response.status == 200
-                assert "Unused items" in source_response.text()
+                policy_link = policy_row.locator(".document-source-link")
+                policy_url = urljoin(base_url, policy_link.get_attribute("href"))
+                _assert_source_page(page, policy_url, "30 天内", "7 天内")
+                with page.expect_popup() as source_popup:
+                    policy_link.click()
+                source_page = source_popup.value
+                source_page.wait_for_load_state("domcontentloaded")
+                assert "30 天内" in source_page.locator("body").inner_text()
+                assert "7 天内" not in source_page.locator("body").inner_text()
+                source_page.close()
 
+                page.locator("#collection-select").select_option(OTHER_COLLECTION)
+                expect(count).to_have_text("共 1 份资料")
+                expect(rows).to_have_count(1)
+                other_row = rows.filter(has_text="退款规则.md")
+                expect(other_row.locator(".document-summary")).to_contain_text("7 天")
+                other_url = urljoin(
+                    base_url, other_row.locator(".document-source-link").get_attribute("href")
+                )
+                _assert_source_page(page, other_url, "7 天内", "30 天内")
+
+                page.locator("#collection-select").select_option(CURRENT_COLLECTION)
+                expect(count).to_have_text("共 2 份资料")
+                expect(rows).to_have_count(2)
                 with page.expect_download() as download_info:
                     page.locator("#export-document-catalog-button").click()
-                download_info.value.save_as(catalog_path)
+                download = download_info.value
+                assert download.suggested_filename.endswith(".html")
+                download.save_as(catalog_path)
                 assert catalog_path.is_file()
 
+                export_url = (
+                    "/api/documents/catalog/export?collection="
+                    f"{quote(CURRENT_COLLECTION, safe='')}"
+                )
+                export_response = page.request.get(urljoin(base_url, export_url))
+                assert export_response.status == 200
+                assert "attachment" in export_response.headers["content-disposition"]
+                assert catalog_path.read_bytes() == export_response.body()
+
+                exported_html = catalog_path.read_text(encoding="utf-8")
+                assert "refund-policy.md" in exported_html
+                assert "退款规则.md" in exported_html
+                assert "Unused items may be returned" in exported_html
+                assert "项目甲的商品" in exported_html and "30 天内" in exported_html
+                assert "项目乙" not in exported_html and "7 天内" not in exported_html
+                assert str(ROOT) not in exported_html and str(temp_path) not in exported_html
+                source_urls = [
+                    unescape(link)
+                    for link in re.findall(r'<a href="([^"]+)"', exported_html)
+                ]
+                assert len(source_urls) == 2
+                for source_url in source_urls:
+                    parsed = urlsplit(source_url)
+                    assert (parsed.scheme, parsed.netloc) == ("http", f"127.0.0.1:{port}")
+                    assert parse_qs(parsed.query) == {"collection": [CURRENT_COLLECTION]}
+                    assert "source" in parsed.path
+                _assert_source_page(page, source_urls[0], "Unused items", "7 天内")
+                _assert_source_page(page, source_urls[1], "30 天内", "7 天内")
                 browser.close()
+
                 server.terminate()
                 server.wait(timeout=5)
+                _assert_server_stopped(port)
+                try:
+                    with urlopen(source_urls[0], timeout=1):
+                        raise AssertionError("工作台来源链接在服务停止后仍可访问")
+                except URLError:
+                    pass
 
-                offline = playwright.chromium.launch()
-                offline_page = offline.new_page()
+                offline_browser = playwright.chromium.launch()
+                context = offline_browser.new_context(offline=True)
+                network_requests: list[str] = []
+                context.on(
+                    "request",
+                    lambda request: network_requests.append(request.url)
+                    if request.url.startswith(("http://", "https://"))
+                    else None,
+                )
+                offline_page = context.new_page()
                 offline_page.goto(catalog_path.as_uri())
-                assert "refund-policy.md" in offline_page.locator("body").inner_text()
-                assert "Unused items may be returned" in offline_page.locator("body").inner_text()
-                source_details = offline_page.locator("details")
-                source_details.locator("summary").click()
-                assert "refund-policy.md" in source_details.inner_text()
-                offline_search = offline_page.locator("#search")
-                offline_search.fill("no matching title")
-                assert offline_page.locator(".entry:visible").count() == 0
-                offline_search.fill("refund")
-                assert offline_page.locator(".entry:visible").count() == 1
-                offline.close()
+                entries = offline_page.locator(".entry")
+                expect(entries).to_have_count(2)
+                expect(offline_page.locator("#count")).to_have_text("2")
+                expect(offline_page.locator("body")).to_contain_text("项目甲的商品")
+                expect(offline_page.locator("body")).to_contain_text("Unused items may be returned")
+                for entry in entries.all():
+                    details = entry.locator("details")
+                    details.locator("summary").click()
+                    assert details.inner_text()
 
-            print("资料目录冒烟通过：已从工作台筛选并下载目录，停止服务后仍可离线查看来源并筛选标题。")
+                offline_search = offline_page.locator("#search")
+                offline_search.fill("退款规则")
+                expect(offline_page.locator("#count")).to_have_text("1")
+                expect(offline_page.locator(".entry:visible")).to_have_count(1)
+                offline_search.fill("no matching title")
+                expect(offline_page.locator("#count")).to_have_text("0")
+                expect(offline_page.locator(".entry:visible")).to_have_count(0)
+                offline_search.fill("refund")
+                expect(offline_page.locator("#count")).to_have_text("1")
+                offline_search.fill("")
+                expect(offline_page.locator("#count")).to_have_text("2")
+                assert not network_requests
+                context.close()
+                offline_browser.close()
+
+            print("列表验收通过：当前空间 2 份资料，标题筛选有效，来源页归属正确。")
+            print("下载验收通过：实际下载与附件 API 一致，目录仅含当前空间且未泄露本机路径。")
+            print("离线验收通过：停止工作台后 file:// 目录仍可读、可看来源信息并筛选，无网络请求。")
             return 0
         finally:
             if server.poll() is None:
