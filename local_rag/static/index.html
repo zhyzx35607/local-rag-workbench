@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="/static/styles.css">
     <script src="/static/source-links.js" defer></script>
     <script src="/static/app.js" defer></script>
+    <script src="/static/source-annotations.js" defer></script>
     <script src="/static/glossary.js" defer></script>
     <script src="/static/faq-books.js" defer></script>
     <script src="/static/faq.js" defer></script>
@@ -51,9 +52,12 @@
         <button id="show-faq-view" class="workspace-nav-button" type="button" aria-pressed="false">FAQ 构建器</button>
         <button id="show-faq-books-view" class="workspace-nav-button" type="button" aria-pressed="false">常见问题手册</button>
         <button id="show-glossaries-view" class="workspace-nav-button" type="button" aria-pressed="false">术语表</button>
+        <button id="show-annotations-view" class="workspace-nav-button" type="button" aria-pressed="false">我的批注</button>
         <button id="show-batch-answers-view" class="workspace-nav-button" type="button" aria-pressed="false">批量问答</button>
         <button id="show-study-cards-view" class="workspace-nav-button" type="button" aria-pressed="false">学习卡片</button>
       </nav>
+
+      <section class="panel annotation-browser-panel" id="annotation-browser" aria-label="我的批注" hidden></section>
 
       <section class="panel glossaries-panel" id="glossaries-view" aria-labelledby="glossaries-title" hidden>
         <div class="panel-heading glossary-heading">

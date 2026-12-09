@@ -89,6 +89,8 @@ const elements = {
   showTablesView: document.querySelector('#show-tables-view'),
   showFaqBooksView: document.querySelector('#show-faq-books-view'),
   showGlossariesView: document.querySelector('#show-glossaries-view'),
+  showAnnotationsView: document.querySelector('#show-annotations-view'),
+  annotationsPanel: document.querySelector('#annotation-browser'),
   showStudyCardsView: document.querySelector('#show-study-cards-view'),
   tablesPanel: document.querySelector('#tables-view'),
   glossariesPanel: document.querySelector('#glossaries-view'),
@@ -190,7 +192,8 @@ function sourceUrl(source, collection = currentCollection) {
   return `${url}${url.includes('?') ? '&' : '?'}collection=${encodeURIComponent(collection)}`;
 }
 
-function makeSourceCard(source, compact = false, citation = '', collection = currentCollection) {
+function makeSourceCard(source, compact = false, citation = '', collection = currentCollection, showAnnotations = false) {
+  const card = showAnnotations ? node('div', 'source-card-with-annotations') : null;
   const link = node('a', compact ? 'source-card' : 'result-card');
   link.href = sourceUrl(source, collection);
   link.target = '_blank';
@@ -216,7 +219,11 @@ function makeSourceCard(source, compact = false, citation = '', collection = cur
   arrow.append(path);
   openLabel.append(arrow);
   link.append(openLabel);
-  return link;
+  if (!showAnnotations) return link;
+  const annotations = node('div', 'source-card-annotations');
+  card.append(link, annotations);
+  window.sourceAnnotations?.renderRelated(annotations, source, collection);
+  return card;
 }
 
 function showEmpty(container, title, detail) {
@@ -586,6 +593,7 @@ function setWorkspaceView(view) {
   const showTables = view === 'tables';
   const showStudyCards = view === 'study-cards';
   const showGlossaries = view === 'glossaries';
+  const showAnnotations = view === 'annotations';
   const workspace = document.querySelector('.workspace');
   workspace.classList.toggle('show-faq-builder', showFaq);
   workspace.classList.toggle('show-faq-books', showFaqBooks);
@@ -593,14 +601,16 @@ function setWorkspaceView(view) {
   workspace.classList.toggle('show-batch-answers', showBatch);
   workspace.classList.toggle('show-tables', showTables);
   workspace.classList.toggle('show-glossaries', showGlossaries);
+  workspace.classList.toggle('show-annotations', showAnnotations);
   document.querySelector('#faq-builder').hidden = !showFaq;
   document.querySelector('#faq-books-view').hidden = !showFaqBooks;
   document.querySelector('#study-cards-view').hidden = !showStudyCards;
   elements.batchPanel.hidden = !showBatch;
   elements.tablesPanel.hidden = !showTables;
   elements.glossariesPanel.hidden = !showGlossaries;
-  elements.showWorkspaceView.classList.toggle('is-active', !showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards && !showGlossaries);
-  elements.showWorkspaceView.setAttribute('aria-pressed', String(!showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards && !showGlossaries));
+  elements.annotationsPanel.hidden = !showAnnotations;
+  elements.showWorkspaceView.classList.toggle('is-active', !showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards && !showGlossaries && !showAnnotations);
+  elements.showWorkspaceView.setAttribute('aria-pressed', String(!showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards && !showGlossaries && !showAnnotations));
   elements.showTablesView.classList.toggle('is-active', showTables);
   elements.showTablesView.setAttribute('aria-pressed', String(showTables));
   elements.showFaqView.classList.toggle('is-active', showFaq);
@@ -609,6 +619,8 @@ function setWorkspaceView(view) {
   elements.showFaqBooksView.setAttribute('aria-pressed', String(showFaqBooks));
   elements.showGlossariesView.classList.toggle('is-active', showGlossaries);
   elements.showGlossariesView.setAttribute('aria-pressed', String(showGlossaries));
+  elements.showAnnotationsView.classList.toggle('is-active', showAnnotations);
+  elements.showAnnotationsView.setAttribute('aria-pressed', String(showAnnotations));
   elements.showBatchAnswersView.classList.toggle('is-active', showBatch);
   elements.showBatchAnswersView.setAttribute('aria-pressed', String(showBatch));
   elements.showStudyCardsView.classList.toggle('is-active', showStudyCards);
@@ -641,6 +653,11 @@ function setWorkspaceView(view) {
     document.querySelector('.welcome-row .eyebrow').textContent = '术语表';
     document.querySelector('.welcome-copy').textContent = '选择资料、编辑解释并保留每个词条的来源位置。';
     window.dispatchEvent(new Event('glossariesopen'));
+  } else if (showAnnotations) {
+    document.querySelector('#page-title').textContent = '回看你在资料中留下的批注。';
+    document.querySelector('.welcome-row .eyebrow').textContent = '我的批注';
+    document.querySelector('.welcome-copy').textContent = '搜索批注或按资料筛选，再从摘录跳回原文位置。';
+    window.dispatchEvent(new Event('annotationsview'));
   } else {
     document.querySelector('#page-title').textContent = '在资料中找到答案。';
     document.querySelector('.welcome-row .eyebrow').textContent = '文档工作台';
@@ -1761,7 +1778,7 @@ elements.askForm.addEventListener('submit', async (event) => {
     if (sources.length) {
       content.append(node('h3', 'sources-heading', '文档中的依据'));
       const sourceList = node('div', 'source-list');
-      sourceList.append(...sources.map((source, index) => makeSourceCard(source, true, index + 1, collection)));
+      sourceList.append(...sources.map((source, index) => makeSourceCard(source, true, index + 1, collection, true)));
       content.append(sourceList);
 
       const answerForExport = {
@@ -1994,6 +2011,7 @@ elements.showWorkspaceView.addEventListener('click', () => setWorkspaceView('wor
 elements.showFaqView.addEventListener('click', () => setWorkspaceView('faq'));
 elements.showFaqBooksView.addEventListener('click', () => setWorkspaceView('faq-books'));
 elements.showGlossariesView.addEventListener('click', () => setWorkspaceView('glossaries'));
+elements.showAnnotationsView.addEventListener('click', () => setWorkspaceView('annotations'));
 elements.showTablesView.addEventListener('click', () => setWorkspaceView('tables'));
 elements.showStudyCardsView.addEventListener('click', () => setWorkspaceView('study-cards'));
 elements.showBatchAnswersView.addEventListener('click', () => {

@@ -30,6 +30,14 @@ def move_document(
                 "UPDATE documents SET collection_id = ? WHERE id = ? AND collection_id = ?",
                 (destination["id"], document["id"], source_id),
             )
+            has_annotations = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_annotations'"
+            ).fetchone()
+            if has_annotations:
+                connection.execute(
+                    "UPDATE source_annotations SET collection_id = ? WHERE document_id = ?",
+                    (destination["id"], document["id"]),
+                )
     except sqlite3.IntegrityError as error:
         raise ValueError(
             f"知识库空间“{destination_collection}”中已有资料“{path}”"

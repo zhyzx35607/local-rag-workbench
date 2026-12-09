@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import hashlib
 import importlib.util
+import json
 import os
 import threading
 from io import BytesIO
@@ -25,6 +26,12 @@ from .ingest import import_path, ocr_status
 from .storage import Collection, passage_json
 from rag_workbench.answer_export import render_answer_markdown
 from rag_workbench.library_catalog import render_catalog_html
+from rag_workbench.source_annotations import (
+    create_annotation,
+    delete_annotation,
+    list_annotations,
+    update_annotation,
+)
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -232,6 +239,20 @@ class GlossaryMergeRequest(BaseModel):
     source_ids: list[str]
 
 
+class AnnotationRequest(BaseModel):
+    collection: str = "default"
+    passage_id: int
+    quote: str = Field(min_length=1, max_length=4000)
+    start_offset: int = Field(ge=0)
+    end_offset: int = Field(ge=1)
+    note: str = Field(min_length=1, max_length=10000)
+
+
+class AnnotationUpdateRequest(BaseModel):
+    collection: str = "default"
+    note: str = Field(min_length=1, max_length=10000)
+
+
 def database_path() -> str:
     configured = os.environ.get("LOCAL_RAG_DB")
     if configured:
@@ -347,6 +368,66 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 for document in selected.document_catalog()
             ]
         }
+
+    @app.get("/api/annotations")
+    def annotations(
+        name: str = Query(default="default", alias="collection"),
+        query: str = "",
+        document_id: int | None = None,
+        passage_id: int | None = None,
+        source: str | None = None,
+    ) -> dict[str, object]:
+        return {
+            "annotations": list_annotations(
+                get_collection(name),
+                query=query,
+                document_id=document_id,
+                passage_id=passage_id,
+                source=source,
+            )
+        }
+
+    @app.post("/api/annotations")
+    def add_annotation(
+        request: AnnotationRequest,
+        name: str | None = Query(default=None, alias="collection"),
+    ) -> dict[str, object]:
+        try:
+            return create_annotation(
+                get_collection(name or request.collection),
+                passage_id=request.passage_id,
+                quote=request.quote,
+                start_offset=request.start_offset,
+                end_offset=request.end_offset,
+                note=request.note,
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+    @app.patch("/api/annotations/{annotation_id}")
+    def edit_annotation(
+        annotation_id: int,
+        request: AnnotationUpdateRequest,
+        name: str | None = Query(default=None, alias="collection"),
+    ) -> dict[str, object]:
+        try:
+            result = update_annotation(
+                get_collection(name or request.collection), annotation_id, request.note
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        if result is None:
+            raise HTTPException(status_code=404, detail="找不到这条批注")
+        return result
+
+    @app.delete("/api/annotations/{annotation_id}")
+    def remove_annotation(
+        annotation_id: int,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, int]:
+        if not delete_annotation(get_collection(name), annotation_id):
+            raise HTTPException(status_code=404, detail="找不到这条批注")
+        return {"deleted": annotation_id}
 
     @app.get("/api/documents/catalog/export")
     def export_document_catalog(
@@ -1473,10 +1554,14 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         title = html.escape(passage.title)
         location = html.escape(passage.location)
         body = html.escape(passage.content)
+        source_text_attributes = (
+            f"id='annotation-source-text' data-passage-id='{passage.id}' "
+            f"data-collection='{html.escape(passage.collection, quote=True)}'"
+        )
         page_view = ""
         transcript_view = (
-            "<section class='source-transcript'><h2>引用片段</h2>"
-            f"<pre>{body}</pre></section>"
+            "<section class='source-transcript' id='source-text-view'><h2>引用片段</h2>"
+            f"<pre {source_text_attributes}>{body}</pre></section>"
         )
         if passage.file_type == "pdf" and passage.page:
             page = int(passage.page)
@@ -1519,8 +1604,11 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "<section class='source-transcript' id='source-text-view' aria-label='页面识别文字' hidden>"
                 f"<h2>第 {page} 页识别文字</h2><pre>{transcript}</pre>"
                 "<h2>引用片段</h2>"
-                f"<pre>{body}</pre></section>"
+                f"<pre {source_text_attributes}>{body}</pre></section>"
             )
+        annotation_context = json.dumps(
+            {"collection": passage.collection, "passageId": passage.id}, ensure_ascii=False
+        ).replace("<", "\\u003c")
         return HTMLResponse(
             "<!doctype html><html lang='zh-CN'><meta charset='utf-8'>"
             "<meta name='viewport' content='width=device-width,initial-scale=1'>"
@@ -1542,6 +1630,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "}));</script>"
                 if passage.file_type == "pdf" and passage.page else transcript_view
             )
+            + f"<script>window.sourceAnnotationContext={annotation_context};</script>"
+            + "<script src='/static/source-annotations.js' defer></script>"
             + "</main></body></html>"
         )
 

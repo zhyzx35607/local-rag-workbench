@@ -76,6 +76,55 @@ button { cursor: pointer; }
 .workspace.show-glossaries .comparison-panel,
 .workspace.show-glossaries .workspace-footer,
 .workspace.show-glossaries .collection-manager { display: none; }
+.workspace.show-annotations .import-panel,
+.workspace.show-annotations .documents-panel,
+.workspace.show-annotations .content-grid,
+.workspace.show-annotations .comparison-panel,
+.workspace.show-annotations .workspace-footer,
+.workspace.show-annotations .collection-manager { display: none; }
+.annotation-browser-panel { min-height: 0; padding: 24px; }
+.annotation-browser-panel[hidden] { display: none; }
+.annotation-panel { display: grid; gap: 16px; }
+.annotation-panel > .faq-subheading { margin: 0; }
+.annotation-toolbar { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(220px, .7fr); gap: 12px; }
+.annotation-toolbar label { display: grid; gap: 6px; color: #647068; font-size: 10px; font-weight: 700; }
+.annotation-toolbar input, .annotation-toolbar select { width: 100%; height: 38px; padding: 0 10px; border: 1px solid #dfe5df; border-radius: 6px; color: var(--ink); background: #fff; font-size: 12px; font-weight: 500; }
+.annotation-list { display: grid; gap: 10px; }
+.annotation-item { min-width: 0; padding: 13px; border: 1px solid #e7ece7; border-radius: 8px; background: #fff; }
+.annotation-item-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 5px 12px; color: #45554a; font-size: 11px; }
+.annotation-location { color: #89948c; font-size: 10px; }
+.annotation-quote { margin: 9px 0; padding-left: 10px; border-left: 2px solid #cbd9ce; color: #69766d; font-size: 11px; line-height: 1.55; }
+.annotation-note { margin: 0; color: #34433a; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.annotation-actions { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.annotation-jump, .annotation-edit { color: var(--green); font-size: 10px; font-weight: 600; text-decoration: none; }
+.annotation-jump:hover { text-decoration: underline; }
+.annotation-delete { color: #a74338; font-size: 10px; }
+.annotation-feedback { margin: 0; color: var(--green); font-size: 11px; }
+.annotation-feedback[data-kind="error"] { color: #a74338; }
+.source-page-workspace > .annotation-panel { margin-top: 22px; padding: 20px; border: 1px solid #e5ebe5; border-radius: 10px; background: #fff; }
+.annotation-editor { display: grid; gap: 11px; padding: 15px; border: 1px solid #e1e8e1; border-radius: 8px; background: #f8faf8; }
+.annotation-editor[hidden] { display: none; }
+.annotation-editor h3 { margin: 0; color: #34433a; font-size: 13px; }
+.annotation-editor label { display: grid; gap: 6px; color: #647068; font-size: 11px; font-weight: 700; }
+.annotation-editor textarea { width: 100%; min-height: 76px; padding: 10px; border: 1px solid #dfe5df; border-radius: 6px; color: var(--ink); background: #fff; font: inherit; font-size: 12px; line-height: 1.55; resize: vertical; }
+.annotation-selection-quote { margin: 0; padding: 10px 12px; border-left: 2px solid #9cb6a2; border-radius: 0 5px 5px 0; background: #fff; color: #59685e; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.annotation-highlight { padding: 1px 0; border-radius: 2px; background: #f8edaa; color: inherit; scroll-margin-block: 30vh; }
+.annotation-highlight[id] { box-shadow: 0 0 0 2px #d9c86d; }
+.annotation-unavailable { color: #8b948e; }
+.source-card-with-annotations { display: grid; gap: 7px; }
+.source-card-annotations:empty { display: none; }
+.annotation-related { padding: 0 10px 8px; border: 1px solid #e7ece7; border-radius: 7px; background: #fbfcfb; }
+.annotation-related h4 { margin: 8px 0 0; color: #77837a; font-size: 9px; }
+.annotation-related .annotation-list { gap: 0; }
+.annotation-related .annotation-item { padding: 7px 0 0; border: 0; background: transparent; }
+.annotation-related .annotation-quote { margin: 5px 0; font-size: 10px; }
+.annotation-related .annotation-note { font-size: 10px; }
+.annotation-related .annotation-actions { margin-top: 5px; }
+@media (max-width: 640px) {
+  .annotation-browser-panel { padding: 16px; }
+  .source-page-workspace > .annotation-panel { padding: 15px; }
+  .annotation-toolbar { grid-template-columns: 1fr; }
+}
 .faq-builder-panel { min-height: 0; padding: 24px; }
 .faq-builder-panel[hidden] { display: none; }
 .faq-books-panel { min-height: 0; padding: 24px; }
