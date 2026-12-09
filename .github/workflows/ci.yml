@@ -49,6 +49,8 @@ jobs:
         run: uv run --no-sync python scripts/compare_walkthrough.py
       - name: 验收按章节的文档版本比较
         run: uv run --no-sync python scripts/smoke_document_compare.py
+      - name: 验收可离线打开的资料目录
+        run: uv run --no-sync python scripts/smoke_library_catalog.py
       - name: 验收多来源比较
         run: uv run --no-sync python scripts/smoke_source_compare.py
       - name: 验收来源链接学习卡

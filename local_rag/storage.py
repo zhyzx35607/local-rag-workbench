@@ -481,6 +481,23 @@ class Collection:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def document_catalog(self) -> list[dict[str, object]]:
+        """Return documents with one indexed passage for catalog summaries and links."""
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            rows = connection.execute(
+                """SELECT d.id, d.path, d.title, d.file_type, d.page_count,
+                          d.searchable_pages, d.ocr_pages, p.id AS source_id,
+                          p.content AS summary, p.location AS source_location
+                   FROM documents d
+                   LEFT JOIN passages p ON p.id = (
+                       SELECT id FROM passages WHERE document_id = d.id ORDER BY id LIMIT 1
+                   )
+                   WHERE d.collection_id = ? ORDER BY d.title, d.id""",
+                (collection_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def add_table(
         self,
         table_id: str,

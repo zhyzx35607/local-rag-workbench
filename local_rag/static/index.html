@@ -547,6 +547,13 @@
             </div>
           </div>
         </div>
+        <div class="document-catalog-toolbar">
+          <label for="document-catalog-search">按标题筛选
+            <input id="document-catalog-search" type="search" placeholder="输入资料标题" autocomplete="off">
+          </label>
+          <span id="document-catalog-count" class="document-catalog-count" aria-live="polite"></span>
+          <button id="export-document-catalog-button" class="button button-outline" type="button" disabled>导出资料目录</button>
+        </div>
         <div id="document-list" class="document-list" aria-live="polite">
           <div class="empty-state document-empty"><p>正在加载文档</p><span>已索引的文件会显示在这里。</span></div>
         </div>

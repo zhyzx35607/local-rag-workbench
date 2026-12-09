@@ -27,6 +27,9 @@ const elements = {
   importPageProgress: document.querySelector('#import-page-progress'),
   importFeedback: document.querySelector('#import-feedback'),
   documentList: document.querySelector('#document-list'),
+  documentCatalogSearch: document.querySelector('#document-catalog-search'),
+  documentCatalogCount: document.querySelector('#document-catalog-count'),
+  exportDocumentCatalogButton: document.querySelector('#export-document-catalog-button'),
   refreshDocumentsButton: document.querySelector('#refresh-documents-button'),
   openVersionCompareButton: document.querySelector('#open-version-compare-button'),
   versionComparePicker: document.querySelector('#version-compare-picker'),
@@ -898,18 +901,38 @@ function updateVersionCompareSelectionUI() {
 }
 
 function renderDocumentList(documents) {
+  const query = elements.documentCatalogSearch.value.trim().toLocaleLowerCase();
+  const matchingDocuments = documents.filter((document) =>
+    String(document.title || '').toLocaleLowerCase().includes(query));
+  elements.documentCatalogCount.textContent = query
+    ? `显示 ${matchingDocuments.length}/${documents.length} 份资料`
+    : `共 ${documents.length} 份资料`;
+  elements.exportDocumentCatalogButton.disabled = documents.length === 0;
   if (!documents.length) {
     showEmpty(elements.documentList, '此知识库空间暂无资料', '选择文件或输入本机路径，将资料导入此空间后即可搜索和提问。');
     updateVersionCompareSelectionUI();
     return;
   }
-  elements.documentList.replaceChildren(...documents.map((document) => {
+  if (!matchingDocuments.length) {
+    showEmpty(elements.documentList, '没有匹配的资料', '请尝试其他标题关键词。');
+    updateVersionCompareSelectionUI();
+    return;
+  }
+  elements.documentList.replaceChildren(...matchingDocuments.map((document) => {
     const row = node('div', 'document-row');
     row.dataset.documentId = String(document.id);
     const detail = node('span', 'document-detail');
     const titleRow = node('span', 'document-title-row');
     titleRow.append(node('span', 'document-title', document.title), node('span', 'version-role-markers'));
     detail.append(titleRow);
+    if (document.summary) detail.append(node('span', 'document-summary', document.summary));
+    if (document.source_url) {
+      const source = node('a', 'document-source-link', `来源：${document.source_location || '查看原文'}`);
+      source.href = document.source_url;
+      source.target = '_blank';
+      source.rel = 'noopener noreferrer';
+      detail.append(source);
+    }
     if (document.file_type === 'pdf') {
       const pageSummary = Number.isInteger(document.page_count)
         ? `可搜索 ${document.searchable_pages || 0}/${document.page_count} 页 · OCR ${document.ocr_pages || 0} 页`
@@ -1011,6 +1034,16 @@ function renderDocumentList(documents) {
   }));
   updateVersionCompareSelectionUI();
 }
+
+elements.documentCatalogSearch.addEventListener('input', () => renderDocumentList(loadedDocuments));
+elements.exportDocumentCatalogButton.addEventListener('click', () => {
+  if (!loadedDocuments.length) return;
+  const link = node('a');
+  link.href = `/api/documents/catalog/export?collection=${encodeURIComponent(currentCollection)}`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+});
 
 function versionStatusLabel(status) {
   return ({ added: '新增', removed: '删除', changed: '修改', unchanged: '无变化' })[status] || '变化';

@@ -24,6 +24,7 @@ from rag_workbench.document_compare import compare_document_versions
 from .ingest import import_path, ocr_status
 from .storage import Collection, passage_json
 from rag_workbench.answer_export import render_answer_markdown
+from rag_workbench.library_catalog import render_catalog_html
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -327,10 +328,54 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     "page_count": document.get("page_count"),
                     "searchable_pages": document.get("searchable_pages", 0),
                     "ocr_pages": document.get("ocr_pages", 0),
+                    "summary": (str(document.get("summary") or "").strip()[:800]),
+                    "source_id": document.get("source_id"),
+                    "source_location": document.get("source_location"),
+                    "source_url": (
+                        f"/source/{document['source_id']}?collection={quote(name, safe='')}"
+                        if document.get("source_id") is not None else None
+                    ),
                 }
-                for document in selected.documents()
+                for document in selected.document_catalog()
             ]
         }
+
+    @app.get("/api/documents/catalog/export")
+    def export_document_catalog(
+        request: Request, name: str = Query(default="default", alias="collection")
+    ) -> Response:
+        selected = get_collection(name)
+        entries = []
+        for document in selected.document_catalog():
+            summary = str(document.get("summary") or "").strip()
+            if len(summary) > 800:
+                summary = summary[:800].rsplit(" ", 1)[0].rstrip() + "…"
+            source_id = document.get("source_id")
+            source_url = (
+                f"{str(request.base_url).rstrip('/')}/source/{source_id}"
+                f"?collection={quote(name, safe='')}"
+                if source_id is not None else ""
+            )
+            location = str(document.get("source_location") or "原文片段")
+            entries.append({
+                "title": document["title"],
+                "summary": summary,
+                "source_url": source_url,
+                "source_label": f"{document['title']} · {location}",
+                "path": Path(str(document["path"])).name,
+            })
+        content = render_catalog_html(entries, f"资料目录 · {name}")
+        filename = quote(f"资料目录-{name}.html", safe="")
+        return Response(
+            content=content,
+            media_type="text/html; charset=utf-8",
+            headers={
+                "Content-Disposition": (
+                    'attachment; filename="library-catalog.html"; '
+                    f"filename*=UTF-8''{filename}"
+                )
+            },
+        )
 
     @app.get("/api/collections/{name}/tables")
     def collection_tables(name: str) -> dict[str, object]:
