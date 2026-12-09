@@ -48,6 +48,12 @@ class RenameCollectionRequest(BaseModel):
     new_name: str
 
 
+class MoveDocumentRequest(BaseModel):
+    path: str
+    collection: str = "default"
+    destination_collection: str
+
+
 class AskRequest(BaseModel):
     question: str
     collection: str = "default"
@@ -409,6 +415,16 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             return get_collection(name).remove_document(path)
         except ValueError as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
+
+    @app.post("/api/documents/move")
+    def move_document_between_collections(request: MoveDocumentRequest) -> dict[str, object]:
+        from rag_workbench.collections import move_document
+
+        try:
+            source = get_collection(request.collection)
+            return move_document(source, request.path, request.destination_collection)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
 
     @app.post("/api/import")
     def import_documents(request: ImportRequest) -> dict[str, object]:

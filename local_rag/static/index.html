@@ -35,11 +35,11 @@
         <div>
           <p class="eyebrow">文档工作台</p>
           <h1 id="page-title">在资料中找到答案。</h1>
-          <p class="welcome-copy">搜索资料集或直接提问，每个答案都会链接到对应来源。</p>
+          <p class="welcome-copy">搜索当前知识库空间或直接提问，每个答案都会链接到对应来源。</p>
         </div>
         <div class="collection-summary" aria-live="polite">
-          <span class="summary-label">当前资料集</span>
-          <label class="visually-hidden" for="collection-select">当前资料集</label>
+          <span class="summary-label">当前知识库空间</span>
+          <label class="visually-hidden" for="collection-select">当前知识库空间</label>
           <select id="collection-select" class="collection-select" disabled><option>正在加载…</option></select>
           <span id="collection-count">正在检查资料库</span>
         </div>
@@ -362,24 +362,24 @@
         </div>
       </section>
 
-      <section class="collection-manager" aria-label="管理资料集">
+      <section class="collection-manager" aria-label="管理知识库空间">
         <form id="create-collection-form" class="collection-action">
-          <label for="new-collection-name">新建资料集</label>
+          <label for="new-collection-name">新建知识库空间</label>
           <div class="collection-action-row">
             <input id="new-collection-name" name="name" type="text" placeholder="例如：产品文档" required>
             <button class="button button-dark" type="submit">创建</button>
           </div>
         </form>
         <form id="rename-collection-form" class="collection-action">
-          <label for="renamed-collection-name">重命名当前资料集</label>
+          <label for="renamed-collection-name">重命名当前空间</label>
           <div class="collection-action-row">
-            <input id="renamed-collection-name" name="new_name" type="text" placeholder="新的资料集名称" required>
+            <input id="renamed-collection-name" name="new_name" type="text" placeholder="新的空间名称" required>
             <button id="rename-collection-button" class="button button-dark" type="submit">重命名</button>
           </div>
         </form>
         <div class="collection-action collection-delete-action">
-          <span>移除当前资料集</span>
-          <button id="delete-collection-button" class="button button-outline" type="button">删除资料集</button>
+          <span>移除当前空间</span>
+          <button id="delete-collection-button" class="button button-outline" type="button">删除空间</button>
         </div>
         <p id="collection-feedback" class="feedback collection-feedback" role="status" hidden></p>
       </section>
@@ -394,6 +394,7 @@
         <div class="import-copy">
           <h2 id="import-title">添加文档或录音</h2>
           <p id="import-description">上传 PDF、Markdown 或纯文本文件，也可填写工作台所在电脑上的路径；扫描页可用中文、英文离线识别。</p>
+          <p class="import-destination">导入到：<strong id="import-target">正在加载…</strong></p>
         </div>
         <form id="import-form" class="import-form">
           <label class="visually-hidden" for="import-kind">导入类型</label>

@@ -444,20 +444,7 @@ class Collection:
     def remove_document(self, path: str) -> dict[str, Any]:
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
-            candidates = connection.execute(
-                "SELECT id,path,title FROM documents WHERE collection_id = ?",
-                (collection_id,),
-            ).fetchall()
-            requested = Path(path).expanduser()
-            canonical = str(requested.resolve())
-            matches = [row for row in candidates if row["path"] == canonical or row["path"] == path]
-            if not matches:
-                matches = [row for row in candidates if row["title"] == path or Path(row["path"]).name == path]
-            if len(matches) > 1:
-                raise ValueError(f"'{path}' matches multiple documents; use a full path")
-            if not matches:
-                raise ValueError(f"Document '{path}' does not exist in collection '{self.collection_name}'")
-            document = matches[0]
+            document = self._find_document(connection, collection_id, path)
             passage_ids = connection.execute(
                 "SELECT id FROM passages WHERE document_id = ?", (document["id"],)
             ).fetchall()
@@ -466,6 +453,23 @@ class Collection:
             )
             connection.execute("DELETE FROM documents WHERE id = ?", (document["id"],))
         return {"removed": 1, "path": document["path"], "title": document["title"]}
+
+    def _find_document(
+        self, connection: sqlite3.Connection, collection_id: int, path: str
+    ) -> sqlite3.Row:
+        candidates = connection.execute(
+            "SELECT id,path,title FROM documents WHERE collection_id = ?",
+            (collection_id,),
+        ).fetchall()
+        canonical = str(Path(path).expanduser().resolve())
+        matches = [row for row in candidates if row["path"] == canonical or row["path"] == path]
+        if not matches:
+            matches = [row for row in candidates if row["title"] == path or Path(row["path"]).name == path]
+        if len(matches) > 1:
+            raise ValueError(f"'{path}' matches multiple documents; use a full path")
+        if not matches:
+            raise ValueError(f"Document '{path}' does not exist in collection '{self.collection_name}'")
+        return matches[0]
 
     def documents(self) -> list[dict[str, object]]:
         with self._connect() as connection:

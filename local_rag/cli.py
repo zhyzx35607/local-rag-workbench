@@ -85,6 +85,10 @@ def _parser() -> argparse.ArgumentParser:
     remove_parser = collection_commands.add_parser("remove", help="从资料集中移除一份资料")
     remove_parser.add_argument("name")
     remove_parser.add_argument("path")
+    move_parser = collection_commands.add_parser("move", help="将资料移动到另一个资料集")
+    move_parser.add_argument("name", help="资料所在的资料集")
+    move_parser.add_argument("path", help="资料文件名或完整路径")
+    move_parser.add_argument("destination", help="目标资料集名称")
     rename_parser = collection_commands.add_parser("rename", help="重命名资料集")
     rename_parser.add_argument("name")
     rename_parser.add_argument("new_name")
@@ -402,6 +406,13 @@ def main(argv: list[str] | None = None) -> None:
             elif args.collection_command == "remove":
                 result = _collection(database, args.name).remove_document(args.path)
                 print(json.dumps(result, indent=2))
+            elif args.collection_command == "move":
+                from rag_workbench.collections import move_document
+
+                result = move_document(
+                    _collection(database, args.name), args.path, args.destination
+                )
+                print(json.dumps(result, indent=2, ensure_ascii=False))
             elif args.collection_command == "rename":
                 print(json.dumps(database.rename_collection(args.name, args.new_name), indent=2))
             elif args.collection_command == "delete":

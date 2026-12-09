@@ -9,7 +9,7 @@
 ```sh
 uv tool install .
 rag-workbench collection add demo ./examples/docs
-rag-workbench ask demo "退款规则是什么？" --format json
+rag-workbench ask "退款规则是什么？" --collection demo --format json
 rag-workbench serve
 ```
 
@@ -117,7 +117,24 @@ rag-workbench ask demo "退款规则是什么？" --file refund-policy.md --type
 rag-workbench answer-export answer.json --out answer.md
 ```
 
-浏览器工作台允许选择集合、导入本机文件，并在提问时使用集合与来源筛选。资料列表显示索引进度，也可移除资料。答案引用会打开匹配的来源段落。
+浏览器工作台允许选择知识库空间、导入本机文件，并在提问时使用空间与来源筛选。资料列表显示索引进度，可移除资料，也可将资料移动到其他空间。答案引用会打开匹配的来源段落。
+
+## 按项目建立知识库空间
+
+每个资料集就是一个独立的知识库空间。空间中的文档和检索结果彼此隔离，切换空间后，网页的搜索、问答和出处都会使用当前空间。下面用两组退款规则演示创建空间、分别导入和提问：
+
+```sh
+uv run rag-workbench collection create 项目甲
+uv run rag-workbench collection add 项目甲 examples/collections/项目甲
+uv run rag-workbench collection create 项目乙
+uv run rag-workbench collection add 项目乙 examples/collections/项目乙
+uv run rag-workbench ask "签收后多久可以退款？退款何时到账？" --collection 项目甲
+uv run rag-workbench ask "签收后多久可以退款？退款何时到账？" --collection 项目乙
+```
+
+回答项目甲问题时应引用 `退款规则.md` 中的 30 天和 5 个工作日；项目乙应引用同名资料中的 7 天和 2 个工作日。可用 `uv run rag-workbench collection list` 查看各空间的文档数量。CLI 问答通过 `--collection` 指定空间，不指定时沿用 `default`。
+
+网页工作台通过“当前知识库空间”下拉框切换空间，旁边显示空间内的文档数和原文片段数。可以在管理区新建、重命名或删除当前空间，在下方导入区把本机文件或文件夹加入当前空间，也可在资料列表将文档移动到其他空间或从当前空间移除。空间没有文档时，资料列表会提示导入资料。切换后直接在“提出问题”区域提问，点击答案中的来源即可查看对应原文位置。空间及其文档保存在本地数据库中，重启工作台后仍可切换使用。`default` 是兼容原有单知识库用法的默认空间，仍可用 `local-rag import`、`local-rag search` 和未指定 `--collection` 的命令继续操作。
 
 ## 表格浏览与精确计算
 

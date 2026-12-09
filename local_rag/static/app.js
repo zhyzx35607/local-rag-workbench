@@ -13,6 +13,7 @@ const elements = {
   importKind: document.querySelector('#import-kind'),
   importTitle: document.querySelector('#import-title'),
   importDescription: document.querySelector('#import-description'),
+  importTarget: document.querySelector('#import-target'),
   folderPath: document.querySelector('#folder-path'),
   folderPathLabel: document.querySelector('#folder-path-label'),
   uploadFile: document.querySelector('#upload-file'),
@@ -119,6 +120,12 @@ const elements = {
 };
 
 let currentCollection = localStorage.getItem('local-rag-current-collection') || 'default';
+let collectionRevision = 0;
+let statusRequestVersion = 0;
+let documentRequestVersion = 0;
+let searchRequestVersion = 0;
+let askRequestVersion = 0;
+let availableCollections = [];
 let currentComparisonMatrix = null;
 let currentAnswerForExport = null;
 let comparisonBusy = false;
@@ -173,15 +180,15 @@ function formatLocation(location) {
   return location.label || '原文片段';
 }
 
-function sourceUrl(source) {
+function sourceUrl(source, collection = currentCollection) {
   const url = source.url || `/source/${encodeURIComponent(source.id)}`;
   if (!url.startsWith('/source/') || url.includes('collection=')) return url;
-  return `${url}${url.includes('?') ? '&' : '?'}collection=${encodeURIComponent(currentCollection)}`;
+  return `${url}${url.includes('?') ? '&' : '?'}collection=${encodeURIComponent(collection)}`;
 }
 
-function makeSourceCard(source, compact = false, citation = '') {
+function makeSourceCard(source, compact = false, citation = '', collection = currentCollection) {
   const link = node('a', compact ? 'source-card' : 'result-card');
-  link.href = sourceUrl(source);
+  link.href = sourceUrl(source, collection);
   link.target = '_blank';
   link.rel = 'noreferrer';
   const top = node('span', 'result-topline');
@@ -505,13 +512,34 @@ function renderStatus(status) {
 }
 
 async function refreshStatus() {
-  const status = await request(`/api/status?collection=${encodeURIComponent(currentCollection)}`);
-  renderStatus(status);
+  const collection = currentCollection;
+  const revision = collectionRevision;
+  const requestVersion = ++statusRequestVersion;
+  const status = await request(`/api/status?collection=${encodeURIComponent(collection)}`);
+  if (collection === currentCollection && revision === collectionRevision && requestVersion === statusRequestVersion) {
+    renderStatus(status);
+  }
   return status;
 }
 
 function collectionChanged() {
+  collectionRevision += 1;
+  documentRequestVersion += 1;
+  searchRequestVersion += 1;
+  askRequestVersion += 1;
   localStorage.setItem('local-rag-current-collection', currentCollection);
+  elements.importTarget.textContent = currentCollection;
+  elements.collectionCount.textContent = '正在加载此空间的资料…';
+  elements.documentList.replaceChildren(node('div', 'loading-state', '正在加载当前知识库空间的资料…'));
+  elements.compareSourcePicker.replaceChildren();
+  elements.filterFile.replaceChildren(node('option', '', '所有文档'));
+  elements.filterType.replaceChildren(node('option', '', '所有类型'));
+  elements.filterFile.value = '';
+  elements.filterType.value = '';
+  elements.filterAfter.value = '';
+  elements.filterBefore.value = '';
+  loadedDocuments = [];
+  currentAnswerForExport = null;
   versionCompareMode = false;
   versionOldDocumentId = null;
   versionNewDocumentId = null;
@@ -531,6 +559,9 @@ function collectionChanged() {
   updateCompareAvailability();
   refreshComparisonMatrices().catch((error) => showComparisonFeedback(error.message, 'error'));
   elements.answerArea.replaceChildren();
+  setButtonBusy(elements.searchButton, false, '搜索');
+  setButtonBusy(elements.askButton, false, '提问');
+  showEmpty(elements.searchResults, '搜索已导入的原文片段', '结果会显示原始文档中的位置。');
   const answerPlaceholder = node('div', 'answer-placeholder');
   answerPlaceholder.append(
     node('span', 'answer-spark', '✳'),
@@ -798,6 +829,7 @@ async function downloadBatchExport(format) {
 async function refreshCollections() {
   const payload = await request('/api/collections');
   const collections = payload.collections || [];
+  availableCollections = collections;
   const previous = currentCollection;
   if (!collections.some((item) => item.name === previous)) {
     currentCollection = collections.some((item) => item.name === 'default') ? 'default' : (collections[0]?.name || 'default');
@@ -867,7 +899,7 @@ function updateVersionCompareSelectionUI() {
 
 function renderDocumentList(documents) {
   if (!documents.length) {
-    showEmpty(elements.documentList, '没有已索引的文档', '导入一个或多个文档以建立资料集。');
+    showEmpty(elements.documentList, '此知识库空间暂无资料', '选择文件或输入本机路径，将资料导入此空间后即可搜索和提问。');
     updateVersionCompareSelectionUI();
     return;
   }
@@ -900,6 +932,50 @@ function renderDocumentList(documents) {
       roleActions.append(choose);
     });
     actions.append(roleActions);
+    const documentCollection = currentCollection;
+    const documentRevision = collectionRevision;
+    const destinations = availableCollections.filter((item) => item.name !== documentCollection);
+    if (destinations.length) {
+      const moveControls = node('span', 'document-move-controls');
+      const destination = node('select', 'document-destination');
+      destination.setAttribute('aria-label', `将“${document.title}”移动到知识库空间`);
+      const prompt = node('option', '', '移动到…');
+      prompt.value = '';
+      destination.append(prompt, ...destinations.map((item) => {
+        const option = node('option', '', item.name);
+        option.value = item.name;
+        return option;
+      }));
+      const move = node('button', 'button button-outline document-move', '移动');
+      move.type = 'button';
+      move.disabled = true;
+      destination.addEventListener('change', () => { move.disabled = !destination.value; });
+      move.addEventListener('click', async () => {
+        const destinationCollection = destination.value;
+        if (!destinationCollection || documentCollection !== currentCollection || documentRevision !== collectionRevision) return;
+        move.disabled = true;
+        try {
+          await request('/api/documents/move', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              path: document.path || document.title,
+              collection: documentCollection,
+              destination_collection: destinationCollection,
+            }),
+          });
+          if (documentCollection === currentCollection && documentRevision === collectionRevision) {
+            await Promise.all([refreshDocuments(), refreshStatus()]);
+            showCollectionFeedback(`已将“${document.title}”移动到“${destinationCollection}”。`);
+          }
+        } catch (error) {
+          if (documentCollection === currentCollection && documentRevision === collectionRevision) showCollectionFeedback(error.message, 'error');
+          move.disabled = false;
+        }
+      });
+      moveControls.append(destination, move);
+      actions.append(moveControls);
+    }
     if (document.file_type === 'pdf' && (!Number.isInteger(document.page_count) || (document.searchable_pages || 0) < document.page_count)) {
       const recognize = node('button', 'button button-outline document-recognize', '识别扫描页');
       recognize.type = 'button';
@@ -916,14 +992,16 @@ function renderDocumentList(documents) {
     const remove = node('button', 'button button-outline document-remove', '移除');
     remove.type = 'button';
     remove.addEventListener('click', async () => {
-      if (!window.confirm(`确定从“${currentCollection}”中移除“${document.title}”吗？`)) return;
+      if (!window.confirm(`确定从“${documentCollection}”中移除“${document.title}”吗？`)) return;
       remove.disabled = true;
       try {
-        await request(`/api/documents?collection=${encodeURIComponent(currentCollection)}&path=${encodeURIComponent(document.path || document.title)}`, { method: 'DELETE' });
-        await refreshDocuments();
-        await refreshStatus();
+        await request(`/api/documents?collection=${encodeURIComponent(documentCollection)}&path=${encodeURIComponent(document.path || document.title)}`, { method: 'DELETE' });
+        if (documentCollection === currentCollection) {
+          await refreshDocuments();
+          await refreshStatus();
+        }
       } catch (error) {
-        showCollectionFeedback(error.message, 'error');
+        if (documentCollection === currentCollection) showCollectionFeedback(error.message, 'error');
         remove.disabled = false;
       }
     });
@@ -1232,11 +1310,15 @@ function downloadComparison(format) {
 }
 
 async function refreshDocuments() {
+  const collection = currentCollection;
+  const revision = collectionRevision;
+  const requestVersion = ++documentRequestVersion;
   const previousIds = new Set(
     [...elements.compareSourcePicker.querySelectorAll('input[type="checkbox"]:checked')]
       .map((input) => input.value),
   );
-  const payload = await request(`/api/documents?collection=${encodeURIComponent(currentCollection)}`);
+  const payload = await request(`/api/documents?collection=${encodeURIComponent(collection)}`);
+  if (collection !== currentCollection || revision !== collectionRevision || requestVersion !== documentRequestVersion) return;
   const documents = payload.documents || [];
   loadedDocuments = documents;
   const availableIds = new Set(documents.map((document) => String(document.id)));
@@ -1287,9 +1369,9 @@ async function refreshDocuments() {
   window.dispatchEvent(new Event('documentschanged'));
 }
 
-function answerFilters() {
+function answerFilters(collection = currentCollection) {
   return {
-    collection: currentCollection,
+    collection,
     file: elements.filterFile.value || null,
     file_type: elements.filterType.value || null,
     modified_after: elements.filterAfter.value || null,
@@ -1590,10 +1672,14 @@ elements.searchForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const query = elements.searchQuery.value.trim();
   if (!query) return;
+  const collection = currentCollection;
+  const revision = collectionRevision;
+  const requestVersion = ++searchRequestVersion;
   setButtonBusy(elements.searchButton, true, '正在搜索…');
   elements.searchResults.replaceChildren(node('div', 'loading-state', '正在搜索已索引的原文片段…'));
   try {
-    const payload = await request(`/api/search?q=${encodeURIComponent(query)}&collection=${encodeURIComponent(currentCollection)}`);
+    const payload = await request(`/api/search?q=${encodeURIComponent(query)}&collection=${encodeURIComponent(collection)}`);
+    if (collection !== currentCollection || revision !== collectionRevision || requestVersion !== searchRequestVersion) return;
     const results = payload.results || [];
     if (!results.length) {
       showEmpty(elements.searchResults, '没有匹配的原文片段', '请尝试其他短语或导入更多文档。');
@@ -1601,9 +1687,11 @@ elements.searchForm.addEventListener('submit', async (event) => {
       elements.searchResults.replaceChildren(...results.map((result) => makeSourceCard(result)));
     }
   } catch (error) {
-    showEmpty(elements.searchResults, '搜索失败', error.message);
+    if (collection === currentCollection && revision === collectionRevision && requestVersion === searchRequestVersion) {
+      showEmpty(elements.searchResults, '搜索失败', error.message);
+    }
   } finally {
-    setButtonBusy(elements.searchButton, false, '搜索');
+    if (requestVersion === searchRequestVersion) setButtonBusy(elements.searchButton, false, '搜索');
   }
 });
 
@@ -1611,6 +1699,9 @@ elements.askForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const question = elements.question.value.trim();
   if (!question) return;
+  const collection = currentCollection;
+  const revision = collectionRevision;
+  const requestVersion = ++askRequestVersion;
   currentAnswerForExport = null;
   setButtonBusy(elements.askButton, true, '正在思考…');
   elements.answerArea.replaceChildren(node('div', 'loading-state', '正在查找相关原文片段…'));
@@ -1618,8 +1709,9 @@ elements.askForm.addEventListener('submit', async (event) => {
     const answer = await request('/api/ask', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question, ...answerFilters() }),
+      body: JSON.stringify({ question, ...answerFilters(collection) }),
     });
+    if (collection !== currentCollection || revision !== collectionRevision || requestVersion !== askRequestVersion) return;
     const content = document.createElement('div');
     const mode = answer.mode === 'llm' ? 'llm' : 'extractive';
     const modeLabel = mode === 'llm' ? '模型生成的答案' : '提取式答案 · 离线';
@@ -1632,12 +1724,12 @@ elements.askForm.addEventListener('submit', async (event) => {
     if (sources.length) {
       content.append(node('h3', 'sources-heading', '文档中的依据'));
       const sourceList = node('div', 'source-list');
-      sourceList.append(...sources.map((source) => makeSourceCard(source, true)));
+      sourceList.append(...sources.map((source) => makeSourceCard(source, true, '', collection)));
       content.append(sourceList);
 
       currentAnswerForExport = {
         question,
-        collection: currentCollection,
+        collection,
         answer: answer.answer || '',
         sources,
       };
@@ -1689,7 +1781,7 @@ elements.askForm.addEventListener('submit', async (event) => {
       addToFaqBookButton.addEventListener('click', () => {
         window.dispatchEvent(new CustomEvent('faqbookadd', {
           detail: {
-            question, answer: answer.answer || '', sources, collection: currentCollection,
+            question, answer: answer.answer || '', sources, collection,
             button: addToFaqBookButton, feedback: addToFaqBookFeedback,
           },
         }));
@@ -1699,10 +1791,12 @@ elements.askForm.addEventListener('submit', async (event) => {
     }
     elements.answerArea.replaceChildren(content);
   } catch (error) {
-    const message = node('p', 'answer-error', error.message);
-    elements.answerArea.replaceChildren(message);
+    if (collection === currentCollection && revision === collectionRevision && requestVersion === askRequestVersion) {
+      const message = node('p', 'answer-error', error.message);
+      elements.answerArea.replaceChildren(message);
+    }
   } finally {
-    setButtonBusy(elements.askButton, false, '提问');
+    if (requestVersion === askRequestVersion) setButtonBusy(elements.askButton, false, '提问');
   }
 });
 

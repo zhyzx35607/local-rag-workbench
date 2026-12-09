@@ -426,6 +426,10 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
 .document-page-count { color: #52675a; font-size: 10px; }
 .document-metadata { overflow: hidden; color: #89948c; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; }
 .document-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; }
+.document-move-controls { display: inline-flex; align-items: center; gap: 5px; }
+.document-destination { width: 145px; min-width: 0; height: 30px; padding: 0 7px; border: 1px solid #dfe5df; border-radius: 6px; color: #536258; background: #fff; font-size: 10px; }
+.document-destination:focus { border-color: #779b84; outline: none; box-shadow: 0 0 0 3px rgb(57 112 78 / 9%); }
+.document-destination:disabled { color: #89948c; background: #f7f9f7; }
 .document-recognize { min-height: 30px; color: #426b4b; }
 .document-remove { min-height: 30px; flex: 0 0 auto; color: #914a40; }
 .document-heading-actions { display: flex; flex-wrap: wrap; gap: 7px; }
@@ -680,6 +684,9 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
   .study-card-deck-heading { flex-direction: column; }
   .study-card-deck-actions { justify-content: flex-start; }
   .panel { min-height: 0; }
+  .document-row { align-items: flex-start; flex-direction: column; }
+  .document-actions { width: 100%; flex-wrap: wrap; }
+  .document-move-controls { margin-left: auto; }
   .collection-manager { grid-template-columns: 1fr 1fr; }
   .collection-delete-action { grid-column: 1 / 2; }
   .version-comparison-heading { align-items: flex-start; flex-direction: column; }
@@ -699,6 +706,8 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
   .collection-manager { grid-template-columns: 1fr; gap: 12px; padding: 14px; }
   .collection-delete-action { grid-column: auto; }
   .collection-select { max-width: 84vw; }
+  .document-move-controls { width: 100%; margin-left: 0; }
+  .document-destination { flex: 1 1 auto; width: auto; }
   .import-panel { grid-template-columns: 36px 1fr; gap: 12px; padding: 16px; }
   .import-icon { width: 36px; height: 36px; }
   .import-copy p { font-size: 10px; }
