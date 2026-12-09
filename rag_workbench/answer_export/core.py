@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import re
 from collections.abc import Mapping
 from typing import Any
@@ -9,7 +10,8 @@ from urllib.parse import urljoin
 
 
 def _markdown_label(value: str) -> str:
-    return re.sub(r"([\\`*_{}\[\]])", r"\\\1", value)
+    escaped_html = html.escape(value, quote=False)
+    return re.sub(r"([\\`*_{}\[\]])", r"\\\1", escaped_html)
 
 
 def _cited_sources(answer: str, sources: list[dict[str, Any]]) -> list[tuple[int, dict[str, Any]]]:
@@ -34,10 +36,12 @@ def render_answer_markdown(session: Mapping[str, Any], base_url: str = "") -> st
     if not isinstance(raw_sources, list):
         raise ValueError("回答的原文出处必须是列表。")
     sources = [source for source in raw_sources if isinstance(source, Mapping)]
-    cited = _cited_sources(answer, sources)
+    # 提取式答案中的编号来自原文本身，不能据此删掉其他检索出处。
+    is_extractive = session.get("mode") == "extractive"
+    cited = _cited_sources("" if is_extractive else answer, sources)
 
     linked_answer = answer
-    for index, source in cited:
+    for index, source in (() if is_extractive else cited):
         url = str(source.get("url") or "").strip()
         if url:
             url = urljoin(base_url, url)

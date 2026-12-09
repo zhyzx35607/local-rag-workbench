@@ -75,6 +75,7 @@ class AnswerExportRequest(BaseModel):
     question: str = ""
     collection: str = "default"
     answer: str
+    mode: str = ""
     sources: list[dict[str, object]] = Field(default_factory=list)
 
 
@@ -886,10 +887,18 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         if len(question) > 2000:
             raise HTTPException(status_code=400, detail="问题过长。")
         selected = get_collection(request.collection)
-        return answer_question(
+        result = answer_question(
             selected, question, file=request.file, file_type=request.file_type,
             modified_after=request.modified_after, modified_before=request.modified_before,
         )
+        for source in result.get("sources", []):
+            if isinstance(source, dict) and isinstance(source.get("id"), int):
+                passage = selected.passage(source["id"])
+                if passage is not None:
+                    source["content_sha256"] = hashlib.sha256(
+                        passage.content.encode("utf-8")
+                    ).hexdigest()
+        return result
 
     @app.post("/api/answer-export")
     def export_answer(payload: AnswerExportRequest, http_request: Request) -> Response:
@@ -903,6 +912,19 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             if passage is None:
                 raise HTTPException(status_code=400, detail="回答出处不属于当前知识库空间，请重新提问后导出。")
             verified_source = passage_json(passage)
+            content_sha256 = source.get("content_sha256")
+            if content_sha256 is not None:
+                current_hash = hashlib.sha256(passage.content.encode("utf-8")).hexdigest()
+                if content_sha256 != current_hash:
+                    raise HTTPException(status_code=400, detail="回答出处已过期，请重新提问后导出。")
+            else:
+                # 兼容旧答案 JSON，并拒绝能从其原始来源信息识别出的陈旧出处。
+                identity_fields = ("title", "file", "location", "excerpt", "modified_at")
+                if any(
+                    key in source and source[key] != verified_source.get(key)
+                    for key in identity_fields
+                ):
+                    raise HTTPException(status_code=400, detail="回答出处已过期，请重新提问后导出。")
             verified_source["excerpt"] = passage.content
             if not str(verified_source["url"]).partition("?")[2]:
                 verified_source["url"] = f"{verified_source['url']}?collection={quote(payload.collection)}"
@@ -913,6 +935,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     "question": payload.question,
                     "collection": selected.collection_name,
                     "answer": payload.answer,
+                    "mode": payload.mode,
                     "sources": sources,
                 },
                 base_url=str(http_request.base_url),
@@ -1510,7 +1533,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "<meta name='viewport' content='width=device-width,initial-scale=1'>"
             f"<title>{title} · 原文依据</title><link rel='stylesheet' href='/static/styles.css'>"
             "<body class='source-page-body'><main class='source-page-workspace'>"
-            f"<p><a href='/'>← 返回资料工作台</a></p><h1>{title}</h1>"
+            f"<p><a href='/?collection={quote(passage.collection, safe='')}'>← 返回资料工作台</a></p><h1>{title}</h1>"
             f"<p>知识库空间：{html.escape(passage.collection)}</p>"
             f"<small class='source-location'>{location}</small>"
             + (

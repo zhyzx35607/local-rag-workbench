@@ -122,7 +122,8 @@ const elements = {
   batchExportActions: document.querySelector('#batch-export-actions'),
 };
 
-let currentCollection = localStorage.getItem('local-rag-current-collection') || 'default';
+let currentCollection = new URLSearchParams(window.location.search).get('collection')
+  || localStorage.getItem('local-rag-current-collection') || 'default';
 let collectionRevision = 0;
 let statusRequestVersion = 0;
 let documentRequestVersion = 0;
@@ -531,6 +532,9 @@ function collectionChanged() {
   searchRequestVersion += 1;
   askRequestVersion += 1;
   localStorage.setItem('local-rag-current-collection', currentCollection);
+  const workspaceUrl = new URL(window.location.href);
+  workspaceUrl.searchParams.set('collection', currentCollection);
+  window.history.replaceState(null, '', workspaceUrl);
   elements.importTarget.textContent = currentCollection;
   elements.collectionCount.textContent = '正在加载此空间的资料…';
   elements.documentList.replaceChildren(node('div', 'loading-state', '正在加载当前知识库空间的资料…'));
@@ -1757,20 +1761,21 @@ elements.askForm.addEventListener('submit', async (event) => {
     if (sources.length) {
       content.append(node('h3', 'sources-heading', '文档中的依据'));
       const sourceList = node('div', 'source-list');
-      sourceList.append(...sources.map((source) => makeSourceCard(source, true, '', collection)));
+      sourceList.append(...sources.map((source, index) => makeSourceCard(source, true, index + 1, collection)));
       content.append(sourceList);
 
       const answerForExport = {
         question,
         collection,
         answer: answer.answer || '',
+        mode: answer.mode,
         sources,
       };
       currentAnswerForExport = answerForExport;
       const exportRow = node('div', 'answer-export-row');
       const exportButton = node('button', 'button button-outline answer-export-button', '下载 Markdown 阅读稿');
       exportButton.type = 'button';
-      const addToFaqBookButton = node('button', 'button button-outline answer-export-button', '加入手册');
+      const addToFaqBookButton = node('button', 'button button-outline faq-book-add-button', '加入手册');
       addToFaqBookButton.type = 'button';
       const addToFaqBookFeedback = node('span', 'answer-export-feedback');
       addToFaqBookFeedback.setAttribute('role', 'status');
@@ -1793,6 +1798,7 @@ elements.askForm.addEventListener('submit', async (event) => {
             throw new Error(payload.detail || `导出失败（${response.status}）`);
           }
           const blob = await response.blob();
+          if (currentAnswerForExport !== answerForExport || currentCollection !== collection || revision !== collectionRevision) return;
           const downloadUrl = URL.createObjectURL(blob);
           const link = document.createElement('a');
           const disposition = response.headers.get('Content-Disposition') || '';

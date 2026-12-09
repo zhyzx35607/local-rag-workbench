@@ -19,10 +19,10 @@ from playwright.sync_api import sync_playwright
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SAMPLE = ROOT / "examples" / "docs" / "refund-policy.md"
+SAMPLE = ROOT / "examples" / "answer_export" / "退款须知.md"
 WORK = ROOT / ".tmp" / "answer-export-smoke"
 COLLECTION = "阅读稿冒烟验证"
-QUESTION = "How many days after purchase can unused items be returned?"
+QUESTION = "未拆封商品购买后多少天内可以申请退款？"
 
 
 def available_port() -> int:
@@ -103,19 +103,29 @@ def main() -> int:
                 page.locator(".answer-text").wait_for(state="visible", timeout=30_000)
                 page.locator(".answer-export-button").first.wait_for(state="visible")
                 answer = page.locator(".answer-text").inner_text()
-                assert "30 days" in answer, f"检索问答未使用预期原文：{answer}"
+                assert "30 天内可申请退款" in answer, f"检索问答未使用预期原文：{answer}"
                 source_title = page.locator(".source-card .result-document").first.inner_text()
 
                 # 点击问答卡片的导出入口，并核对实际下载文件。
-                with page.expect_download(timeout=15_000) as download_info:
-                    page.locator(".answer-export-button").first.click()
+                page.locator("#question").fill("尚未提交的新问题，不应改变已有回答的阅读稿。")
+                with page.expect_response("**/api/answer-export") as response_info:
+                    with page.expect_download(timeout=15_000) as download_info:
+                        page.get_by_role("button", name="下载 Markdown 阅读稿", exact=True).click()
                 downloaded = WORK / "阅读稿.md"
-                download_info.value.save_as(downloaded)
+                download = download_info.value
+                assert download.suggested_filename == "answer-note.md"
+                download.save_as(downloaded)
+                export_response = response_info.value
+                assert export_response.ok
+                assert "attachment" in export_response.headers["content-disposition"]
+                assert downloaded.read_bytes() == export_response.body()
                 markdown = downloaded.read_text(encoding="utf-8")
                 plain_answer = re.sub(r"\[(\d+)\]\(<https?://[^>]+>\)", r"[\1]", markdown)
                 assert QUESTION in markdown and answer in plain_answer
+                assert "尚未提交的新问题" not in markdown
                 assert f"知识库空间：** {COLLECTION}" in markdown
-                assert source_title in markdown and "30 days of purchase" in markdown
+                assert source_title == SAMPLE.name
+                assert source_title in markdown and "30 天内可申请退款" in markdown
 
                 source_links = re.findall(r"\[[^\]]+\]\(<(https?://[^>]+)>\)", markdown)
                 assert source_links, "阅读稿没有绝对出处链接"
@@ -124,12 +134,20 @@ def main() -> int:
                 assert parsed.netloc == urlparse(base_url).netloc
                 assert parse_qs(parsed.query).get("collection") == [COLLECTION]
 
-                # 在同一浏览器中打开下载稿里的出处，确认回到相同空间和原文摘录。
-                source_page = context.new_page()
+                # 用全新浏览器会话打开出处，并从原文页返回同一知识库空间。
+                source_context = browser.new_context()
+                source_page = source_context.new_page()
                 source_page.goto(source_url, wait_until="domcontentloaded")
                 assert source_title in source_page.title()
-                assert "30 days of purchase" in source_page.locator("body").inner_text()
+                assert "30 天内可申请退款" in source_page.locator("body").inner_text()
                 assert COLLECTION in source_page.locator("body").inner_text()
+                source_page.get_by_role("link", name="← 返回资料工作台").click()
+                source_page.locator("#collection-select").wait_for(state="visible")
+                source_page.wait_for_function(
+                    "([selector, value]) => document.querySelector(selector).value === value",
+                    arg=["#collection-select", COLLECTION],
+                )
+                source_context.close()
 
                 # 默认空间不含该资料，错误空间参数也不能读取导入空间的引用。
                 default_status = page.request.get(f"{base_url}/api/status?collection=default")

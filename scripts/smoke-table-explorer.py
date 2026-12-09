@@ -137,7 +137,7 @@ def main() -> None:
             stderr=subprocess.DEVNULL,
         )
         try:
-            for _ in range(50):
+            for _ in range(300):
                 if server.poll() is not None:
                     raise RuntimeError("The Local RAG web app exited before becoming ready")
                 try:

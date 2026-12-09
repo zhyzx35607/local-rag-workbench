@@ -128,21 +128,32 @@ rag-workbench ask demo "退款规则是什么？" --file refund-policy.md --type
 
 ### 下载回答阅读稿
 
-在浏览器工作台选择资料集并提出问题后，回答下方会显示“下载 Markdown 阅读稿”。下载稿保留这次提问的内容、回答及引用的原文摘录，注明回答所在的资料集；回答中的引用编号和来源条目都可打开对应资料位置。导出的摘录可以离线阅读。出处链接指回导出时的工作台地址：要打开本机来源，须保持工作台进程运行，并让浏览器能够访问该地址；PDF 引用会定位到对应页，其他资料会定位到原文片段。
+在浏览器工作台选择资料集并提出问题后，点击回答下方的“下载 Markdown 阅读稿”。下载文件包含这次的问题、回答、引用编号、原文摘录、来源名称与位置，并注明回答所在的知识库空间。导出直接使用页面上的回答，下载时不会重新提问；切换空间后，旧回答及其下载入口会清除。
 
-可用仓库附带的退款规则资料体验完整流程：
+可用仓库附带的[退款须知](examples/answer_export/退款须知.md)体验完整流程：
 
 ```sh
-uv run rag-workbench collection create answer-demo
-uv run rag-workbench collection add answer-demo examples/docs/refund-policy.md
+uv run rag-workbench collection add answer-demo examples/answer_export/退款须知.md
 uv run rag-workbench serve
 ```
 
-打开 `http://127.0.0.1:8000`，切换到 `answer-demo`，提问 `What happens to defective items?`，再点击回答下方的“下载 Markdown 阅读稿”。打开下载文件，检查资料集名称、答案、引用摘录和来源链接。阅读稿可在工作台关闭后离线打开；要测试本机出处跳转，请保持 `rag-workbench serve` 进程运行，再点击来源链接返回对应原文位置。
+打开 `http://127.0.0.1:8000`，切换到 `answer-demo`，提问“未拆封商品购买后多少天内可以申请退款？”，再点击“下载 Markdown 阅读稿”。用文本编辑器或 Markdown 阅读器打开下载的 `.md` 文件，核对空间名称、问题与回答，确认原文摘录中有“未拆封商品自购买之日起 30 天内可申请退款”。未配置模型时，工作台会摘录检索到的原文，也可完成这个流程。
 
-命令行也可以把 JSON 问答结果连同原文引用导出为 Markdown：
+回答中的引用编号与出处条目会链接到同一知识库空间的原文位置；PDF 引用定位到对应页。阅读稿里的文字和摘录可以离线阅读。点击出处时，导出时的工作台地址和资料仍须可访问；分享本机地址导出的文件时，接收者可以阅读摘录，访问完整原文需要能连接到该工作台。
+
+运行一次真实浏览器冒烟，自动创建独立资料空间、上传样例、提问、下载并打开阅读稿中的出处：
 
 ```sh
+uv run playwright install chromium
+uv run python scripts/smoke-answer-export.py
+```
+
+脚本核对空间、回答、原文摘录与出处跳转，并检查切换空间后清除旧回答。下载稿和截图保存在 `.tmp/answer-export-smoke/`，本地测试服务会在结束后自动停止。
+
+命令行也可以将 JSON 问答结果导出为 Markdown，适合保存回答和原文摘录。此方式保留 JSON 中的出处路径；若要直接点击链接回到正在运行的工作台，请从浏览器回答页下载阅读稿，链接会使用工作台地址并指向对应知识库空间。
+
+```sh
+rag-workbench ask "未拆封商品购买后多少天内可以申请退款？" --collection answer-demo --format json > answer.json
 rag-workbench answer-export answer.json --out answer.md
 ```
 

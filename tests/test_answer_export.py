@@ -60,18 +60,56 @@ def test_answer_export_downloads_reading_note_with_openable_source(tmp_path, col
     client.post("/api/collections", json={"name": "其他资料"}).raise_for_status()
     assert client.get(parsed.path, params={"collection": "其他资料"}).status_code == 404
 
+    # A stale answer must not point to replacement content if passage IDs are reused.
+    updated_excerpt = "Updated policy: refunds are available for 14 days."
+    client.post(
+        f"/api/upload?filename=watering.md&collection={collection}&ocr=false",
+        content=f"# Updated garden care\n\n{updated_excerpt}\n".encode("utf-8"),
+        headers={"Content-Type": "text/markdown; charset=utf-8"},
+    ).raise_for_status()
+    stale_export = client.post(
+        "/api/answer-export",
+        json={"question": question, "collection": collection, **answer},
+    )
+    assert stale_export.status_code == 400
+    assert "回答出处已过期" in stale_export.json()["detail"]
+    for source in answer["sources"]:
+        source.pop("content_sha256", None)
+    legacy_stale_export = client.post(
+        "/api/answer-export",
+        json={"question": question, "collection": collection, **answer},
+    )
+    assert legacy_stale_export.status_code == 400
+    assert "回答出处已过期" in legacy_stale_export.json()["detail"]
+
 
 def test_legacy_answer_export_preserves_citation_number_and_excerpt():
     markdown = render_answer_markdown({
         "question": "何时浇水？",
         "answer": "日出前浇水。[2]",
+        "collection": "<园艺> &copy;",
         "sources": [
             {"title": "未引用资料", "url": "/source/1", "excerpt": "无关内容"},
-            {"title": "浇水说明", "url": "/source/2", "excerpt": "日出前浇水。\n保持叶片干燥。"},
+            {"title": "浇水 <说明> &copy;", "url": "/source/2", "excerpt": "日出前浇水。\n保持叶片干燥。"},
         ],
     })
-    assert "**知识库空间：** default" in markdown
+    assert "**知识库空间：** &lt;园艺&gt; &amp;copy;" in markdown
     assert "日出前浇水。[2](</source/2>)" in markdown
-    assert "[2] [浇水说明](</source/2>)" in markdown
+    assert "[2] [浇水 &lt;说明&gt; &amp;copy;](</source/2>)" in markdown
     assert "> 日出前浇水。\n> 保持叶片干燥。" in markdown
     assert "未引用资料" not in markdown
+
+
+def test_extractive_answer_keeps_literal_bracketed_text_and_all_sources():
+    markdown = render_answer_markdown({
+        "question": "文档中的编号是什么？",
+        "answer": "文档中把这项写成 [1]。",
+        "mode": "extractive",
+        "sources": [
+            {"title": "第一份资料", "url": "/source/1", "excerpt": "第一项内容"},
+            {"title": "第二份资料", "url": "/source/2", "excerpt": "第二项内容"},
+        ],
+    })
+    assert "文档中把这项写成 [1]。" in markdown
+    assert "第一份资料" in markdown and "第二份资料" in markdown
+    assert "> 第一项内容" in markdown and "> 第二项内容" in markdown
