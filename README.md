@@ -1,6 +1,6 @@
 # 本地资料问答工作台（Local RAG Workbench）
 
-本地资料问答工作台可在本机导入 PDF、Markdown 和纯文本资料，通过关键词检索、问答和可点击引用查阅原文。资料与 SQLite 索引默认保存在本机。配置模型服务后，可使用 OpenAI 兼容接口或 Ollama 生成回答。
+本地资料问答工作台可在本机导入 PDF、Markdown 和纯文本资料，通过关键词检索、问答和可点击引用查阅原文。回答可下载为 Markdown 阅读稿，包含问题、答案、原文摘录和返回出处的链接。资料与 SQLite 索引默认保存在本机。配置模型服务后，可使用 OpenAI 兼容接口或 Ollama 生成回答。
 
 ## 快速开始
 
@@ -29,6 +29,7 @@ uv run rag-workbench serve
 
 - 按集合管理文档，导入 PDF、Markdown 和文本，并查看索引进度。
 - 通过检索和问答查找资料，回答中的引用可直接打开对应原文段落、页码或页面区域。
+- 将单条回答下载为 Markdown 阅读稿，保留问题、回答、原文摘录、当前资料集和可返回原文位置的链接。
 - 从选定资料整理可编辑术语表，保留别名、释义、原文摘句和来源位置，支持搜索、合并、来源跳转及 Markdown／CSV 导出。
 - 将满意的问答加入可编辑的常见问题手册，保留回答时的原文摘录和来源位置，并导出 Markdown 或可离线阅读的单文件 HTML。
 - 对照同一资料集中的 2–4 份方案，按自定义维度生成可保存、可编辑的比较表。单元格区分原文支持、仅检索依据、未找到和个人补充；支持跳回原文、重新打开，以及导出带来源编号的 Markdown 和 CSV。
@@ -111,7 +112,21 @@ uv run local-rag ask "饮水点在哪里？"
 rag-workbench ask demo "退款规则是什么？" --file refund-policy.md --type md --after 2025-01-01 --before 2025-12-31 --format json
 ```
 
-将 JSON 问答结果连同原文引用导出为 Markdown：
+### 下载回答阅读稿
+
+在浏览器工作台选择资料集并提出问题后，回答下方会显示“下载 Markdown 阅读稿”。下载稿保留这次提问的内容、回答及引用的原文摘录，注明回答所在的资料集；回答中的引用编号和来源条目都可打开对应资料位置。导出的摘录可以离线阅读。出处链接指回导出时的工作台地址：要打开本机来源，须保持工作台进程运行，并让浏览器能够访问该地址；PDF 引用会定位到对应页，其他资料会定位到原文片段。
+
+可用仓库附带的退款规则资料体验完整流程：
+
+```sh
+uv run rag-workbench collection create answer-demo
+uv run rag-workbench collection add answer-demo examples/docs/refund-policy.md
+uv run rag-workbench serve
+```
+
+打开 `http://127.0.0.1:8000`，切换到 `answer-demo`，提问 `What happens to defective items?`，再点击回答下方的“下载 Markdown 阅读稿”。打开下载文件，检查资料集名称、答案、引用摘录和来源链接。阅读稿可在工作台关闭后离线打开；要测试本机出处跳转，请保持 `rag-workbench serve` 进程运行，再点击来源链接返回对应原文位置。
+
+命令行也可以把 JSON 问答结果连同原文引用导出为 Markdown：
 
 ```sh
 rag-workbench answer-export answer.json --out answer.md

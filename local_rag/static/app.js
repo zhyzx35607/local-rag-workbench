@@ -1727,14 +1727,15 @@ elements.askForm.addEventListener('submit', async (event) => {
       sourceList.append(...sources.map((source) => makeSourceCard(source, true, '', collection)));
       content.append(sourceList);
 
-      currentAnswerForExport = {
+      const answerForExport = {
         question,
         collection,
         answer: answer.answer || '',
         sources,
       };
+      currentAnswerForExport = answerForExport;
       const exportRow = node('div', 'answer-export-row');
-      const exportButton = node('button', 'button button-outline answer-export-button', '导出为 Markdown');
+      const exportButton = node('button', 'button button-outline answer-export-button', '下载 Markdown 阅读稿');
       exportButton.type = 'button';
       const addToFaqBookButton = node('button', 'button button-outline answer-export-button', '加入手册');
       addToFaqBookButton.type = 'button';
@@ -1743,16 +1744,16 @@ elements.askForm.addEventListener('submit', async (event) => {
       const exportFeedback = node('span', 'answer-export-feedback');
       exportFeedback.setAttribute('role', 'status');
       exportButton.addEventListener('click', async () => {
-        if (!currentAnswerForExport || exportButton.disabled) return;
+        if (currentAnswerForExport !== answerForExport || currentCollection !== collection || exportButton.disabled) return;
         exportButton.disabled = true;
-        exportButton.textContent = '正在导出…';
+        exportButton.textContent = '正在准备阅读稿…';
         exportFeedback.textContent = '';
         delete exportFeedback.dataset.kind;
         try {
           const response = await fetch('/api/answer-export', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(currentAnswerForExport),
+            body: JSON.stringify(answerForExport),
           });
           if (!response.ok) {
             const payload = await response.json();
@@ -1769,13 +1770,13 @@ elements.askForm.addEventListener('submit', async (event) => {
           link.click();
           link.remove();
           window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
-          exportFeedback.textContent = '已下载 Markdown 笔记。';
+          exportFeedback.textContent = '已下载 Markdown 阅读稿。';
         } catch (error) {
           exportFeedback.textContent = error.message;
           exportFeedback.dataset.kind = 'error';
         } finally {
           exportButton.disabled = false;
-          exportButton.textContent = '导出为 Markdown';
+          exportButton.textContent = '下载 Markdown 阅读稿';
         }
       });
       addToFaqBookButton.addEventListener('click', () => {

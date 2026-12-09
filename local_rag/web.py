@@ -842,9 +842,31 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         )
 
     @app.post("/api/answer-export")
-    def export_answer(request: AnswerExportRequest) -> Response:
+    def export_answer(payload: AnswerExportRequest, http_request: Request) -> Response:
+        selected = get_collection(payload.collection)
+        sources: list[dict[str, object]] = []
+        for source in payload.sources:
+            passage_id = source.get("id")
+            if isinstance(passage_id, bool) or not isinstance(passage_id, int):
+                raise HTTPException(status_code=400, detail="回答出处无效，请重新提问后导出。")
+            passage = selected.passage(passage_id)
+            if passage is None:
+                raise HTTPException(status_code=400, detail="回答出处不属于当前知识库空间，请重新提问后导出。")
+            verified_source = passage_json(passage)
+            verified_source["excerpt"] = passage.content
+            if not str(verified_source["url"]).partition("?")[2]:
+                verified_source["url"] = f"{verified_source['url']}?collection={quote(payload.collection)}"
+            sources.append(verified_source)
         try:
-            markdown = render_answer_markdown(request.model_dump())
+            markdown = render_answer_markdown(
+                {
+                    "question": payload.question,
+                    "collection": selected.collection_name,
+                    "answer": payload.answer,
+                    "sources": sources,
+                },
+                base_url=str(http_request.base_url),
+            )
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
         return Response(
@@ -1439,6 +1461,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             f"<title>{title} · 原文依据</title><link rel='stylesheet' href='/static/styles.css'>"
             "<body class='source-page-body'><main class='source-page-workspace'>"
             f"<p><a href='/'>← 返回资料工作台</a></p><h1>{title}</h1>"
+            f"<p>知识库空间：{html.escape(passage.collection)}</p>"
             f"<small class='source-location'>{location}</small>"
             + (
                 "<nav class='source-view-tabs' aria-label='来源显示方式'>"

@@ -1,22 +1,28 @@
 #!/usr/bin/env python3
-"""Exercise the CLI answer export and follow its source citation."""
+"""通过真实浏览器验证回答阅读稿下载及原文出处回跳。"""
 
 from __future__ import annotations
 
-import json
 import os
+import re
+import shutil
 import socket
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 from urllib.error import URLError
-from urllib.parse import urljoin
-from urllib.request import Request, urlopen
+from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.request import urlopen
+
+from playwright.sync_api import sync_playwright
 
 
 ROOT = Path(__file__).resolve().parents[1]
+SAMPLE = ROOT / "examples" / "docs" / "refund-policy.md"
+WORK = ROOT / ".tmp" / "answer-export-smoke"
+COLLECTION = "阅读稿冒烟验证"
+QUESTION = "How many days after purchase can unused items be returned?"
 
 
 def available_port() -> int:
@@ -25,115 +31,119 @@ def available_port() -> int:
         return int(listener.getsockname()[1])
 
 
-def run_cli(arguments: list[str], environment: dict[str, str]) -> str:
-    result = subprocess.run(
-        [sys.executable, "-m", "local_rag.cli", *arguments],
-        cwd=ROOT,
-        env=environment,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    if result.returncode:
-        raise RuntimeError(f"CLI command failed ({result.returncode}): {result.stderr.strip()}")
-    return result.stdout
+def wait_for_server(server: subprocess.Popen[bytes], base_url: str, log_path: Path) -> None:
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        if server.poll() is not None:
+            log = log_path.read_text(encoding="utf-8", errors="replace")
+            raise RuntimeError(f"工作台启动失败；服务日志：{log[-4000:] or '无输出'}")
+        try:
+            with urlopen(f"{base_url}/api/status", timeout=2) as response:
+                if response.status == 200:
+                    return
+        except (OSError, URLError, TimeoutError):
+            time.sleep(0.1)
+    log = log_path.read_text(encoding="utf-8", errors="replace")
+    raise RuntimeError(f"等待工作台启动超时；服务日志：{log[-4000:] or '无输出'}")
 
 
-def main() -> None:
-    with tempfile.TemporaryDirectory(prefix=".answer-export-smoke-", dir=ROOT) as temporary:
-        work = Path(temporary)
-        database = work / "collection.sqlite3"
-        source_file = work / "garden.md"
-        session_file = work / "answer-session.json"
-        note_file = work / "garden-note.md"
-        source_file.write_text(
-            "# Garden Watering\n\n"
-            "Water tomato plants before sunrise to reduce evaporation.\n"
-            "Give tomato plants deep watering once each week.\n",
-            encoding="utf-8",
-        )
+def main() -> int:
+    if not SAMPLE.is_file():
+        raise FileNotFoundError(f"找不到样例资料：{SAMPLE}")
 
-        environment = os.environ.copy()
-        environment["LOCAL_RAG_DB"] = str(database)
-        for name in (
-            "LOCAL_RAG_BASE_URL",
-            "LOCAL_RAG_MODEL",
-            "LOCAL_RAG_API_KEY",
-            "OPENAI_BASE_URL",
-            "OPENAI_API_BASE",
-            "OPENAI_MODEL",
-            "OPENAI_API_KEY",
-        ):
-            environment.pop(name, None)
+    shutil.rmtree(WORK, ignore_errors=True)
+    WORK.mkdir(parents=True)
+    port = available_port()
+    base_url = f"http://127.0.0.1:{port}"
+    log_path = WORK / "uvicorn.log"
+    environment = os.environ.copy()
+    environment["LOCAL_RAG_DB"] = str(WORK / "collection.sqlite3")
+    for name in (
+        "LOCAL_RAG_BASE_URL", "LOCAL_RAG_MODEL", "LOCAL_RAG_API_KEY",
+        "OPENAI_BASE_URL", "OPENAI_API_BASE", "OPENAI_MODEL", "OPENAI_API_KEY",
+    ):
+        environment.pop(name, None)
 
-        run_cli(["import", str(source_file)], environment)
-        saved_json = run_cli(
-            ["ask", "When should tomato plants be watered?", "--format", "json"],
-            environment,
-        )
-        saved_session = json.loads(saved_json)
-        session_file.write_text(json.dumps(saved_session, indent=2), encoding="utf-8")
-        run_cli(["answer-export", str(session_file), "--out", str(note_file)], environment)
-
-        markdown = note_file.read_text(encoding="utf-8")
-        sources = saved_session.get("sources", [])
-        if "before sunrise" not in markdown or not sources:
-            raise AssertionError("The exported note omitted the answer or its citations")
-        citation = sources[0]
-        if citation["title"] not in markdown or citation["url"] not in markdown:
-            raise AssertionError("The exported note omitted a source title or citation target")
-
-        port = available_port()
-        base_url = f"http://127.0.0.1:{port}/"
+    with log_path.open("w", encoding="utf-8") as log:
         server = subprocess.Popen(
             [
-                sys.executable,
-                "-m",
-                "local_rag.cli",
-                "serve",
-                "--no-browser",
-                "--host",
-                "127.0.0.1",
-                "--port",
-                str(port),
+                sys.executable, "-m", "uvicorn", "local_rag.web:create_app",
+                "--factory", "--host", "127.0.0.1", "--port", str(port),
             ],
             cwd=ROOT,
             env=environment,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stdout=log,
+            stderr=subprocess.STDOUT,
         )
         try:
-            deadline = time.monotonic() + 15
-            while time.monotonic() < deadline:
-                if server.poll() is not None:
-                    raise RuntimeError(f"local-rag server exited with status {server.returncode}")
-                try:
-                    with urlopen(urljoin(base_url, "/api/status"), timeout=2):
-                        break
-                except (OSError, URLError, TimeoutError):
-                    time.sleep(0.2)
-            else:
-                raise RuntimeError("local-rag server did not become ready")
+            wait_for_server(server, base_url, log_path)
+            with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(headless=True)
+                context = browser.new_context(accept_downloads=True)
+                page = context.new_page()
+                page.goto(base_url, wait_until="domcontentloaded")
+                page.locator("#ask-form").wait_for(state="visible")
 
-            export_request = Request(
-                urljoin(base_url, "/api/answer-export"),
-                data=json.dumps(saved_session).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urlopen(export_request, timeout=5) as response:
-                api_markdown = response.read().decode("utf-8")
-                disposition = response.headers.get("Content-Disposition", "")
-            if api_markdown != markdown or 'filename="answer-note.md"' not in disposition:
-                raise AssertionError("The chat export endpoint returned a different or incomplete note")
+                # 使用真实空间选择器和上传界面导入仓库内示例资料。
+                page.locator("#new-collection-name").fill(COLLECTION)
+                page.locator('#create-collection-form button[type="submit"]').click()
+                page.locator("#collection-select").wait_for(state="visible")
+                page.wait_for_function(
+                    "([selector, value]) => document.querySelector(selector).value === value",
+                    arg=["#collection-select", COLLECTION],
+                )
+                page.locator("#upload-file").set_input_files(str(SAMPLE))
+                page.locator("#import-button").click()
+                page.locator("#import-feedback").wait_for(state="visible", timeout=60_000)
+                feedback = page.locator("#import-feedback").inner_text()
+                assert "已添加 1 份文档" in feedback, feedback
 
-            source_url = urljoin(base_url, citation["url"])
-            with urlopen(source_url, timeout=5) as response:
-                source_page = response.read().decode("utf-8")
-                content_type = response.headers.get("Content-Type", "")
-            if "text/html" not in content_type or citation["title"] not in source_page:
-                raise AssertionError(f"The exported source reference did not open the expected passage: {source_url}")
+                page.locator("#question").fill(QUESTION)
+                page.locator("#ask-button").click()
+                page.locator(".answer-text").wait_for(state="visible", timeout=30_000)
+                page.locator(".answer-export-button").first.wait_for(state="visible")
+                answer = page.locator(".answer-text").inner_text()
+                assert "30 days" in answer, f"检索问答未使用预期原文：{answer}"
+                source_title = page.locator(".source-card .result-document").first.inner_text()
+
+                # 点击问答卡片的导出入口，并核对实际下载文件。
+                with page.expect_download(timeout=15_000) as download_info:
+                    page.locator(".answer-export-button").first.click()
+                downloaded = WORK / "阅读稿.md"
+                download_info.value.save_as(downloaded)
+                markdown = downloaded.read_text(encoding="utf-8")
+                plain_answer = re.sub(r"\[(\d+)\]\(<https?://[^>]+>\)", r"[\1]", markdown)
+                assert QUESTION in markdown and answer in plain_answer
+                assert f"知识库空间：** {COLLECTION}" in markdown
+                assert source_title in markdown and "30 days of purchase" in markdown
+
+                source_links = re.findall(r"\[[^\]]+\]\(<(https?://[^>]+)>\)", markdown)
+                assert source_links, "阅读稿没有绝对出处链接"
+                source_url = source_links[0]
+                parsed = urlparse(source_url)
+                assert parsed.netloc == urlparse(base_url).netloc
+                assert parse_qs(parsed.query).get("collection") == [COLLECTION]
+
+                # 在同一浏览器中打开下载稿里的出处，确认回到相同空间和原文摘录。
+                source_page = context.new_page()
+                source_page.goto(source_url, wait_until="domcontentloaded")
+                assert source_title in source_page.title()
+                assert "30 days of purchase" in source_page.locator("body").inner_text()
+                assert COLLECTION in source_page.locator("body").inner_text()
+
+                # 默认空间不含该资料，错误空间参数也不能读取导入空间的引用。
+                default_status = page.request.get(f"{base_url}/api/status?collection=default")
+                assert default_status.ok and default_status.json()["passages"] == 0
+                wrong_space_url = parsed._replace(query=urlencode({"collection": "default"})).geturl()
+                assert page.request.get(wrong_space_url).status == 404
+
+                page.screenshot(path=str(WORK / "回答页面.png"), full_page=True)
+                page.locator("#collection-select").select_option("default")
+                page.wait_for_function(
+                    "document.querySelectorAll('.answer-text, .answer-export-button').length === 0"
+                )
+
+                browser.close()
         finally:
             server.terminate()
             try:
@@ -142,9 +152,11 @@ def main() -> None:
                 server.kill()
                 server.wait(timeout=5)
 
-        print("Exported the saved answer to Markdown with its source excerpt.")
-        print(f"Verified working source citation: {source_url}")
+    print(f"已通过真实页面导入、提问并下载阅读稿：{downloaded}")
+    print(f"已打开并核对同一资料空间的出处：{source_url}")
+    print("已核对切换资料空间后清除旧回答及其导出入口。")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

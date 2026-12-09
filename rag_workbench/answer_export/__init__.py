@@ -1,4 +1,4 @@
-"""Export RAG answers as portable Markdown notes."""
+"""导出带原文摘录与出处链接的知识库回答阅读稿。"""
 
 from .core import render_answer_markdown
 
