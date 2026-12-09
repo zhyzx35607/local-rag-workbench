@@ -287,12 +287,24 @@ def main() -> None:
                 source_page.close()
 
                 personal_document = created["rows"][2]["cells"][0]["document_id"]
+                unsaved_draft = "此草稿只用于确认保存另一格时仍保留。"
+                page.locator(".comparison-cell-input").nth(1).fill(unsaved_draft)
                 personal_cell = page.locator("tbody tr").nth(2).locator(".comparison-cell-input").first
                 personal_cell.fill("服务期限由我补充为 90 天。")
                 page.locator("tbody tr").nth(2).locator(".comparison-cell-save").first.click()
                 page.locator("tbody tr").nth(2).locator(".comparison-origin-personal").first.wait_for(state="visible")
+                if page.locator(".comparison-cell-input").nth(1).input_value() != unsaved_draft:
+                    raise RuntimeError("保存单格后，其他未保存的输入草稿丢失")
                 page.locator(".comparison-matrix-item").first.click()
                 page.locator("tbody tr").nth(2).locator(".comparison-cell-input").first.wait_for(state="visible")
+                page.locator("tbody tr").nth(2).locator(".comparison-origin-personal").first.wait_for(state="visible")
+                if page.locator(".comparison-cell-input").nth(1).input_value() == unsaved_draft:
+                    raise RuntimeError("未保存草稿在重新打开比较表后错误地保留")
+                personal_cell = page.locator("tbody tr").nth(2).locator(".comparison-cell-input").first
+                personal_cell.fill("服务期限由我再次补充为 120 天。")
+                page.locator("tbody tr").nth(2).locator(".comparison-cell-save").first.click()
+                page.locator("#compare-feedback").filter(has_text="此格已保存").wait_for(state="visible")
+                page.locator(".comparison-matrix-item").first.click()
                 page.locator("tbody tr").nth(2).locator(".comparison-origin-personal").first.wait_for(state="visible")
                 reopened = json_api(
                     base_url,
@@ -303,11 +315,11 @@ def main() -> None:
                     if cell["document_id"] == personal_document
                 )
                 if (
-                    personal["answer"] != "服务期限由我补充为 90 天。"
+                    personal["answer"] != "服务期限由我再次补充为 120 天。"
                     or personal["origin"] != "personal"
                     or personal["generated_origin"] != "missing"
                 ):
-                    raise RuntimeError("个人补充未能保存或重开后未保留标记")
+                    raise RuntimeError("重新打开后编辑的个人补充未能保存或保留标记")
 
                 with page.expect_download() as markdown_download:
                     page.locator("#download-comparison-markdown").click()
@@ -342,6 +354,7 @@ def main() -> None:
                 if (
                     any(dimension not in markdown for dimension in dimensions)
                     or any(title not in markdown for title in expected_titles)
+                    or "服务期限由我再次补充为 120 天。" not in markdown
                     or "个人补充" not in markdown or "[1]" not in markdown
                     or markdown.count("](") < len(cited_cells)
                     or reader.fieldnames != ["比较维度", "资料", "结论", "内容来源", "来源编号", "原文位置", "原文片段", "来源链接"]
@@ -354,7 +367,7 @@ def main() -> None:
                     or len(missing_csv_rows) != 2
                     or any(row["结论"] != UNSUPPORTED or row["来源编号"] or row["来源链接"] for row in missing_csv_rows)
                     or len(personal_csv_rows) != 1
-                    or personal_csv_rows[0]["结论"] != "服务期限由我补充为 90 天。"
+                    or personal_csv_rows[0]["结论"] != "服务期限由我再次补充为 120 天。"
                     or personal_csv_rows[0]["来源编号"]
                     or markdown_bytes != markdown_api_bytes
                     or csv_bytes != csv_api_bytes

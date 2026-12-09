@@ -225,26 +225,34 @@ def update_cell(
         if not 0 <= dimension_index < len(matrix["rows"]):
             raise ValueError("比较维度编号无效")
         cells = matrix["rows"][dimension_index]["cells"]
-        cell = next((item for item in cells if item["document_id"] == document_id), None)
-        if cell is None:
+        cell_index = next(
+            (index for index, item in enumerate(cells) if item["document_id"] == document_id),
+            None,
+        )
+        if cell_index is None:
             raise ValueError("找不到对应资料的单元格")
+        cell = cells[cell_index]
         cleaned = value.strip()
         if cleaned:
-            cell["answer"] = cleaned
-            cell["origin"] = "personal"
+            answer = cleaned
+            origin = "personal"
         else:
-            cell["answer"] = cell["generated_answer"]
-            cell["origin"] = cell["generated_origin"]
+            answer = cell["generated_answer"]
+            origin = cell["generated_origin"]
         timestamp = _now()
         connection.execute(
-            "UPDATE comparison_matrices SET updated_at=?, matrix_json=? WHERE id=? AND collection_id=?",
+            """UPDATE comparison_matrices
+               SET updated_at=?,
+                   matrix_json=json_set(
+                       matrix_json, ?, ?, ?, ?
+                   )
+               WHERE id=? AND collection_id=?""",
             (
                 timestamp,
-                json.dumps(
-                    {key: value for key, value in matrix.items() if key not in {"id", "title", "created_at", "updated_at", "collection"}},
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                ),
+                f"$.rows[{dimension_index}].cells[{cell_index}].answer",
+                answer,
+                f"$.rows[{dimension_index}].cells[{cell_index}].origin",
+                origin,
                 matrix_id,
                 collection_id,
             ),

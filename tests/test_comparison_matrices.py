@@ -1,9 +1,13 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
 from fastapi.testclient import TestClient
 from local_rag.answer import GenerationConfig
 from local_rag.ingest import import_path
 from local_rag.storage import Collection
 from local_rag.web import create_app
 from rag_workbench import comparison_matrices
+from rag_workbench.comparison_matrices import core as comparison_matrix_core
 from rag_workbench.source_compare import core as source_compare_core
 
 
@@ -147,6 +151,60 @@ def test_matrix_citations_missing_cells_personal_edits_and_exports(tmp_path, mon
     assert evidence_only["mode"] == "evidence"
     assert "已关闭模型生成" in evidence_only["notice"]
     assert all(cell["origin"] == "evidence" for cell in evidence_only["rows"][0]["cells"])
+
+
+def test_concurrent_cell_updates_preserve_both_edits(tmp_path, monkeypatch):
+    collection = Collection(tmp_path / "collection.sqlite3")
+    document_ids = []
+    for name, content in (
+        ("方案甲.md", "价格为每年 1200 元。"),
+        ("方案乙.md", "价格为每年 2400 元。"),
+    ):
+        source = tmp_path / name
+        source.write_text(content, encoding="utf-8")
+        import_path(collection, source)
+        document_ids.append(
+            next(document["id"] for document in collection.documents() if document["title"] == name)
+        )
+
+    matrix = comparison_matrices.create_matrix(
+        collection,
+        document_ids,
+        "比较价格",
+        dimensions=["价格"],
+        synthesize=False,
+    )
+    original_now = comparison_matrix_core._now
+    both_reads_complete = Barrier(2)
+
+    def synchronized_now():
+        both_reads_complete.wait(timeout=10)
+        return original_now()
+
+    monkeypatch.setattr(comparison_matrix_core, "_now", synchronized_now)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        updates = [
+            executor.submit(
+                comparison_matrices.update_cell,
+                collection,
+                matrix["id"],
+                0,
+                document_id,
+                value,
+            )
+            for document_id, value in zip(document_ids, ("甲方案补充", "乙方案补充"))
+        ]
+        for update in updates:
+            assert update.result(timeout=15) is not None
+
+    saved = comparison_matrices.get_matrix(collection, matrix["id"])
+    assert saved is not None
+    answers = {
+        cell["document_id"]: cell["answer"]
+        for cell in saved["rows"][0]["cells"]
+    }
+    assert answers == dict(zip(document_ids, ("甲方案补充", "乙方案补充")))
 
 
 def test_unverified_model_answer_does_not_keep_retrieved_sources(tmp_path, monkeypatch):

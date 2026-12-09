@@ -122,6 +122,8 @@ let currentCollection = localStorage.getItem('local-rag-current-collection') || 
 let currentComparisonMatrix = null;
 let currentAnswerForExport = null;
 let comparisonBusy = false;
+let comparisonMatrixOpenRequest = 0;
+let comparisonMatrixListRequest = 0;
 let currentTableId = null;
 let currentTable = null;
 let currentTables = [];
@@ -1077,9 +1079,10 @@ function comparisonMatrixPath(id = '') {
 
 async function refreshComparisonMatrices(preferredId = currentComparisonMatrix?.id) {
   const collection = currentCollection;
+  const requestNumber = ++comparisonMatrixListRequest;
   elements.comparisonMatrixList.replaceChildren(node('p', 'faq-muted', '正在加载已保存的比较表…'));
   const payload = await request(`${comparisonMatrixPath()}?collection=${encodeURIComponent(collection)}`);
-  if (collection !== currentCollection) return;
+  if (collection !== currentCollection || requestNumber !== comparisonMatrixListRequest) return;
   const matrices = payload.matrices || [];
   if (!matrices.length) {
     elements.comparisonMatrixList.replaceChildren(node('p', 'faq-muted', '此资料集中还没有已保存的比较表。'));
@@ -1102,7 +1105,7 @@ function comparisonOriginLabel(origin) {
   return ({ source: '来源支持', evidence: '仅检索依据', missing: '未找到', personal: '个人补充' })[origin] || '未找到';
 }
 
-function renderComparisonMatrix(matrix) {
+function renderComparisonMatrix(matrix, draftValues = new Map()) {
   const matrixCollection = currentCollection;
   const table = node('table', 'source-comparison-grid');
   const head = node('thead');
@@ -1121,7 +1124,9 @@ function renderComparisonMatrix(matrix) {
       const answer = node('textarea', 'comparison-cell-input');
       answer.rows = 3;
       answer.maxLength = 10000;
-      answer.value = cell.answer || '';
+      const cellKey = `${dimensionIndex}:${cell.document_id}`;
+      answer.value = draftValues.get(cellKey) ?? cell.answer ?? '';
+      answer.dataset.cellKey = cellKey;
       answer.placeholder = origin === 'missing' ? '未找到，可补充个人判断' : '填写比较结论';
       answer.setAttribute('aria-label', `${row.dimension} · ${cell.document_title || '资料'} 的比较结论`);
       const save = node('button', 'button button-outline comparison-cell-save', '保存此格');
@@ -1141,12 +1146,17 @@ function renderComparisonMatrix(matrix) {
             }),
           });
           if (matrixCollection !== currentCollection || currentComparisonMatrix?.id !== matrix.id) return;
+          const drafts = new Map(
+            [...elements.sourceComparisonTable.querySelectorAll('.comparison-cell-input')]
+              .map((input) => [input.dataset.cellKey, input.value]),
+          );
+          drafts.delete(cellKey);
           currentComparisonMatrix = updated;
           elements.compareMode.textContent = updated.mode === 'llm' ? '已配置模型生成' : '检索证据';
           elements.compareMode.dataset.mode = updated.mode === 'llm' ? 'llm' : 'extractive';
           elements.compareNotice.hidden = !updated.notice;
           elements.compareNotice.textContent = updated.notice || '';
-          renderComparisonMatrix(updated);
+          renderComparisonMatrix(updated, drafts);
           await refreshComparisonMatrices(updated.id);
           showComparisonFeedback('此格已保存。手动填写的内容会标记为个人补充。');
         } catch (error) {
@@ -1187,10 +1197,11 @@ function selectComparisonInputs(matrix) {
 
 async function openComparisonMatrix(id) {
   const collection = currentCollection;
+  const requestNumber = ++comparisonMatrixOpenRequest;
   showComparisonFeedback('正在打开比较表…');
   try {
     const matrix = await request(`${comparisonMatrixPath(id)}?collection=${encodeURIComponent(collection)}`);
-    if (collection !== currentCollection) return;
+    if (collection !== currentCollection || requestNumber !== comparisonMatrixOpenRequest) return;
     currentComparisonMatrix = matrix;
     selectComparisonInputs(matrix);
     elements.comparisonResult.hidden = false;
@@ -1202,8 +1213,10 @@ async function openComparisonMatrix(id) {
     elements.downloadComparisonCsv.disabled = false;
     renderComparisonMatrix(matrix);
     await refreshComparisonMatrices(matrix.id);
+    if (collection !== currentCollection || requestNumber !== comparisonMatrixOpenRequest) return;
     showComparisonFeedback('已打开已保存的比较表，可编辑单格并保存。');
   } catch (error) {
+    if (collection !== currentCollection || requestNumber !== comparisonMatrixOpenRequest) return;
     showComparisonFeedback(error.message, 'error');
   }
 }
