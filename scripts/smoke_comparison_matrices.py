@@ -15,7 +15,7 @@ import tempfile
 import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 
@@ -90,6 +90,44 @@ def call_api(base_url: str, route: str, method: str = "GET", payload: dict | Non
 def json_api(base_url: str, route: str, method: str = "GET", payload: dict | None = None) -> dict:
     body, _ = call_api(base_url, route, method, payload)
     return json.loads(body.decode("utf-8"))
+
+
+def expect_matrix_response(page, matrix_id: str, method: str, suffix: str = ""):
+    expected_path = f"/api/comparison-matrices/{matrix_id}{suffix}"
+    return page.expect_response(
+        lambda response: response.request.method == method
+        and urlsplit(response.url).path == expected_path,
+        timeout=120_000,
+    )
+
+
+def require_success_response(response, action: str) -> None:
+    if not response.ok:
+        raise RuntimeError(f"{action}失败：网页 API 返回 HTTP {response.status}")
+
+
+def wait_for_personal_cell_save(page, answer: str) -> None:
+    page.wait_for_function(
+        """(expectedAnswer) => {
+          const row = document.querySelectorAll('tbody tr')[2];
+          const input = row?.querySelector('.comparison-cell-input');
+          const save = row?.querySelector('.comparison-cell-save');
+          return input?.value === expectedAnswer
+            && save?.textContent.trim() === '保存此格'
+            && !save.disabled
+            && Boolean(row?.querySelector('.comparison-origin-personal'));
+        }""",
+        arg=answer,
+        timeout=120_000,
+    )
+
+
+def wait_for_comparison_open(page) -> None:
+    page.wait_for_function(
+        "document.querySelector('#compare-feedback')?.textContent.trim() === "
+        "'已打开已保存的比较表，可编辑单格并保存。'",
+        timeout=120_000,
+    )
 
 
 def log_text(log_file, limit: int | None = None) -> str:
@@ -289,22 +327,34 @@ def main() -> None:
                 personal_document = created["rows"][2]["cells"][0]["document_id"]
                 unsaved_draft = "此草稿只用于确认保存另一格时仍保留。"
                 page.locator(".comparison-cell-input").nth(1).fill(unsaved_draft)
+                first_personal_answer = "服务期限由我补充为 90 天。"
                 personal_cell = page.locator("tbody tr").nth(2).locator(".comparison-cell-input").first
-                personal_cell.fill("服务期限由我补充为 90 天。")
-                page.locator("tbody tr").nth(2).locator(".comparison-cell-save").first.click()
-                page.locator("tbody tr").nth(2).locator(".comparison-origin-personal").first.wait_for(state="visible")
+                personal_cell.fill(first_personal_answer)
+                with expect_matrix_response(page, created["id"], "PATCH", "/cells") as save_response:
+                    page.locator("tbody tr").nth(2).locator(".comparison-cell-save").first.click()
+                require_success_response(save_response.value, "保存个人补充")
+                wait_for_personal_cell_save(page, first_personal_answer)
                 if page.locator(".comparison-cell-input").nth(1).input_value() != unsaved_draft:
                     raise RuntimeError("保存单格后，其他未保存的输入草稿丢失")
-                page.locator(".comparison-matrix-item").first.click()
+                with expect_matrix_response(page, created["id"], "GET") as open_response:
+                    page.locator(".comparison-matrix-item").first.click()
+                require_success_response(open_response.value, "重新打开比较表")
+                wait_for_comparison_open(page)
                 page.locator("tbody tr").nth(2).locator(".comparison-cell-input").first.wait_for(state="visible")
                 page.locator("tbody tr").nth(2).locator(".comparison-origin-personal").first.wait_for(state="visible")
                 if page.locator(".comparison-cell-input").nth(1).input_value() == unsaved_draft:
                     raise RuntimeError("未保存草稿在重新打开比较表后错误地保留")
+                second_personal_answer = "服务期限由我再次补充为 120 天。"
                 personal_cell = page.locator("tbody tr").nth(2).locator(".comparison-cell-input").first
-                personal_cell.fill("服务期限由我再次补充为 120 天。")
-                page.locator("tbody tr").nth(2).locator(".comparison-cell-save").first.click()
-                page.locator("#compare-feedback").filter(has_text="此格已保存").wait_for(state="visible")
-                page.locator(".comparison-matrix-item").first.click()
+                personal_cell.fill(second_personal_answer)
+                with expect_matrix_response(page, created["id"], "PATCH", "/cells") as save_response:
+                    page.locator("tbody tr").nth(2).locator(".comparison-cell-save").first.click()
+                require_success_response(save_response.value, "再次保存个人补充")
+                wait_for_personal_cell_save(page, second_personal_answer)
+                with expect_matrix_response(page, created["id"], "GET") as open_response:
+                    page.locator(".comparison-matrix-item").first.click()
+                require_success_response(open_response.value, "再次打开比较表")
+                wait_for_comparison_open(page)
                 page.locator("tbody tr").nth(2).locator(".comparison-origin-personal").first.wait_for(state="visible")
                 reopened = json_api(
                     base_url,
@@ -315,7 +365,7 @@ def main() -> None:
                     if cell["document_id"] == personal_document
                 )
                 if (
-                    personal["answer"] != "服务期限由我再次补充为 120 天。"
+                    personal["answer"] != second_personal_answer
                     or personal["origin"] != "personal"
                     or personal["generated_origin"] != "missing"
                 ):
@@ -354,7 +404,7 @@ def main() -> None:
                 if (
                     any(dimension not in markdown for dimension in dimensions)
                     or any(title not in markdown for title in expected_titles)
-                    or "服务期限由我再次补充为 120 天。" not in markdown
+                    or second_personal_answer not in markdown
                     or "个人补充" not in markdown or "[1]" not in markdown
                     or markdown.count("](") < len(cited_cells)
                     or reader.fieldnames != ["比较维度", "资料", "结论", "内容来源", "来源编号", "原文位置", "原文片段", "来源链接"]
@@ -367,7 +417,7 @@ def main() -> None:
                     or len(missing_csv_rows) != 2
                     or any(row["结论"] != UNSUPPORTED or row["来源编号"] or row["来源链接"] for row in missing_csv_rows)
                     or len(personal_csv_rows) != 1
-                    or personal_csv_rows[0]["结论"] != "服务期限由我再次补充为 120 天。"
+                    or personal_csv_rows[0]["结论"] != second_personal_answer
                     or personal_csv_rows[0]["来源编号"]
                     or markdown_bytes != markdown_api_bytes
                     or csv_bytes != csv_api_bytes
