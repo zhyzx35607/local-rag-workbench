@@ -242,7 +242,7 @@ uv run rag-workbench serve
 uv run rag-workbench-ocr ingest examples/ocr_ingest/scanned-manual.pdf --collection ocr-demo
 ```
 
-`examples/scanned_pdf/双语扫描样例.pdf` 是本仓库生成的两页纯图像 PDF，不含隐藏文字层。第 2 页有独特短语 **LANTERN-QUARTZ-742**，适合在工作台上传后搜索并核对原页。重新生成该样例的命令和平台相关说明见[示例说明](examples/scanned_pdf/README.md)。运行以下命令会启动真实工作台、上传样例、执行本地 OCR、搜索中英内容、检查回答引用及原页预览：
+`examples/scanned_pdf/双语扫描样例.pdf` 是本仓库生成的两页纯图像 PDF，不含隐藏文字层。第 2 页有独特中文短语“归航物资请送至青竹仓库。”和英文短语 **LANTERN-QUARTZ-742**。在工作台选择并上传该文件，保持本地 OCR 选项开启。完成后搜索 `归航物资请送至青竹仓库` 或 `LANTERN-QUARTZ-742`，检查第 2 页识别内容，再打开搜索结果核对原始扫描页。重新生成样例的命令和平台相关说明见[示例说明](examples/scanned_pdf/README.md)。运行以下命令会启动真实工作台、上传样例、执行本地 OCR、搜索中英内容、检查回答引用及原页预览：
 
 ```sh
 uv run python scripts/smoke_scanned_pdf.py

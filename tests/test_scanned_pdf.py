@@ -51,6 +51,34 @@ def test_pdf_index_keeps_original_page_mapping_and_page_counts(tmp_path):
     assert "LANTERN QUARTZ" in page_two[0].content
 
 
+def test_text_pdf_with_ocr_enabled_uses_text_layer_without_ocr_runtime(tmp_path, monkeypatch):
+    import local_rag.ingest
+
+    def unexpected_ocr_runtime():
+        raise AssertionError("带文字层的页面不应加载 OCR 依赖")
+
+    monkeypatch.setattr(local_rag.ingest, "_ocr_modules", unexpected_ocr_runtime)
+    source = tmp_path / "native-text.pdf"
+    _write_text_pdf(source, ["Native CEDAR RIVER.", "Native LANTERN QUARTZ."])
+    collection = Collection(tmp_path / "collection.sqlite3")
+    progress = []
+
+    result = import_path(
+        collection,
+        source,
+        ocr=True,
+        on_page_progress=lambda *event: progress.append(event),
+    )
+
+    assert result["imported"] == 1
+    assert result["errors"] == []
+    assert progress == [(source.name, 1, 2, 1, 0), (source.name, 2, 2, 2, 0)]
+    document = collection.documents()[0]
+    assert (document["page_count"], document["searchable_pages"], document["ocr_pages"]) == (2, 2, 0)
+    assert "LANTERN QUARTZ" in collection.page_passages(source, 2)[0].content
+    assert import_path(collection, source, ocr=True)["unchanged"] == 1
+
+
 def test_image_only_pdf_is_registered_before_local_ocr(tmp_path):
     source = Path(__file__).parents[1] / "examples/ocr_ingest/scanned-manual.pdf"
     collection = Collection(tmp_path / "collection.sqlite3")

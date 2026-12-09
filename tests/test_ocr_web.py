@@ -8,23 +8,19 @@ import pytest
     ("message", "hint"),
     [
         (
-            "OCR needs the optional Python packages. From the project checkout, "
-            "install them with `uv sync --extra ocr` or "
-            "`python -m pip install '.[ocr]'`, then install Tesseract OCR.",
+            "缺少 OCR 可选 Python 依赖。请在项目目录运行 `uv sync --extra ocr`，或运行 "
+            "`python -m pip install '.[ocr]'`，然后安装 Tesseract OCR。",
             "uv sync --extra ocr",
         ),
         (
-            "OCR needs the Tesseract executable. On Debian or Ubuntu, run "
-            "`sudo apt install tesseract-ocr`; on macOS, run `brew install "
-            "tesseract`. On Windows, install Tesseract OCR and add its install "
-            "directory to PATH, then retry the import.",
+            "找不到 Tesseract OCR 程序。Debian 或 Ubuntu 可运行 `sudo apt install "
+            "tesseract-ocr tesseract-ocr-chi-sim`；macOS 可运行 `brew install "
+            "tesseract tesseract-lang`；Windows 请安装 Tesseract OCR 并将程序目录加入 PATH。",
             "sudo apt install tesseract-ocr",
         ),
     ],
 )
 def test_ocr_dependency_failure_is_actionable(tmp_path, monkeypatch, message, hint):
-    from fastapi import HTTPException
-
     import local_rag.ingest
     from local_rag.web import ImportRequest, create_app
 
@@ -32,19 +28,17 @@ def test_ocr_dependency_failure_is_actionable(tmp_path, monkeypatch, message, hi
         raise ValueError(message)
 
     monkeypatch.setattr(local_rag.ingest, "_ocr_modules", missing_runtime)
-    pdf = tmp_path / "scanned.pdf"
-    pdf.write_bytes(b"placeholder")
+    pdf = Path(__file__).parents[1] / "examples/ocr_ingest/scanned-manual.pdf"
     app = create_app(tmp_path / "collection.sqlite3")
     import_endpoint = next(
         route.endpoint for route in app.routes if getattr(route, "path", None) == "/api/import"
     )
 
-    with pytest.raises(HTTPException) as raised:
-        import_endpoint(ImportRequest(path=str(pdf), ocr=True))
+    result = import_endpoint(ImportRequest(path=str(pdf), ocr=True))
 
-    assert raised.value.status_code == 400
-    assert raised.value.detail == message
-    assert hint in raised.value.detail
+    assert result["imported"] == 0
+    assert result["errors"][0]["error"] == message
+    assert hint in result["errors"][0]["error"]
 
 
 @pytest.mark.skipif(shutil.which("tesseract") is None, reason="requires local Tesseract")

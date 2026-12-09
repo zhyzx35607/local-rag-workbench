@@ -426,6 +426,31 @@
           <progress id="import-page-progress" max="1" value="0" aria-label="PDF 页面处理进度" hidden></progress>
         </div>
         <p class="feedback" id="import-feedback" role="status" hidden></p>
+        <section class="pdf-import-preview" id="pdf-import-preview" aria-labelledby="pdf-import-preview-title" hidden>
+          <div class="pdf-import-preview-heading">
+            <div>
+              <h3 id="pdf-import-preview-title">页面识别预览</h3>
+              <p>查看索引中的页面文字和对应的原始扫描页。</p>
+            </div>
+            <label>PDF 文档
+              <select id="pdf-preview-document"></select>
+            </label>
+            <label>页码
+              <input id="pdf-preview-page" type="number" min="1" value="1" inputmode="numeric">
+            </label>
+            <a class="button button-outline" id="pdf-preview-original" target="_blank" rel="noreferrer">打开原始 PDF</a>
+          </div>
+          <div class="pdf-import-preview-content">
+            <figure class="pdf-import-page">
+              <figcaption>原始扫描页</figcaption>
+              <img id="pdf-preview-image" alt="PDF 扫描页">
+            </figure>
+            <section class="pdf-import-text" aria-labelledby="pdf-preview-text-title">
+              <h4 id="pdf-preview-text-title">页面识别文字</h4>
+              <pre id="pdf-preview-text" aria-live="polite">正在加载页面文字…</pre>
+            </section>
+          </div>
+        </section>
       </section>
 
       <section class="panel table-explorer-panel" id="tables-view" aria-labelledby="tables-title" hidden>

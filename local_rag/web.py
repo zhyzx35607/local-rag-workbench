@@ -293,6 +293,112 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="找不到表格上传记录，请重新上传文件后继续。")
         return table
 
+    def imported_pdf_documents(
+        selected: Collection,
+        collection_name: str,
+        imported_path: str | Path,
+        result: dict[str, object],
+    ) -> dict[str, object]:
+        root = Path(imported_path).expanduser().resolve()
+        documents = []
+        for document in selected.documents():
+            path = Path(str(document["path"]))
+            if path.suffix.lower() != ".pdf":
+                continue
+            if path != root and (not root.is_dir() or root not in path.parents):
+                continue
+            page_count = document.get("page_count")
+            if not page_count:
+                continue
+            documents.append({
+                "document_id": document["id"],
+                "title": document["title"],
+                "page_count": page_count,
+                "ocr_pages": document.get("ocr_pages", 0),
+            })
+        return {**result, "collection": collection_name, "preview_documents": documents}
+
+    def get_pdf_document_page(
+        collection_name: str, document_id: int, page_number: int
+    ) -> tuple[Collection, dict[str, object], Path]:
+        selected = get_collection(collection_name)
+        document = next(
+            (item for item in selected.documents() if item["id"] == document_id),
+            None,
+        )
+        if document is None or document["file_type"] != "pdf":
+            raise HTTPException(status_code=404, detail="找不到此资料集中的 PDF 文档。")
+        page_count = document.get("page_count")
+        if not page_count or page_number < 1 or page_number > int(page_count):
+            raise HTTPException(status_code=404, detail="找不到 PDF 页面。")
+        path = Path(str(document["path"]))
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="原始 PDF 已不可用。")
+        return selected, document, path
+
+    def render_pdf_page(path: Path, page_number: int) -> bytes:
+        try:
+            import pypdfium2 as pdfium
+        except ImportError as error:
+            raise HTTPException(status_code=404, detail="PDF 页面渲染不可用。") from error
+        document = pdfium.PdfDocument(str(path))
+        try:
+            page_index = page_number - 1
+            if page_index < 0 or page_index >= len(document):
+                raise HTTPException(status_code=404, detail="找不到 PDF 页面。")
+            bitmap = document[page_index].render(scale=1.5)
+            image = bitmap.to_pil()
+            output = BytesIO()
+            image.save(output, format="PNG")
+            return output.getvalue()
+        finally:
+            document.close()
+
+    def pdf_page_image_response(path: Path, page_number: int) -> Response:
+        return Response(
+            render_pdf_page(path, page_number),
+            media_type="image/png",
+            headers={"Cache-Control": "private, max-age=300"},
+        )
+
+    @app.get("/api/documents/{document_id}/pages/{page_number}")
+    def pdf_document_page_text(
+        document_id: int,
+        page_number: int,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, object]:
+        selected, document, path = get_pdf_document_page(name, document_id, page_number)
+        passages = selected.page_passages(path, page_number)
+        return {
+            "document_id": document_id,
+            "title": document["title"],
+            "page": page_number,
+            "page_count": document["page_count"],
+            "text": "\n\n".join(item.content.strip() for item in passages if item.content.strip()),
+        }
+
+    @app.get("/api/documents/{document_id}/pages/{page_number}/image.png")
+    def pdf_document_page_image(
+        document_id: int,
+        page_number: int,
+        name: str = Query(default="default", alias="collection"),
+    ) -> Response:
+        _, _, path = get_pdf_document_page(name, document_id, page_number)
+        return pdf_page_image_response(path, page_number)
+
+    @app.get("/api/documents/{document_id}/file.pdf")
+    def pdf_document_file(
+        document_id: int,
+        name: str = Query(default="default", alias="collection"),
+    ) -> FileResponse:
+        _, document, path = get_pdf_document_page(name, document_id, 1)
+        return FileResponse(
+            path,
+            media_type="application/pdf",
+            filename=Path(str(document["path"])).name,
+            content_disposition_type="inline",
+        )
+
     @app.get("/", include_in_schema=False)
     def index() -> HTMLResponse:
         index_file = STATIC_DIR / "index.html"
@@ -586,6 +692,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 selected, request.path, update_progress, ocr=request.ocr,
                 on_page_progress=update_page_progress,
             )
+            result = imported_pdf_documents(selected, request.collection, request.path, result)
             with progress_lock:
                 nonlocal last_import
                 last_import = result
@@ -618,21 +725,38 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 content.decode("utf-8")
             except UnicodeDecodeError as error:
                 raise HTTPException(status_code=400, detail="文本文件必须使用 UTF-8 编码。") from error
-        upload_dir = database_file.parent / f"{database_file.name}.uploads" / hashlib.sha256(name.encode()).hexdigest()[:12]
-        upload_dir.mkdir(parents=True, exist_ok=True)
-        uploaded_path = upload_dir / safe_name
-        uploaded_path.write_bytes(content)
-        return await run_in_threadpool(import_uploaded, selected, uploaded_path, name, ocr)
-
-    def import_uploaded(selected: Collection, path: Path, collection_name: str, ocr: bool) -> dict[str, object]:
         with progress_lock:
             if progress["active"]:
                 raise HTTPException(status_code=409, detail="当前已有导入任务正在进行。")
             progress.update(
-                active=True, current=path.name, completed=0, total=1,
-                collection=collection_name, page=0, page_total=0,
+                active=True, current=safe_name, completed=0, total=1,
+                collection=name, page=0, page_total=0,
                 searchable_pages=0, ocr_pages=0,
             )
+        try:
+            upload_dir = database_file.parent / f"{database_file.name}.uploads" / hashlib.sha256(name.encode()).hexdigest()[:12]
+            upload_dir.mkdir(parents=True, exist_ok=True)
+            uploaded_path = upload_dir / safe_name
+            uploaded_path.write_bytes(content)
+        except OSError as error:
+            with progress_lock:
+                progress["active"] = False
+            raise HTTPException(status_code=500, detail="无法保存上传文件。") from error
+        return await run_in_threadpool(import_uploaded, selected, uploaded_path, name, ocr, True)
+
+    def import_uploaded(
+        selected: Collection, path: Path, collection_name: str, ocr: bool,
+        already_active: bool = False,
+    ) -> dict[str, object]:
+        if not already_active:
+            with progress_lock:
+                if progress["active"]:
+                    raise HTTPException(status_code=409, detail="当前已有导入任务正在进行。")
+                progress.update(
+                    active=True, current=path.name, completed=0, total=1,
+                    collection=collection_name, page=0, page_total=0,
+                    searchable_pages=0, ocr_pages=0,
+                )
 
         def update_progress(current: str, completed: int, total: int) -> None:
             with progress_lock:
@@ -650,6 +774,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 selected, path, update_progress, ocr=ocr,
                 on_page_progress=update_page_progress,
             )
+            result = imported_pdf_documents(selected, collection_name, path, result)
             nonlocal last_import
             with progress_lock:
                 last_import = result
@@ -1650,25 +1775,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         passage = get_collection(name).passage(passage_id)
         if passage is None or passage.file_type != "pdf" or not passage.page:
             raise HTTPException(status_code=404, detail="找不到 PDF 页面。")
-        try:
-            import pypdfium2 as pdfium
-        except ImportError as error:
-            raise HTTPException(status_code=404, detail="PDF 页面渲染不可用。") from error
         path = Path(passage.path)
         if not path.is_file():
             raise HTTPException(status_code=404, detail="原始 PDF 已不可用。")
-        document = pdfium.PdfDocument(str(path))
-        try:
-            page_index = int(passage.page) - 1
-            if page_index < 0 or page_index >= len(document):
-                raise HTTPException(status_code=404, detail="找不到 PDF 页面。")
-            bitmap = document[page_index].render(scale=1.5)
-            image = bitmap.to_pil()
-            output = BytesIO()
-            image.save(output, format="PNG")
-        finally:
-            document.close()
-        return Response(output.getvalue(), media_type="image/png", headers={"Cache-Control": "private, max-age=300"})
+        return pdf_page_image_response(path, int(passage.page))
 
     from .audio_web import create_audio_router
 

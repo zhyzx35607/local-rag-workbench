@@ -26,6 +26,12 @@ const elements = {
   progressMessage: document.querySelector('#progress-message'),
   importPageProgress: document.querySelector('#import-page-progress'),
   importFeedback: document.querySelector('#import-feedback'),
+  pdfImportPreview: document.querySelector('#pdf-import-preview'),
+  pdfPreviewDocument: document.querySelector('#pdf-preview-document'),
+  pdfPreviewPage: document.querySelector('#pdf-preview-page'),
+  pdfPreviewOriginal: document.querySelector('#pdf-preview-original'),
+  pdfPreviewImage: document.querySelector('#pdf-preview-image'),
+  pdfPreviewText: document.querySelector('#pdf-preview-text'),
   documentList: document.querySelector('#document-list'),
   documentCatalogSearch: document.querySelector('#document-catalog-search'),
   documentCatalogCount: document.querySelector('#document-catalog-count'),
@@ -152,6 +158,8 @@ let versionComparisonBusy = false;
 let loadedDocuments = [];
 let currentVersionComparison = null;
 let currentVersionComparisonMarkdown = '';
+let pdfPreviewCollection = currentCollection;
+let pdfPreviewRequestVersion = 0;
 
 const TABLE_PAGE_SIZE = 50;
 
@@ -522,15 +530,59 @@ function renderStatus(status) {
   }
 }
 
-async function refreshStatus() {
-  const collection = currentCollection;
-  const revision = collectionRevision;
+async function refreshStatus(collectionName = currentCollection) {
+  const collection = collectionName;
+  const revision = collection === currentCollection ? collectionRevision : null;
   const requestVersion = ++statusRequestVersion;
   const status = await request(`/api/status?collection=${encodeURIComponent(collection)}`);
   if (collection === currentCollection && revision === collectionRevision && requestVersion === statusRequestVersion) {
     renderStatus(status);
   }
   return status;
+}
+
+async function showPdfImportPage() {
+  const documentId = Number(elements.pdfPreviewDocument.value);
+  const page = Number(elements.pdfPreviewPage.value);
+  if (!documentId || !Number.isInteger(page) || page < 1) return;
+  const collection = pdfPreviewCollection;
+  const requestVersion = ++pdfPreviewRequestVersion;
+  const query = `collection=${encodeURIComponent(collection)}`;
+  const pagePath = `/api/documents/${documentId}/pages/${page}`;
+  elements.pdfPreviewText.textContent = '正在读取页面识别文字…';
+  elements.pdfPreviewImage.alt = `正在加载第 ${page} 页扫描图`;
+  elements.pdfPreviewImage.src = `${pagePath}/image.png?${query}`;
+  elements.pdfPreviewOriginal.href = `/api/documents/${documentId}/file.pdf?${query}#page=${page}&toolbar=0&view=FitH`;
+  try {
+    const result = await request(`${pagePath}?${query}`);
+    if (requestVersion !== pdfPreviewRequestVersion) return;
+    elements.pdfPreviewText.textContent = result.text || '此页没有可搜索的文字层或 OCR 结果。';
+  } catch (error) {
+    if (requestVersion === pdfPreviewRequestVersion) {
+      elements.pdfPreviewText.textContent = `无法读取页面文字：${error.message}`;
+    }
+  }
+}
+
+function showPdfImportPreview(documents, collectionName) {
+  const pdfDocuments = Array.isArray(documents) ? documents : [];
+  if (!pdfDocuments.length) {
+    elements.pdfImportPreview.hidden = true;
+    elements.pdfPreviewDocument.replaceChildren();
+    elements.pdfPreviewImage.removeAttribute('src');
+    elements.pdfPreviewText.textContent = '';
+    return;
+  }
+  pdfPreviewCollection = collectionName;
+  elements.pdfPreviewDocument.replaceChildren(...pdfDocuments.map((document) => {
+    const option = new Option(`${document.title} · ${document.page_count} 页`, document.document_id);
+    option.dataset.pageCount = document.page_count;
+    return option;
+  }));
+  elements.pdfPreviewPage.value = '1';
+  elements.pdfPreviewPage.max = String(pdfDocuments[0].page_count);
+  elements.pdfImportPreview.hidden = false;
+  void showPdfImportPage();
 }
 
 function collectionChanged() {

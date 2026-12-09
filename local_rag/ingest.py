@@ -299,8 +299,6 @@ def import_path(
     else:
         files = []
         base = selected
-    if ocr and any(path.suffix.lower() == ".pdf" for path in files):
-        _ocr_modules()
     errors: list[dict[str, str]] = []
     imported = 0
     unchanged = 0

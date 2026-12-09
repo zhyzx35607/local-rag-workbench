@@ -39,6 +39,7 @@ def main() -> None:
                 "Blue Heron Station / Return Notes",
                 "第二份记录：归航校验与交接。",
                 "校验短语",
+                "归航物资请送至青竹仓库。",
                 "Return phrase: LANTERN-QUARTZ-742",
                 "归航校验短语只记录在第二页。",
                 "The return phrase appears only on page two.",

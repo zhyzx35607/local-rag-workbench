@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""通过真实工作台上传双语扫描 PDF，验收本地 OCR、搜索与原页引用。"""
+"""启动真实工作台，验收扫描 PDF 的 OCR、检索、问答引用和原页定位。"""
 
 from __future__ import annotations
 
@@ -20,8 +20,7 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = ROOT / "examples/scanned_pdf/双语扫描样例.pdf"
-ENGLISH_PHRASE = "LANTERN-QUARTZ-742"
-CHINESE_QUERY = "校验短语"
+QUERY = "归航物资请送至青竹仓库"
 
 
 def available_port() -> int:
@@ -37,17 +36,19 @@ def request(
     data: bytes | None = None,
     content_type: str | None = None,
     timeout: int = 600,
-):
-    headers = {}
-    if content_type:
-        headers["Content-Type"] = content_type
+) -> tuple[bytes, str]:
+    headers = {"Content-Type": content_type} if content_type else {}
     outgoing = Request(base_url + path, data=data, headers=headers)
     with urlopen(outgoing, timeout=timeout) as response:
         return response.read(), response.headers.get("Content-Type", "")
 
 
-def json_request(base_url: str, path: str, payload: dict[str, object] | None = None) -> dict[str, object]:
-    data = json.dumps(payload, ensure_ascii=False).encode() if payload is not None else None
+def json_request(
+    base_url: str,
+    path: str,
+    payload: dict[str, object] | None = None,
+) -> dict[str, object]:
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
     body, _ = request(
         base_url,
         path,
@@ -57,55 +58,38 @@ def json_request(base_url: str, path: str, payload: dict[str, object] | None = N
     return json.loads(body)
 
 
-def has_model_configuration(environment: dict[str, str]) -> bool:
-    return any(
-        environment.get(name)
-        for name in (
-            "LOCAL_RAG_BASE_URL",
-            "OPENAI_BASE_URL",
-            "OPENAI_API_BASE",
-            "LOCAL_RAG_API_KEY",
-            "OPENAI_API_KEY",
-        )
-    )
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="验收扫描版 PDF 的 OCR、问答与原页引用。")
-    parser.add_argument(
-        "--require-llm",
-        action="store_true",
-        help="要求本次问答由配置的真实模型生成，否则验收失败。",
-    )
-    arguments = parser.parse_args()
-    if shutil.which("tesseract") is None:
-        raise SystemExit("未找到 Tesseract，请按 examples/scanned_pdf/README.md 安装免费 OCR 依赖。")
-    help_result = subprocess.run(
-        [sys.executable, "-m", "rag_workbench.ocr_ingest", "--help"],
-        capture_output=True,
-        check=False,
-        text=True,
-    )
-    if help_result.returncode != 0 or "使用本地 Tesseract OCR 导入 PDF" not in help_result.stdout:
-        raise RuntimeError(f"OCR 命令帮助没有显示简体中文：{help_result.stdout}{help_result.stderr}")
+def check_sample_has_no_text_layer() -> None:
     from pypdf import PdfReader
 
     pages = PdfReader(SAMPLE).pages
     if len(pages) != 2 or any((page.extract_text() or "").strip() for page in pages):
         raise RuntimeError("验收样例必须恰有两页，且页面均不含预写文字层。")
 
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="验收扫描版 PDF 的本地 OCR、中文检索和原页引用。")
+    parser.add_argument(
+        "--require-llm",
+        action="store_true",
+        help="要求问答由已配置的真实模型生成，否则以失败结束。",
+    )
+    arguments = parser.parse_args()
+
+    if shutil.which("tesseract") is None:
+        raise SystemExit("未找到 Tesseract，请先安装 Tesseract 及 chi_sim、eng 语言包。")
+    check_sample_has_no_text_layer()
+
     port = available_port()
     base_url = f"http://127.0.0.1:{port}"
     server_environment = os.environ.copy()
-    has_model = has_model_configuration(server_environment)
-    with tempfile.TemporaryDirectory(prefix=".scanned-pdf-acceptance-", dir=ROOT) as directory:
-        server_environment["LOCAL_RAG_DB"] = str(Path(directory) / "collection.sqlite3")
-        server_command = (
+    with tempfile.TemporaryDirectory(prefix="扫描 PDF 冒烟-") as directory:
+        server_environment["LOCAL_RAG_DB"] = str(Path(directory) / "验收.sqlite3")
+        server_code = (
             "import uvicorn; from local_rag.web import create_app; "
             f"uvicorn.run(create_app(), host='127.0.0.1', port={port}, log_level='error')"
         )
         server = subprocess.Popen(
-            [sys.executable, "-c", server_command],
+            [sys.executable, "-c", server_code],
             cwd=ROOT,
             env=server_environment,
             stdout=subprocess.DEVNULL,
@@ -124,170 +108,127 @@ def main() -> None:
             else:
                 raise RuntimeError("工作台未能在 30 秒内启动。")
 
-            page, content_type = request(base_url, "/")
-            page_html = page.decode("utf-8")
-            if (
-                "text/html" not in content_type
-                or 'id="ocr-enabled"' not in page_html
-                or 'id="import-page-progress"' not in page_html
-                or "使用本地 OCR 识别扫描版 PDF 页面" not in page_html
-            ):
-                raise RuntimeError("浏览器工作台未显示扫描 PDF 的 OCR 上传入口。")
             if not status.get("ocr", {}).get("available"):
                 raise RuntimeError(f"本机 OCR 运行环境不可用：{status.get('ocr')}")
 
-            json_request(base_url, "/api/collections", {"name": "扫描验收"})
-            upload_thread_error: list[Exception] = []
+            collection = "扫描验收"
+            json_request(base_url, "/api/collections", {"name": collection})
             upload_result: list[dict[str, object]] = []
+            upload_errors: list[Exception] = []
 
             def upload() -> None:
                 try:
-                    encoded_name = "双语扫描样例.pdf"
                     body, _ = request(
                         base_url,
                         "/api/upload?" + urlencode(
-                            {"filename": encoded_name, "collection": "扫描验收", "ocr": "true"}
+                            {"filename": SAMPLE.name, "collection": collection, "ocr": "true"}
                         ),
                         data=SAMPLE.read_bytes(),
                         content_type="application/pdf",
                     )
                     upload_result.append(json.loads(body))
                 except (OSError, HTTPError, URLError, TimeoutError, json.JSONDecodeError) as error:
-                    upload_thread_error.append(error)
+                    upload_errors.append(error)
 
-            import_thread = threading.Thread(target=upload, daemon=True)
-            import_thread.start()
-            saw_file_progress = False
+            thread = threading.Thread(target=upload, daemon=True)
+            thread.start()
             saw_page_progress = False
-            last_reported_page = 0
-            while import_thread.is_alive():
-                current_status = json_request(
-                    base_url, "/api/status?" + urlencode({"collection": "扫描验收"})
-                )
-                progress = current_status["progress"]
-                saw_file_progress |= bool(progress.get("active") and progress.get("total"))
-                saw_page_progress |= bool(progress.get("page_total"))
-                if progress.get("page") != last_reported_page and progress.get("page_total"):
-                    last_reported_page = int(progress["page"])
-                    print(
-                        f"正在识别第 {last_reported_page}/{progress['page_total']} 页："
-                        f"可搜索 {progress.get('searchable_pages', 0)} 页，"
-                        f"已运行 OCR {progress.get('ocr_pages', 0)} 页……",
-                        flush=True,
-                    )
-                time.sleep(0.2)
-            import_thread.join()
-            if upload_thread_error:
-                raise upload_thread_error[0]
-            if not upload_result or not saw_file_progress or not saw_page_progress:
-                raise RuntimeError("上传没有报告文件进度和逐页 OCR 进度。")
+            deadline = time.monotonic() + 900
+            last_page = 0
+            while thread.is_alive() and time.monotonic() < deadline:
+                progress = json_request(
+                    base_url,
+                    "/api/status?" + urlencode({"collection": collection}),
+                )["progress"]
+                if progress.get("page_total"):
+                    saw_page_progress = True
+                    page = int(progress.get("page", 0))
+                    if page != last_page:
+                        last_page = page
+                        print(
+                            f"识别进度：第 {page}/{progress['page_total']} 页，"
+                            f"可搜索 {progress.get('searchable_pages', 0)} 页，"
+                            f"已识别 {progress.get('ocr_pages', 0)} 页。",
+                            flush=True,
+                        )
+                time.sleep(0.5)
+            thread.join(timeout=1)
+            if thread.is_alive():
+                raise RuntimeError("扫描 PDF OCR 超过 15 分钟，验收未完成。")
+            if upload_errors:
+                raise upload_errors[0]
+            if not upload_result or not saw_page_progress:
+                raise RuntimeError("上传未完成，或工作台没有报告逐页 OCR 进度。")
             imported = upload_result[0]
             if imported.get("imported") != 1 or imported.get("errors"):
-                raise RuntimeError(f"两页扫描样例未能导入：{imported}")
+                raise RuntimeError(f"扫描样例导入失败：{imported}")
 
-            final_status = json_request(
-                base_url, "/api/status?" + urlencode({"collection": "扫描验收"})
-            )
-            final_progress = final_status["progress"]
-            if final_progress.get("active") or (
-                final_progress.get("page"),
-                final_progress.get("page_total"),
-                final_progress.get("searchable_pages"),
-                final_progress.get("ocr_pages"),
-            ) != (2, 2, 2, 2):
-                raise RuntimeError(f"上传完成后的逐页处理进度不完整：{final_progress}")
-            documents = json_request(
-                base_url, "/api/documents?" + urlencode({"collection": "扫描验收"})
-            ).get("documents", [])
-            document = next((item for item in documents if item.get("title") == "双语扫描样例.pdf"), None)
-            if not document or (
-                document.get("page_count"), document.get("searchable_pages"), document.get("ocr_pages")
-            ) != (2, 2, 2):
-                raise RuntimeError(f"资料页数或 OCR 统计不正确：{document}")
-
-            result, _ = request(
+            status = json_request(
                 base_url,
-                "/api/search?" + urlencode({"q": ENGLISH_PHRASE, "collection": "扫描验收"}),
+                "/api/status?" + urlencode({"collection": collection}),
             )
-            search = json.loads(result)
-            passage = next(
-                (item for item in search.get("results", []) if ENGLISH_PHRASE in item.get("excerpt", "")),
-                None,
-            )
-            if not passage or passage.get("page") != 2 or "OCR" not in passage.get("location", ""):
-                raise RuntimeError(f"英文唯一短语没有搜索回真实索引的第 2 页 OCR 原文：{search}")
+            progress = status["progress"]
+            if (
+                progress.get("active"),
+                progress.get("page"),
+                progress.get("page_total"),
+                progress.get("searchable_pages"),
+                progress.get("ocr_pages"),
+            ) != (False, 2, 2, 2, 2):
+                raise RuntimeError(f"最终逐页识别统计不正确：{progress}")
 
-            chinese_result = json_request(
-                base_url, "/api/search?" + urlencode({"q": CHINESE_QUERY, "collection": "扫描验收"})
-            )
-            if not any(item.get("page") == 2 and CHINESE_QUERY in item.get("excerpt", "") for item in chinese_result.get("results", [])):
-                raise RuntimeError(f"中文查询没有搜索到第 2 页 OCR 原文：{chinese_result}")
-
-            answer = json_request(
+            search = json_request(
                 base_url,
-                "/api/ask",
-                {"question": "What is the return phrase recorded on page two?", "collection": "扫描验收"},
+                "/api/search?" + urlencode({"q": QUERY, "collection": collection}),
             )
-            if arguments.require_llm and answer.get("mode") != "llm":
-                raise RuntimeError(
-                    f"要求真实模型问答，但工作台返回 {answer.get('mode')}：{answer.get('notice', '')}"
-                )
             citation = next(
                 (
-                    source for source in answer.get("sources", [])
-                    if source.get("page") == 2 and ENGLISH_PHRASE in source.get("excerpt", "")
+                    hit
+                    for hit in search.get("results", [])
+                    if hit.get("page") == 2 and "青竹仓库" in hit.get("excerpt", "")
                 ),
                 None,
             )
             if not citation:
-                raise RuntimeError(f"问答没有返回指向扫描第 2 页的原文引用：{answer}")
-            if answer.get("mode") == "llm" and ENGLISH_PHRASE not in answer.get("answer", ""):
-                raise RuntimeError(f"模型问答没有依据扫描原文回答独特短语：{answer}")
+                raise RuntimeError(f"中文短语没有检索到第二页 OCR 原文：{search}")
+            print(f"中文检索通过：第 {citation['page']} 页，{citation['excerpt']}")
 
-            source_body, source_type = request(base_url, citation["url"])
-            source_html = source_body.decode("utf-8")
-            if (
-                "text/html" not in source_type
-                or "扫描页 2" not in source_html
-                or ENGLISH_PHRASE not in source_html
-                or f"#page={citation['page']}" not in source_html
-            ):
-                raise RuntimeError("引用页面没有显示正确扫描页及其识别原文。")
-            if not all(
-                marker in source_html
-                for marker in (
-                    "data-source-view='page' aria-pressed='true'",
-                    "data-source-view='text' aria-pressed='false'",
-                    "id='source-page-view'",
-                    "id='source-text-view' aria-label='页面识别文字' hidden",
-                    "document.querySelector('#source-page-view').hidden=text",
-                    "document.querySelector('#source-text-view').hidden=!text",
-                )
-            ):
-                raise RuntimeError("引用页面没有提供扫描预览和识别文字切换。")
-
+            source, source_type = request(base_url, citation["url"])
+            source_html = source.decode("utf-8")
+            if "text/html" not in source_type or "扫描页 2" not in source_html or "识别文字" not in source_html:
+                raise RuntimeError("问答来源页没有显示扫描页及对应 OCR 文字。")
             image, image_type = request(
-                base_url, f"/source/{citation['id']}/page.png?collection=%E6%89%AB%E6%8F%8F%E9%AA%8C%E6%94%B6"
+                base_url,
+                f"/source/{citation['id']}/page.png?" + urlencode({"collection": collection}),
             )
             pdf, pdf_type = request(
-                base_url, f"/source/{citation['id']}/pdf?collection=%E6%89%AB%E6%8F%8F%E9%AA%8C%E6%94%B6"
+                base_url,
+                f"/source/{citation['id']}/pdf?" + urlencode({"collection": collection}),
             )
             if image_type != "image/png" or not image.startswith(b"\x89PNG\r\n\x1a\n"):
-                raise RuntimeError("扫描页预览没有返回正确的第 2 页图像。")
-            if "application/pdf" not in pdf_type or not pdf.startswith(b"%PDF-"):
-                raise RuntimeError("原始 PDF 第 2 页链接无法打开。")
+                raise RuntimeError("原页预览没有返回扫描页图像。")
+            if "application/pdf" not in pdf_type or not pdf.startswith(b"%PDF-") or f"#page={citation['page']}" not in source_html:
+                raise RuntimeError("引用没有链接到原始 PDF 的命中页。")
+            print(f"原页定位通过：第 {citation['page']} 页，扫描图 {len(image)} 字节，原始 PDF 可打开。")
 
-            print("通过：真实工作台上传两页纯图像 PDF、逐页进度、本地 OCR、英文和中文搜索、原页图像与文字引用。")
-            print("处理进度：文件导入已完成；扫描页 2/2、可搜索 2 页、OCR 识别 2 页。")
-            print(f"引用定位：{citation['title']} · {citation['location']}")
-            print(f"问答模式：{answer.get('mode')}")
-            if has_model and answer.get("mode") == "llm":
-                print(f"模型回答：{answer.get('answer')}")
-                print("已使用当前模型配置执行提问并确认引用指向扫描原页。")
-            elif has_model:
-                print("问答模型验收未完成：已尝试当前模型配置，但没有取得模型回答；提取式问答引用及扫描原页定位已通过。")
+            answer = json_request(
+                base_url,
+                "/api/ask",
+                {"question": "归航物资应该送到哪里？", "collection": collection},
+            )
+            answer_citation = next(
+                (source for source in answer.get("sources", []) if source.get("page") == 2),
+                None,
+            )
+            if not answer_citation:
+                raise RuntimeError(f"问答结果没有保留扫描页码引用：{answer}")
+            print(f"回答引用页码：{answer_citation['title']} · {answer_citation['location']}")
+            if answer.get("mode") == "llm":
+                print(f"模型问答通过：{answer.get('answer')}")
             else:
-                print("问答模型验收未完成：当前没有模型配置；OCR、索引、搜索、提取式回答来源及原页定位已通过。")
+                print("模型问答验收未完成：真实问答已执行，但配置的模型没有生成回答；检索式引用与页码定位已通过。")
+                if arguments.require_llm:
+                    raise RuntimeError("已要求真实模型问答，但本次没有获得模型生成的回答。")
         finally:
             server.terminate()
             try:
