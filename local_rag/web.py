@@ -29,6 +29,13 @@ from rag_workbench.library_catalog import render_catalog_html
 STATIC_DIR = Path(__file__).parent / "static"
 
 
+def _catalog_summary(document: dict[str, object]) -> str:
+    summary = str(document.get("summary") or "").strip()
+    if len(summary) > 800:
+        return summary[:800].rstrip() + "…"
+    return summary
+
+
 class ImportRequest(BaseModel):
     path: str
     collection: str = "default"
@@ -328,7 +335,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     "page_count": document.get("page_count"),
                     "searchable_pages": document.get("searchable_pages", 0),
                     "ocr_pages": document.get("ocr_pages", 0),
-                    "summary": (str(document.get("summary") or "").strip()[:800]),
+                    "summary": _catalog_summary(document),
                     "source_id": document.get("source_id"),
                     "source_location": document.get("source_location"),
                     "source_url": (
@@ -347,9 +354,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         selected = get_collection(name)
         entries = []
         for document in selected.document_catalog():
-            summary = str(document.get("summary") or "").strip()
-            if len(summary) > 800:
-                summary = summary[:800].rsplit(" ", 1)[0].rstrip() + "…"
+            summary = _catalog_summary(document)
             source_id = document.get("source_id")
             source_url = (
                 f"{str(request.base_url).rstrip('/')}/source/{source_id}"

@@ -64,8 +64,18 @@ def main() -> int:
         temp_path = Path(temporary)
         environment = os.environ.copy()
         environment["LOCAL_RAG_DB"] = str(temp_path / "collection.sqlite3")
+        policy_source = temp_path / "退款规则.md"
+        policy_source.write_text(
+            (SAMPLES / "collections" / "项目甲" / "退款规则.md")
+            .read_text(encoding="utf-8")
+            .strip()
+            .replace("\n\n", "\n")
+            + "\n资料说明 # "
+            + "知识库资料可以整理为独立目录供离线分享。" * 50,
+            encoding="utf-8",
+        )
         _import_samples(environment, CURRENT_COLLECTION, SAMPLES / "docs")
-        _import_samples(environment, CURRENT_COLLECTION, SAMPLES / "collections" / "项目甲")
+        _import_samples(environment, CURRENT_COLLECTION, policy_source)
         _import_samples(environment, OTHER_COLLECTION, SAMPLES / "collections" / "项目乙")
 
         port = _port()
@@ -93,10 +103,10 @@ def main() -> int:
                 if server.poll() is not None:
                     raise RuntimeError("工作台启动失败")
                 try:
-                    with urlopen(base_url, timeout=1) as response:
+                    with urlopen(base_url, timeout=3) as response:
                         assert response.status == 200
                     break
-                except URLError:
+                except (URLError, TimeoutError):
                     time.sleep(0.1)
             else:
                 raise RuntimeError("等待工作台启动超时")
@@ -110,12 +120,15 @@ def main() -> int:
                 page.locator("#collection-select").select_option(CURRENT_COLLECTION)
 
                 count = page.locator("#document-catalog-count")
-                expect(count).to_have_text("共 2 份资料")
+                expect(count).to_have_text("共 2 份资料", timeout=30_000)
                 rows = page.locator("#document-list .document-row")
                 expect(rows).to_have_count(2)
                 policy_row = rows.filter(has_text="退款规则.md")
                 expect(policy_row).to_have_count(1)
                 expect(policy_row.locator(".document-summary")).to_contain_text("30 天")
+                policy_summary = policy_row.locator(".document-summary").inner_text()
+                assert len(policy_summary) == 801 and policy_summary.endswith("…")
+                assert "知识库资料可以整理为独立目录供离线分享。" in policy_summary
 
                 search = page.locator("#document-catalog-search")
                 search.fill("退款规则")
@@ -126,6 +139,8 @@ def main() -> int:
                 search.fill("refund")
                 expect(rows).to_have_count(1)
                 expect(rows.first.locator(".document-title")).to_have_text("refund-policy.md")
+                search.fill("REFUND")
+                expect(rows).to_have_count(1)
                 search.fill("")
 
                 policy_link = policy_row.locator(".document-source-link")
@@ -152,6 +167,8 @@ def main() -> int:
                 page.locator("#collection-select").select_option(CURRENT_COLLECTION)
                 expect(count).to_have_text("共 2 份资料")
                 expect(rows).to_have_count(2)
+                search.fill("refund")
+                expect(rows).to_have_count(1)
                 with page.expect_download() as download_info:
                     page.locator("#export-document-catalog-button").click()
                 download = download_info.value
@@ -214,10 +231,21 @@ def main() -> int:
                 expect(offline_page.locator("#count")).to_have_text("2")
                 expect(offline_page.locator("body")).to_contain_text("项目甲的商品")
                 expect(offline_page.locator("body")).to_contain_text("Unused items may be returned")
+                expect(entries.filter(has_text="退款规则.md").locator("p")).to_have_text(
+                    policy_summary
+                )
                 for entry in entries.all():
                     details = entry.locator("details")
                     details.locator("summary").click()
-                    assert details.inner_text()
+                    expect(details.locator("a")).to_have_count(1)
+                    expect(details.locator("code")).to_have_text(
+                        entry.locator("h2").inner_text()
+                    )
+                    source_href = details.locator("a").get_attribute("href")
+                    assert source_href
+                    assert parse_qs(urlsplit(source_href).query) == {
+                        "collection": [CURRENT_COLLECTION]
+                    }
 
                 offline_search = offline_page.locator("#search")
                 offline_search.fill("退款规则")
@@ -226,7 +254,11 @@ def main() -> int:
                 offline_search.fill("no matching title")
                 expect(offline_page.locator("#count")).to_have_text("0")
                 expect(offline_page.locator(".entry:visible")).to_have_count(0)
+                expect(offline_page.locator("#no-results")).to_be_visible()
                 offline_search.fill("refund")
+                expect(offline_page.locator("#count")).to_have_text("1")
+                expect(offline_page.locator("#no-results")).to_be_hidden()
+                offline_search.fill("REFUND")
                 expect(offline_page.locator("#count")).to_have_text("1")
                 offline_search.fill("")
                 expect(offline_page.locator("#count")).to_have_text("2")

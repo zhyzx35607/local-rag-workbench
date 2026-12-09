@@ -1,5 +1,5 @@
 import re
-from html import unescape
+from html import escape, unescape
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi.testclient import TestClient
@@ -28,6 +28,8 @@ def test_collection_catalog_exports_offline_html_with_search_and_sources(tmp_pat
     assert "attachment" in response.headers["content-disposition"]
     assert "花园养护指南" in page
     assert "每周为番茄深层浇水" in page
+    assert "花园养护指南.md ·" in page
+    assert "花园养护指南.md</code>" in page
     assert "查看来源信息" in page and "来源链接" in page
     assert "/source/" in page and "collection=%E7%A4%BA%E4%BE%8B%E8%B5%84%E6%96%99" in page
     assert 'id="search"' in page and "按标题筛选" in page
@@ -78,3 +80,21 @@ def test_catalog_keeps_same_named_documents_and_source_links_in_their_collection
             assert client.get(
                 parsed.path, params={"collection": other_name}
             ).status_code == 404
+
+
+def test_catalog_preserves_long_chinese_summary_in_list_and_export(tmp_path):
+    source = tmp_path / "中文资料.md"
+    paragraph = "资料说明 # " + "知识库资料可以整理为独立目录供离线分享。" * 50
+    source.write_text(f"# 中文资料\n\n{paragraph}\n", encoding="utf-8")
+    app = create_app(tmp_path / "collection.sqlite3")
+    import_path(app.state.collection, source)
+
+    with TestClient(app) as client:
+        listed = client.get("/api/documents")
+        assert listed.status_code == 200
+        summary = listed.json()["documents"][0]["summary"]
+        assert summary == paragraph[:800] + "…"
+
+        exported = client.get("/api/documents/catalog/export")
+        assert exported.status_code == 200
+        assert f"<p>{escape(summary)}</p>" in exported.text

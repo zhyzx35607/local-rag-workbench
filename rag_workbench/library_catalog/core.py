@@ -47,7 +47,7 @@ def render_catalog_html(
         item_title = _text(entry.get("title")) or "未命名资料"
         summary = _text(entry.get("summary")) or "暂无摘要"
         source_url = _text(entry.get("source_url"))
-        source_label = _text(entry.get("source_label")) or "打开来源"
+        source_label = _text(entry.get("source_label"))
         path = _text(entry.get("path"))
         source_link = _source_link(source_url, source_label)
         details: list[str] = []
@@ -61,14 +61,14 @@ def render_catalog_html(
             details.append("<dt>来源</dt><dd>暂无来源信息</dd>")
         cards.append(
             '<article class="entry" data-title="'
-            f'{escape(item_title.casefold(), quote=True)}">'
+            f'{escape(item_title.lower(), quote=True)}">'
             f"<h2>{escape(item_title)}</h2>"
             f"<p>{escape(summary)}</p>"
             f"<details><summary>查看来源信息</summary><dl>{''.join(details)}</dl></details>"
             "</article>"
         )
 
-    card_html = "\n".join(cards) or '<p class="empty">这个资料集还没有可展示的资料。</p>'
+    card_html = "\n".join(cards) or '<p class="empty" id="empty-catalog">这个资料集还没有可展示的资料。</p>'
     count = len(cards)
     return f"""<!doctype html>
 <html lang="zh-CN">
@@ -97,13 +97,15 @@ def render_catalog_html(
   <header><h1>{escape(page_title)}</h1><p class="meta">共 <span id="count">{count}</span> 份资料 · 本页面可离线打开</p></header>
   <label for="search">按标题筛选</label>
   <input id="search" type="search" placeholder="输入资料标题" autocomplete="off">
-  <main id="results" aria-live="polite">{card_html}</main>
+  <main id="results" aria-live="polite">{card_html}<p class="empty" id="no-results" hidden>没有符合条件的资料。</p></main>
   <script>
     const search = document.querySelector('#search');
     const cards = [...document.querySelectorAll('.entry')];
     const count = document.querySelector('#count');
+    const noResults = document.querySelector('#no-results');
+    const emptyCatalog = document.querySelector('#empty-catalog');
     search.addEventListener('input', () => {{
-      const query = search.value.trim().toLocaleLowerCase();
+      const query = search.value.trim().toLowerCase();
       let visible = 0;
       cards.forEach((card) => {{
         const match = card.dataset.title.includes(query);
@@ -111,6 +113,8 @@ def render_catalog_html(
         if (match) visible += 1;
       }});
       count.textContent = String(visible);
+      noResults.hidden = !query || visible > 0;
+      if (emptyCatalog) emptyCatalog.hidden = Boolean(query);
     }});
   </script>
 </body>
