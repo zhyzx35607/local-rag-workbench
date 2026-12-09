@@ -3,6 +3,7 @@ __pycache__/
 .pytest_cache/
 .tmp/
 .task-tmp/
+/.smoke-comparison-matrices-*/
 dist/
 build/
 *.egg-info/

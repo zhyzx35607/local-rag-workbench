@@ -299,13 +299,18 @@ def main() -> None:
                 markdown_file = Path(directory) / "matrix.md"
                 markdown_download.value.save_as(markdown_file)
                 markdown_bytes = markdown_file.read_bytes()
-                markdown_headers = {"Content-Disposition": "attachment; filename=matrix.md"}
                 with page.expect_download() as csv_download:
                     page.locator("#download-comparison-csv").click()
                 csv_file = Path(directory) / "matrix.csv"
                 csv_download.value.save_as(csv_file)
                 csv_bytes = csv_file.read_bytes()
-                csv_headers = {"Content-Disposition": "attachment; filename=matrix.csv"}
+                export_route = f"api/comparison-matrices/{created['id']}/export?collection={COLLECTION}"
+                markdown_api_bytes, markdown_headers = call_api(
+                    base_url, f"{export_route}&format=markdown"
+                )
+                csv_api_bytes, csv_headers = call_api(
+                    base_url, f"{export_route}&format=csv"
+                )
                 markdown = markdown_bytes.decode("utf-8")
                 csv_text = csv_bytes.decode("utf-8")
                 reader = csv.DictReader(io.StringIO(csv_text, newline=""))
@@ -336,8 +341,14 @@ def main() -> None:
                     or len(personal_csv_rows) != 1
                     or personal_csv_rows[0]["结论"] != "服务期限由我补充为 90 天。"
                     or personal_csv_rows[0]["来源编号"]
+                    or markdown_bytes != markdown_api_bytes
+                    or csv_bytes != csv_api_bytes
                     or "attachment" not in markdown_headers.get("Content-Disposition", "")
+                    or f'filename="comparison-matrix-{created["id"]}.md"'
+                    not in markdown_headers.get("Content-Disposition", "")
                     or "attachment" not in csv_headers.get("Content-Disposition", "")
+                    or f'filename="comparison-matrix-{created["id"]}.csv"'
+                    not in csv_headers.get("Content-Disposition", "")
                 ):
                     raise RuntimeError("Markdown 或 CSV 下载内容缺少来源编号、缺失标记或个人补充标记")
                 browser.close()

@@ -59,7 +59,7 @@ uv run rag-workbench serve
 
 点击单元格下方的依据卡片可以打开对应资料位置，核对原文摘录。导出的 Markdown 为来源加上 `[1]` 等编号，并附来源位置、原文片段和可点击链接；CSV 将单元格内容、状态和来源编号与原文位置、片段及链接一并列出。没有来源的“未找到”和“个人补充”不会获得虚假的来源编号。
 
-`examples/comparison_matrices/` 中的三份原创产品方案都给出价格与部署方式，均没有提供服务期限；其中出现的“每年”只描述价格计费周期，不能推断为合同或服务期限。运行 `uv run python scripts/smoke_comparison_matrices.py` 可通过真实浏览器工作台导入样例、生成比较表、核对引用跳转、编辑并重新打开单元格，再下载并检查 Markdown 与 CSV。该流程使用当前配置的模型；若尚无可用模型，可用 `uv run python scripts/smoke_comparison_matrices.py --retrieval-only` 单独验证检索、保存、出处和导出，但此模式不验收模型生成。浏览器验收记录见 [`examples/comparison_matrices/冒烟记录.md`](examples/comparison_matrices/冒烟记录.md)。
+`examples/comparison_matrices/` 中的三份原创产品方案都给出价格与部署方式，均没有提供服务期限；其中出现的“每年”只描述价格计费周期，不能推断为合同或服务期限。运行 `uv run python scripts/smoke_comparison_matrices.py` 可通过真实浏览器工作台导入样例、生成比较表、核对引用跳转、编辑并重新打开单元格，再下载并检查 Markdown 与 CSV。冒烟脚本会逐字节比对浏览器下载与导出 API 响应，并检查真实响应头中的附件文件名。该流程使用当前配置的模型；若尚无可用模型，可用 `uv run python scripts/smoke_comparison_matrices.py --retrieval-only` 单独验证检索、保存、出处和导出，但此模式不验收模型生成。浏览器验收记录见 [`examples/comparison_matrices/冒烟记录.md`](examples/comparison_matrices/冒烟记录.md)。
 
 如果只需不保存编辑的一次性对照结果，可使用下方的 `compare-sources` 命令行功能。
 
