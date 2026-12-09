@@ -21,6 +21,12 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples" / "comparison_matrices"
+# Keep the product documents explicit so nearby audit notes are not imported
+# and treated as another comparison source.
+SOURCE_FILES = tuple(
+    EXAMPLES / name
+    for name in ("澄海检索.md", "松竹协同.md", "星舟知识库.md")
+)
 COLLECTION = "matrix-smoke"
 DIMENSIONS = ["采购价格", "部署方式", "服务期限"]
 UNSUPPORTED = "未找到依据"
@@ -169,6 +175,9 @@ def main() -> None:
     environment, model_name = model_environment()
     if args.retrieval_only:
         model_name = None
+    missing_sources = [path.name for path in SOURCE_FILES if not path.is_file()]
+    if missing_sources:
+        raise RuntimeError(f"缺少比较表示例资料：{missing_sources}")
     with tempfile.TemporaryDirectory(prefix=".smoke-comparison-matrices-", dir=ROOT) as directory:
         environment["LOCAL_RAG_DB"] = str(Path(directory) / "collection.sqlite3")
         server, server_log, base_url = start_server(environment)
@@ -188,7 +197,7 @@ def main() -> None:
                     "document.querySelector('#collection-select').value === "
                     f"{json.dumps(COLLECTION)}"
                 )
-                for path in sorted(EXAMPLES.glob("*.md")):
+                for path in SOURCE_FILES:
                     page.locator("#folder-path").fill(str(path))
                     page.locator("#import-button").click()
                     page.locator("#import-feedback").wait_for(state="visible", timeout=180_000)
@@ -197,9 +206,9 @@ def main() -> None:
 
                 documents = json_api(base_url, f"api/documents?collection={COLLECTION}")["documents"]
                 by_title = {document["title"]: document for document in documents}
-                expected_titles = {path.name for path in EXAMPLES.glob("*.md")}
-                if set(by_title) != expected_titles or len(by_title) != 3:
-                    raise RuntimeError(f"三份示例资料没有全部导入：{sorted(by_title)}")
+                expected_titles = {path.name for path in SOURCE_FILES}
+                if set(by_title) != expected_titles or len(by_title) != len(SOURCE_FILES):
+                    raise RuntimeError(f"三份方案资料没有全部导入：{sorted(by_title)}")
 
                 dimensions = ["采购价格（人民币）", "部署方式", "服务期限"]
                 for title in sorted(expected_titles):
