@@ -26,20 +26,22 @@ def _port() -> int:
         return int(listener.getsockname()[1])
 
 
-def _wait_for_server(server: subprocess.Popen[bytes], base_url: str) -> None:
+def _wait_for_server(server: subprocess.Popen[bytes], base_url: str, log_path: Path) -> None:
     from urllib.error import URLError
     from urllib.request import urlopen
 
     for _ in range(300):
         if server.poll() is not None:
-            raise RuntimeError("工作台启动失败")
+            log = log_path.read_text(encoding="utf-8", errors="replace")
+            raise RuntimeError(f"工作台启动失败；服务日志：{log[-4000:] or '无输出'}")
         try:
             with urlopen(base_url, timeout=2) as response:
                 if response.status == 200:
                     return
         except (URLError, TimeoutError):
             time.sleep(0.1)
-    raise RuntimeError("等待工作台启动超时")
+    log = log_path.read_text(encoding="utf-8", errors="replace")
+    raise RuntimeError(f"等待工作台启动超时；服务日志：{log[-4000:] or '无输出'}")
 
 
 def _entry(page, term: str):
@@ -59,6 +61,7 @@ def main() -> int:
         temp_path = Path(temporary)
         port = _port()
         base_url = f"http://127.0.0.1:{port}"
+        server_log = temp_path / "uvicorn.log"
         environment = os.environ.copy()
         environment["LOCAL_RAG_DB"] = str(temp_path / "collection.sqlite3")
         server = subprocess.Popen(
@@ -75,16 +78,19 @@ def main() -> int:
             ],
             cwd=ROOT,
             env=environment,
-            stdout=subprocess.DEVNULL,
+            stdout=server_log.open("w", encoding="utf-8"),
             stderr=subprocess.STDOUT,
         )
         try:
-            _wait_for_server(server, base_url)
+            _wait_for_server(server, base_url, server_log)
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch(headless=True)
                 context = browser.new_context(accept_downloads=True)
                 page = context.new_page()
-                page.goto(base_url, wait_until="networkidle")
+                # Workspace polling keeps the network busy, so wait on page state directly.
+                page.goto(base_url, wait_until="domcontentloaded")
+                page.locator("#page-title").wait_for(state="visible")
+                page.locator("#import-button").wait_for(state="visible")
 
                 # 通过界面上传仓库内的原创中英混合资料。
                 page.locator("#upload-file").set_input_files(str(SAMPLE))
@@ -95,12 +101,19 @@ def main() -> int:
 
                 page.locator("#show-glossaries-view").click()
                 page.locator("#glossaries-view").wait_for(state="visible")
+                document_checkbox = page.locator(
+                    ".glossary-document-option input[type='checkbox']"
+                )
+                document_checkbox.wait_for(state="visible")
+                assert page.locator(".glossary-document-option").count() == 1
+                # Verify that extraction respects the explicit source selection.
+                document_checkbox.uncheck()
+                page.locator("#glossary-extract-button").click()
+                assert "请先选择至少一份资料" in page.locator("#glossary-feedback").inner_text()
+                document_checkbox.check()
                 page.locator("#glossary-extract-button").click()
                 page.locator(".glossary-candidate").first.wait_for(state="visible")
                 for term in TERMS:
-                    candidate = page.locator(".glossary-candidate").filter(
-                        has=page.locator("strong", has_text=term)
-                    )
                     # 以 DOM 中保存的完整术语精确匹配，避免命中复合术语。
                     candidate = page.locator(
                         f'.glossary-candidate[data-term="{term}"]'
@@ -127,7 +140,7 @@ def main() -> int:
                 page.get_by_text("的修改已保存。", exact=False).wait_for(state="visible")
 
                 # 刷新页面并重新打开术语表，确认用户解释确实已持久化。
-                page.reload(wait_until="networkidle")
+                page.reload(wait_until="domcontentloaded")
                 page.locator("#show-glossaries-view").click()
                 page.locator("#glossary-select").wait_for(state="visible")
                 page.wait_for_function(
@@ -136,6 +149,69 @@ def main() -> int:
                 reopened_rag = _entry(page, "RAG")
                 assert reopened_rag.locator('textarea[name="explanation"]').input_value() == EDITED_EXPLANATION
                 assert reopened_rag.locator(".glossary-entry-origin").get_attribute("data-origin") == "source"
+                assert "原文明确定义" in reopened_rag.inner_text()
+                assert "用户补充解释" in reopened_rag.inner_text()
+
+                # 通过网页端手动新增两个重复 BM25，并核对补充来源标记。
+                add_form = page.locator("#glossary-add-form")
+                add_form.locator('input[name="term"]').fill("BM25")
+                add_form.locator('input[name="aliases"]').fill("Okapi BM25")
+                add_form.locator('textarea[name="explanation"]').fill(
+                    "按词项统计与逆文档频率估计检索相关度的用户补充说明。"
+                )
+                add_form.get_by_role("button", name="新增词条").click()
+                page.get_by_text("已新增词条", exact=False).wait_for(state="visible")
+                page.wait_for_function(
+                    "document.querySelectorAll('.glossary-entry').length === 4"
+                )
+
+                add_form.locator('input[name="term"]').fill("BM25")
+                add_form.locator('input[name="aliases"]').fill("Alternative BM25")
+                add_form.locator('textarea[name="explanation"]').fill(
+                    "这是第二条重复 BM25 的用户补充解释。"
+                )
+                add_form.get_by_role("button", name="新增词条").click()
+                page.get_by_text("已新增词条", exact=False).wait_for(state="visible")
+                page.wait_for_function(
+                    "document.querySelectorAll('.glossary-entry').length === 5"
+                )
+
+                search = page.locator("#glossary-search")
+                search.fill("BM25")
+                page.wait_for_function(
+                    "document.querySelectorAll('.glossary-entry').length === 2"
+                )
+                duplicate_entries = page.locator(".glossary-entry")
+                for index in range(2):
+                    duplicate = duplicate_entries.nth(index)
+                    assert duplicate.locator(".glossary-entry-title strong").inner_text() == "BM25"
+                    assert duplicate.locator(".glossary-entry-origin").get_attribute("data-origin") == "supplement"
+                    assert "原文未明确定义" in duplicate.inner_text()
+                    assert "用户补充解释" in duplicate.inner_text()
+                    assert duplicate.locator(".glossary-source-link").count() == 0
+
+                duplicate_entries.nth(0).locator(".glossary-entry-select").check()
+                duplicate_entries.nth(1).locator(".glossary-entry-select").check()
+                page.locator(".glossary-merge-button").click()
+                page.get_by_text("已合并所选词条", exact=False).wait_for(state="visible")
+                page.wait_for_function(
+                    "document.querySelectorAll('.glossary-entry').length === 1"
+                )
+                merged_bm25 = page.locator(".glossary-entry").first
+                merged_aliases = merged_bm25.locator('input[name="aliases"]').input_value()
+                assert "Alternative BM25" in merged_aliases
+                assert "Okapi BM25" in merged_aliases
+
+                # 搜索合并后带入的别名，确认搜索结果仍指向保留词条。
+                search.fill("Alternative BM25")
+                page.wait_for_function(
+                    "document.querySelectorAll('.glossary-entry').length === 1"
+                )
+                assert page.locator(".glossary-entry-title strong").inner_text() == "BM25"
+                search.fill("")
+                page.wait_for_function(
+                    "document.querySelectorAll('.glossary-entry').length === 4"
+                )
 
                 # 点击三个词条的网页来源，在新标签中逐一核对标题、位置和原文摘句。
                 page_snapshots: dict[str, tuple[str, str, str, str]] = {}
@@ -194,7 +270,7 @@ def main() -> int:
                 server.kill()
                 server.wait(timeout=5)
 
-    print("术语表浏览器冒烟通过：真实上传、候选保留、解释编辑与刷新持久化、三个来源位置及 Markdown/CSV 导出均已核对。")
+    print("术语表浏览器冒烟通过：上传、资料选择、候选勾选、解释编辑与来源区分、手动新增、搜索、重复词条合并、来源跳转及 Markdown/CSV 导出均已核对。")
     return 0
 
 
