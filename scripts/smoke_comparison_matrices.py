@@ -28,7 +28,6 @@ SOURCE_FILES = tuple(
     for name in ("澄海检索.md", "松竹协同.md", "星舟知识库.md")
 )
 COLLECTION = "matrix-smoke"
-DIMENSIONS = ["采购价格", "部署方式", "服务期限"]
 UNSUPPORTED = "未找到依据"
 STARTUP_ATTEMPTS = 3
 # The workbench imports DuckDB and the full FastAPI route set before it binds
@@ -260,18 +259,34 @@ def main() -> None:
                 ]
                 if not cited_cells:
                     raise RuntimeError("价格和部署方式没有返回原文引用")
+                unsupported_claims = [
+                    (dimension, cell["document_title"])
+                    for dimension in dimensions[:2]
+                    for cell in rows[dimension]["cells"]
+                    if cell["answer"] != UNSUPPORTED and not cell.get("sources")
+                ]
+                if unsupported_claims:
+                    raise RuntimeError(f"有结论的单元格缺少原文出处：{unsupported_claims}")
                 citation_link = page.locator(".source-comparison-citations a.source-card").first
                 if not citation_link.count():
                     raise RuntimeError("比较表界面没有显示可打开的原文引用")
+                source = cited_cells[0]["sources"][0]
+                if citation_link.get_attribute("href") != source["url"]:
+                    raise RuntimeError("界面首个来源链接与比较表中的引用记录不一致")
                 with context.expect_page() as source_page_info:
                     citation_link.click()
                 source_page = source_page_info.value
                 source_page.wait_for_load_state("domcontentloaded")
-                if not source_page.locator(".source-location").count() or not source_page.locator(".source-transcript").count():
+                location = source_page.locator(".source-location")
+                transcript = source_page.locator(".source-transcript")
+                if not location.count() or not transcript.count():
                     raise RuntimeError("点击原文引用后，没有打开包含位置和原文片段的页面")
+                excerpt_prefix = " ".join(str(source["excerpt"]).split())[:80]
+                if excerpt_prefix and excerpt_prefix not in " ".join(transcript.inner_text().split()):
+                    raise RuntimeError("原文定位页的摘录与比较表引用内容不一致")
                 source_page.close()
 
-                personal_document = by_title[sorted(expected_titles)[0]]["id"]
+                personal_document = created["rows"][2]["cells"][0]["document_id"]
                 personal_cell = page.locator("tbody tr").nth(2).locator(".comparison-cell-input").first
                 personal_cell.fill("服务期限由我补充为 90 天。")
                 page.locator("tbody tr").nth(2).locator(".comparison-cell-save").first.click()

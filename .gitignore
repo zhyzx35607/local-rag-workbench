@@ -9,6 +9,7 @@ build/
 *.egg-info/
 .venv/
 .ruff_cache/
+.smoke-comparison-matrices-*/
 .env
 .env.*
 !.env.example
