@@ -1103,6 +1103,7 @@ function comparisonOriginLabel(origin) {
 }
 
 function renderComparisonMatrix(matrix) {
+  const matrixCollection = currentCollection;
   const table = node('table', 'source-comparison-grid');
   const head = node('thead');
   const header = node('tr');
@@ -1133,12 +1134,13 @@ function renderComparisonMatrix(matrix) {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              collection: currentCollection,
+              collection: matrixCollection,
               dimension_index: dimensionIndex,
               document_id: cell.document_id,
               value: answer.value,
             }),
           });
+          if (matrixCollection !== currentCollection || currentComparisonMatrix?.id !== matrix.id) return;
           currentComparisonMatrix = updated;
           elements.compareMode.textContent = updated.mode === 'llm' ? '已配置模型生成' : '检索证据';
           elements.compareMode.dataset.mode = updated.mode === 'llm' ? 'llm' : 'extractive';

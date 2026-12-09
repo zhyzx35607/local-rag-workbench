@@ -42,7 +42,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = _ChineseArgumentParser(prog="rag-workbench", description="本地资料检索、表格计算与问答工作台")
     commands = parser.add_subparsers(dest="command", required=True)
 
-    serve_parser = commands.add_parser("serve", help="启动浏览器工作台")
+    serve_parser = commands.add_parser("serve", help="启动浏览器工作台，生成可编辑且带原文引用的比较表")
     serve_parser.add_argument("--demo", action="store_true", help="将内置示例资料导入默认资料集")
     serve_parser.add_argument("--host", default="127.0.0.1", help="监听地址")
     serve_parser.add_argument("--port", type=int, default=8000, help="监听端口")

@@ -31,7 +31,10 @@ COLLECTION = "matrix-smoke"
 DIMENSIONS = ["采购价格", "部署方式", "服务期限"]
 UNSUPPORTED = "未找到依据"
 STARTUP_ATTEMPTS = 3
-STARTUP_TIMEOUT_SECONDS = 20
+# The workbench imports DuckDB and the full FastAPI route set before it binds
+# the listening socket.  Cold CI runners can take longer than a short probe
+# timeout even though the server starts normally.
+STARTUP_TIMEOUT_SECONDS = 90
 STARTUP_LOG_LIMIT_BYTES = 64 * 1024
 FAILURE_LOG_TAIL_BYTES = 4 * 1024
 
