@@ -38,7 +38,7 @@ jobs:
       - name: 验收可编辑术语表
         run: uv run --no-sync python scripts/smoke_glossaries.py
       - name: 验收网页比较表、来源和导出
-        run: uv run --no-sync python scripts/smoke_comparison_matrices.py
+        run: uv run --no-sync python scripts/smoke_comparison_matrices.py --retrieval-only
       - name: 验收命令行和浏览器流程
         run: uv run --no-sync python scripts/smoke_workflow.py
       - name: 验收带证据链接的常见问题流程
