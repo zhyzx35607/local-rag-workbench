@@ -23,6 +23,8 @@ SAMPLE = ROOT / "examples" / "answer_export" / "退款须知.md"
 WORK = ROOT / ".tmp" / "answer-export-smoke"
 COLLECTION = "阅读稿冒烟验证"
 QUESTION = "未拆封商品购买后多少天内可以申请退款？"
+EXPECTED_LOCATION = "Heading: 退款须知 › 申请期限 · line 4"
+EXPECTED_EXCERPT = "未拆封商品自购买之日起 30 天内可申请退款。退货前请保留订单号并联系客服。"
 
 
 def available_port() -> int:
@@ -127,9 +129,24 @@ def main() -> int:
                 assert source_title == SAMPLE.name
                 assert source_title in markdown and "30 天内可申请退款" in markdown
 
-                source_links = re.findall(r"\[[^\]]+\]\(<(https?://[^>]+)>\)", markdown)
-                assert source_links, "阅读稿没有绝对出处链接"
-                source_url = source_links[0]
+                source_entries = re.findall(
+                    r"^\[(\d+)\] \[([^\]]+)\]\(<(https?://[^>]+)>\) — (.+)$",
+                    markdown,
+                    flags=re.MULTILINE,
+                )
+                source_entry = next(
+                    (
+                        entry for entry in source_entries
+                        if entry[1] == source_title and entry[3] == EXPECTED_LOCATION
+                    ),
+                    None,
+                )
+                assert source_entry, "阅读稿没有将资料位置链接到预期出处"
+                citation_number, _, source_url, location = source_entry
+                assert (
+                    f"[{citation_number}] [{source_title}](<{source_url}>) — {location}\n\n"
+                    f"> {EXPECTED_EXCERPT}"
+                ) in markdown, "阅读稿摘录与对应出处不一致或未包含完整原文"
                 parsed = urlparse(source_url)
                 assert parsed.netloc == urlparse(base_url).netloc
                 assert parse_qs(parsed.query).get("collection") == [COLLECTION]
@@ -139,7 +156,8 @@ def main() -> int:
                 source_page = source_context.new_page()
                 source_page.goto(source_url, wait_until="domcontentloaded")
                 assert source_title in source_page.title()
-                assert "30 天内可申请退款" in source_page.locator("body").inner_text()
+                assert source_page.locator(".source-location").inner_text() == EXPECTED_LOCATION
+                assert source_page.locator(".source-transcript pre").inner_text() == EXPECTED_EXCERPT
                 assert COLLECTION in source_page.locator("body").inner_text()
                 source_page.get_by_role("link", name="← 返回资料工作台").click()
                 source_page.locator("#collection-select").wait_for(state="visible")

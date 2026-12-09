@@ -1,8 +1,10 @@
+import hashlib
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
 
+from local_rag.answer import GenerationConfig
 from local_rag.web import create_app
 from rag_workbench.answer_export import render_answer_markdown
 
@@ -30,6 +32,9 @@ def test_answer_export_downloads_reading_note_with_openable_source(tmp_path, col
     answer_response.raise_for_status()
     answer = answer_response.json()
     assert len(answer["sources"][0]["excerpt"]) < len(excerpt)
+    assert answer["sources"][0]["content_sha256"] == hashlib.sha256(
+        excerpt.encode("utf-8")
+    ).hexdigest()
 
     response = client.post(
         "/api/answer-export",
@@ -98,6 +103,51 @@ def test_legacy_answer_export_preserves_citation_number_and_excerpt():
     assert "[2] [浇水 &lt;说明&gt; &amp;copy;](</source/2>)" in markdown
     assert "> 日出前浇水。\n> 保持叶片干燥。" in markdown
     assert "未引用资料" not in markdown
+
+
+def test_answer_hash_uses_original_passage_when_document_changes_during_generation(
+    tmp_path, monkeypatch
+):
+    client = TestClient(create_app(tmp_path / "collection.sqlite3"))
+    collection = "default"
+    original = "The original orchard schedule sets watering for Friday mornings."
+    updated = "The revised orchard schedule sets watering for Monday evenings."
+    upload_url = "/api/upload?filename=schedule.md&collection=default&ocr=false"
+    headers = {"Content-Type": "text/markdown; charset=utf-8"}
+    client.post(upload_url, content=f"# Schedule\n\n{original}\n".encode(), headers=headers).raise_for_status()
+
+    monkeypatch.setattr(
+        "local_rag.answer.generation_config",
+        lambda: GenerationConfig("http://generation.test", "test", None),
+    )
+
+    def update_document_during_generation(_config, _question, passages):
+        assert passages[0].content == original
+        client.post(
+            upload_url,
+            content=f"# Revised schedule\n\n{updated}\n".encode(),
+            headers=headers,
+        ).raise_for_status()
+        return "The original schedule set watering for Friday mornings."
+
+    monkeypatch.setattr(
+        "local_rag.answer._generation_request", update_document_during_generation
+    )
+    question = "When does the original orchard schedule set watering?"
+    answer_response = client.post(
+        "/api/ask", json={"question": question, "collection": collection}
+    )
+    answer_response.raise_for_status()
+    answer = answer_response.json()
+    assert answer["sources"][0]["content_sha256"] == hashlib.sha256(
+        original.encode("utf-8")
+    ).hexdigest()
+    stale_export = client.post(
+        "/api/answer-export",
+        json={"question": question, "collection": collection, **answer},
+    )
+    assert stale_export.status_code == 400
+    assert "回答出处已过期" in stale_export.json()["detail"]
 
 
 def test_extractive_answer_keeps_literal_bracketed_text_and_all_sources():

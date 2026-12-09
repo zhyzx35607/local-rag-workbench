@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -148,7 +149,13 @@ def answer_question(
         modified_after=modified_after,
         modified_before=modified_before,
     )
-    sources = [passage_json(passage) for passage in passages]
+    sources = []
+    for passage in passages:
+        source = passage_json(passage)
+        source["content_sha256"] = hashlib.sha256(
+            passage.content.encode("utf-8")
+        ).hexdigest()
+        sources.append(source)
     if not passages:
         return {
             "answer": "I couldn't find a matching passage. Import documents or try different words.",

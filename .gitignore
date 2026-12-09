@@ -4,6 +4,7 @@ __pycache__/
 .tmp/
 .task-tmp/
 /.smoke-comparison-matrices-*/
+/.scanned-pdf-acceptance-*/
 .tmp-playwright/
 dist/
 build/

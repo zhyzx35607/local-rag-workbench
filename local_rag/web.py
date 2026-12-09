@@ -891,13 +891,6 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             selected, question, file=request.file, file_type=request.file_type,
             modified_after=request.modified_after, modified_before=request.modified_before,
         )
-        for source in result.get("sources", []):
-            if isinstance(source, dict) and isinstance(source.get("id"), int):
-                passage = selected.passage(source["id"])
-                if passage is not None:
-                    source["content_sha256"] = hashlib.sha256(
-                        passage.content.encode("utf-8")
-                    ).hexdigest()
         return result
 
     @app.post("/api/answer-export")
