@@ -103,6 +103,8 @@ const elements = {
   showAnnotationsView: document.querySelector('#show-annotations-view'),
   annotationsPanel: document.querySelector('#annotation-browser'),
   showStudyCardsView: document.querySelector('#show-study-cards-view'),
+  showAnswerBookmarksView: document.querySelector('#show-answer-bookmarks-view'),
+  answerBookmarksPanel: document.querySelector('#answer-bookmarks-view'),
   tablesPanel: document.querySelector('#tables-view'),
   glossariesPanel: document.querySelector('#glossaries-view'),
   tableList: document.querySelector('#table-list'),
@@ -743,6 +745,7 @@ function setWorkspaceView(view) {
   const showStudyCards = view === 'study-cards';
   const showGlossaries = view === 'glossaries';
   const showAnnotations = view === 'annotations';
+  const showAnswerBookmarks = view === 'answer-bookmarks';
   const showKnowledgeBaseCompare = view === 'knowledge-base-compare';
   elements.knowledgeBaseCompareEnabled.checked = showKnowledgeBaseCompare;
   updateKnowledgeBaseCompareMode();
@@ -754,6 +757,7 @@ function setWorkspaceView(view) {
   workspace.classList.toggle('show-tables', showTables);
   workspace.classList.toggle('show-glossaries', showGlossaries);
   workspace.classList.toggle('show-annotations', showAnnotations);
+  workspace.classList.toggle('show-answer-bookmarks', showAnswerBookmarks);
   document.querySelector('#faq-builder').hidden = !showFaq;
   document.querySelector('#faq-books-view').hidden = !showFaqBooks;
   document.querySelector('#study-cards-view').hidden = !showStudyCards;
@@ -761,8 +765,9 @@ function setWorkspaceView(view) {
   elements.tablesPanel.hidden = !showTables;
   elements.glossariesPanel.hidden = !showGlossaries;
   elements.annotationsPanel.hidden = !showAnnotations;
-  elements.showWorkspaceView.classList.toggle('is-active', !showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards && !showGlossaries && !showAnnotations && !showKnowledgeBaseCompare);
-  elements.showWorkspaceView.setAttribute('aria-pressed', String(!showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards && !showGlossaries && !showAnnotations && !showKnowledgeBaseCompare));
+  elements.answerBookmarksPanel.hidden = !showAnswerBookmarks;
+  elements.showWorkspaceView.classList.toggle('is-active', !showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards && !showGlossaries && !showAnnotations && !showAnswerBookmarks && !showKnowledgeBaseCompare);
+  elements.showWorkspaceView.setAttribute('aria-pressed', String(!showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards && !showGlossaries && !showAnnotations && !showAnswerBookmarks && !showKnowledgeBaseCompare));
   elements.showKnowledgeBaseCompareView.classList.toggle('is-active', showKnowledgeBaseCompare);
   elements.showKnowledgeBaseCompareView.setAttribute('aria-pressed', String(showKnowledgeBaseCompare));
   elements.showTablesView.classList.toggle('is-active', showTables);
@@ -779,6 +784,8 @@ function setWorkspaceView(view) {
   elements.showBatchAnswersView.setAttribute('aria-pressed', String(showBatch));
   elements.showStudyCardsView.classList.toggle('is-active', showStudyCards);
   elements.showStudyCardsView.setAttribute('aria-pressed', String(showStudyCards));
+  elements.showAnswerBookmarksView.classList.toggle('is-active', showAnswerBookmarks);
+  elements.showAnswerBookmarksView.setAttribute('aria-pressed', String(showAnswerBookmarks));
   if (showKnowledgeBaseCompare) {
     document.querySelector('#page-title').textContent = '并排比较各知识库的回答。';
     document.querySelector('.welcome-row .eyebrow').textContent = '知识库对比';
@@ -816,6 +823,11 @@ function setWorkspaceView(view) {
     document.querySelector('.welcome-row .eyebrow').textContent = '我的批注';
     document.querySelector('.welcome-copy').textContent = '搜索批注或按资料筛选，再从摘录跳回原文位置。';
     window.dispatchEvent(new Event('annotationsview'));
+  } else if (showAnswerBookmarks) {
+    document.querySelector('#page-title').textContent = '收藏有用的问答，整理成个人笔记。';
+    document.querySelector('.welcome-row .eyebrow').textContent = '问答收藏';
+    document.querySelector('.welcome-copy').textContent = '保留回答和引用来源，按主题整理并导出 Markdown。';
+    window.dispatchEvent(new Event('answerbookmarksopen'));
   } else {
     document.querySelector('#page-title').textContent = '在资料中找到答案。';
     document.querySelector('.welcome-row .eyebrow').textContent = '文档工作台';
@@ -2030,6 +2042,16 @@ elements.askForm.addEventListener('submit', async (event) => {
       content.append(exportRow);
     }
     elements.answerArea.replaceChildren(content);
+    window.dispatchEvent(new CustomEvent('answerready', {
+      detail: {
+        question,
+        answer: answer.answer || '',
+        sources,
+        collection,
+        mode,
+        answerArea: elements.answerArea,
+      },
+    }));
   } catch (error) {
     if (collection === currentCollection && revision === collectionRevision && requestVersion === askRequestVersion) {
       const message = node('p', 'answer-error', error.message);
@@ -2205,6 +2227,7 @@ elements.showGlossariesView.addEventListener('click', () => setWorkspaceView('gl
 elements.showAnnotationsView.addEventListener('click', () => setWorkspaceView('annotations'));
 elements.showTablesView.addEventListener('click', () => setWorkspaceView('tables'));
 elements.showStudyCardsView.addEventListener('click', () => setWorkspaceView('study-cards'));
+elements.showAnswerBookmarksView.addEventListener('click', () => setWorkspaceView('answer-bookmarks'));
 elements.showBatchAnswersView.addEventListener('click', () => {
   setWorkspaceView('batch');
 });

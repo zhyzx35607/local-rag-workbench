@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="/static/styles.css">
     <script src="/static/source-links.js" defer></script>
     <script src="/static/app.js" defer></script>
+    <script src="/static/answer-bookmarks.js" defer></script>
     <script src="/static/source-annotations.js" defer></script>
     <script src="/static/glossary.js" defer></script>
     <script src="/static/faq-books.js" defer></script>
@@ -56,7 +57,29 @@
         <button id="show-annotations-view" class="workspace-nav-button" type="button" aria-pressed="false">我的批注</button>
         <button id="show-batch-answers-view" class="workspace-nav-button" type="button" aria-pressed="false">批量问答</button>
         <button id="show-study-cards-view" class="workspace-nav-button" type="button" aria-pressed="false">学习卡片</button>
+        <button id="show-answer-bookmarks-view" class="workspace-nav-button" type="button" aria-pressed="false">问答收藏</button>
       </nav>
+
+      <section class="panel answer-bookmarks-panel" id="answer-bookmarks-view" aria-labelledby="answer-bookmarks-title" hidden>
+        <div class="panel-heading answer-bookmarks-heading">
+          <div>
+            <p class="eyebrow">按主题整理问答</p>
+            <h2 id="answer-bookmarks-title">问答收藏</h2>
+            <p class="answer-bookmarks-copy">收藏内容按知识库空间保存，引用可打开对应原文。</p>
+          </div>
+          <button id="answer-bookmarks-refresh" class="button button-outline" type="button">刷新</button>
+        </div>
+        <div class="answer-bookmarks-toolbar">
+          <label for="answer-bookmarks-topic-filter">主题
+            <select id="answer-bookmarks-topic-filter"><option value="">全部主题</option></select>
+          </label>
+          <button id="answer-bookmarks-export" class="button button-green" type="button" disabled>导出所选 Markdown</button>
+        </div>
+        <p id="answer-bookmarks-feedback" class="answer-bookmarks-feedback" role="status" hidden></p>
+        <div id="answer-bookmarks-list" class="answer-bookmarks-list" aria-live="polite">
+          <p class="faq-muted">正在加载收藏…</p>
+        </div>
+      </section>
 
       <section class="panel annotation-browser-panel" id="annotation-browser" aria-label="我的批注" hidden></section>
 

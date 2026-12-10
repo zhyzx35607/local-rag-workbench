@@ -33,6 +33,14 @@ from rag_workbench.source_annotations import (
     list_annotations,
     update_annotation,
 )
+from rag_workbench.answer_bookmarks import (
+    create_bookmark,
+    delete_bookmark,
+    export_bookmarks_markdown,
+    get_bookmark,
+    list_bookmarks,
+    update_bookmark,
+)
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -94,6 +102,25 @@ class AnswerExportRequest(BaseModel):
     answer: str
     mode: str = ""
     sources: list[dict[str, object]] = Field(default_factory=list)
+
+
+class AnswerBookmarkRequest(BaseModel):
+    collection: str = "default"
+    topic: str = "未分类"
+    question: str = ""
+    answer: str
+    mode: str = ""
+    note: str = ""
+    sources: list[dict[str, object]] = Field(default_factory=list)
+
+
+class AnswerBookmarkUpdateRequest(BaseModel):
+    topic: str | None = None
+    note: str | None = None
+
+
+class AnswerBookmarkExportRequest(BaseModel):
+    ids: list[str]
 
 
 class CompareRequest(BaseModel):
@@ -1194,6 +1221,115 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             content=markdown,
             media_type="text/markdown",
             headers={"Content-Disposition": 'attachment; filename="answer-note.md"'},
+        )
+
+    @app.get("/api/answer-bookmarks")
+    def answer_bookmarks(
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, object]:
+        return {"bookmarks": list_bookmarks(get_collection(name))}
+
+    @app.post("/api/answer-bookmarks")
+    def add_answer_bookmark(
+        payload: AnswerBookmarkRequest,
+        name: str | None = Query(default=None, alias="collection"),
+    ) -> dict[str, object]:
+        collection_name = name or payload.collection
+        selected = get_collection(collection_name)
+        sources: list[dict[str, object]] = []
+        for source in payload.sources:
+            passage_id = source.get("id")
+            if isinstance(passage_id, bool) or not isinstance(passage_id, int):
+                raise HTTPException(status_code=400, detail="回答出处无效，请重新提问后收藏。")
+            passage = selected.passage(passage_id)
+            if passage is None:
+                raise HTTPException(status_code=400, detail="回答出处不属于当前知识库空间，请重新提问后收藏。")
+            verified_source = passage_json(passage)
+            content_sha256 = source.get("content_sha256")
+            if content_sha256 is not None:
+                current_hash = hashlib.sha256(passage.content.encode("utf-8")).hexdigest()
+                if content_sha256 != current_hash:
+                    raise HTTPException(status_code=400, detail="回答出处已过期，请重新提问后收藏。")
+                verified_source["content_sha256"] = current_hash
+            else:
+                identity_fields = ("title", "file", "location", "excerpt", "modified_at")
+                if any(
+                    key in source and source[key] != verified_source.get(key)
+                    for key in identity_fields
+                ):
+                    raise HTTPException(status_code=400, detail="回答出处已过期，请重新提问后收藏。")
+            if not str(verified_source["url"]).partition("?")[2]:
+                verified_source["url"] = (
+                    f"{verified_source['url']}?collection={quote(selected.collection_name, safe='')}"
+                )
+            verified_source["excerpt"] = passage.content
+            sources.append(verified_source)
+
+        try:
+            bookmark = create_bookmark(
+                selected,
+                payload.question,
+                payload.answer,
+                sources,
+                topic=payload.topic,
+                mode=payload.mode,
+            )
+            if payload.note.strip():
+                bookmark = update_bookmark(
+                    selected, str(bookmark["id"]), str(bookmark["topic"]), payload.note
+                ) or bookmark
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return {"bookmark": bookmark}
+
+    @app.patch("/api/answer-bookmarks/{bookmark_id}")
+    def edit_answer_bookmark(
+        bookmark_id: str,
+        payload: AnswerBookmarkUpdateRequest,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, object]:
+        selected = get_collection(name)
+        try:
+            existing = get_bookmark(selected, bookmark_id)
+            if existing is None:
+                raise HTTPException(status_code=404, detail="找不到这条收藏笔记。")
+            bookmark = update_bookmark(
+                selected,
+                bookmark_id,
+                str(existing["topic"] if payload.topic is None else payload.topic),
+                str(existing["note"] if payload.note is None else payload.note),
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        if bookmark is None:
+            raise HTTPException(status_code=404, detail="找不到这条收藏笔记。")
+        return {"bookmark": bookmark}
+
+    @app.delete("/api/answer-bookmarks/{bookmark_id}")
+    def remove_answer_bookmark(
+        bookmark_id: str,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, str]:
+        if not delete_bookmark(get_collection(name), bookmark_id):
+            raise HTTPException(status_code=404, detail="找不到这条收藏笔记。")
+        return {"deleted": bookmark_id}
+
+    @app.post("/api/answer-bookmarks/export")
+    def export_answer_bookmarks(
+        payload: AnswerBookmarkExportRequest,
+        http_request: Request,
+        name: str = Query(default="default", alias="collection"),
+    ) -> Response:
+        try:
+            markdown = export_bookmarks_markdown(
+                get_collection(name), payload.ids, base_url=str(http_request.base_url)
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return Response(
+            content=markdown,
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="answer-bookmarks.md"'},
         )
 
     @app.post("/api/faq/build")

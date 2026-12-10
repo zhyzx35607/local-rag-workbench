@@ -64,12 +64,12 @@ button { cursor: pointer; }
 .workspace-nav-button { flex-shrink: 0; min-height: 37px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; color: #7b877e; background: transparent; font-size: 11px; font-weight: 600; white-space: nowrap; }
 .workspace-nav-button:hover { color: var(--green); }
 .workspace-nav-button.is-active { color: var(--green); border-bottom-color: var(--green); }
-.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables) .import-panel,
-.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables) .documents-panel,
-.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables) .content-grid,
-.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables) .comparison-panel,
-.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables) .workspace-footer,
-.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables) .collection-manager { display: none; }
+.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables, .show-answer-bookmarks) .import-panel,
+.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables, .show-answer-bookmarks) .documents-panel,
+.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables, .show-answer-bookmarks) .content-grid,
+.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables, .show-answer-bookmarks) .comparison-panel,
+.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables, .show-answer-bookmarks) .workspace-footer,
+.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables, .show-answer-bookmarks) .collection-manager { display: none; }
 .workspace.show-glossaries .import-panel,
 .workspace.show-glossaries .documents-panel,
 .workspace.show-glossaries .content-grid,
@@ -218,6 +218,39 @@ button { cursor: pointer; }
 .glossary-add-form textarea { min-height: 38px; }
 .glossary-add-form button { min-height: 38px; white-space: nowrap; }
 .study-cards-panel { min-height: 0; padding: 24px; }
+.answer-bookmarks-panel { min-height: 0; padding: 24px; }
+.answer-bookmarks-panel[hidden] { display: none; }
+.answer-bookmarks-heading { align-items: center; }
+.answer-bookmarks-copy { margin: 7px 0 0; color: var(--muted); font-size: 11px; }
+.answer-bookmarks-toolbar { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; margin: 19px 0; }
+.answer-bookmarks-toolbar label, .answer-bookmark-edit-form label { display: grid; gap: 6px; color: #647068; font-size: 10px; font-weight: 700; }
+.answer-bookmarks-toolbar select, .answer-bookmark-edit-form input, .answer-bookmark-edit-form textarea { min-width: 220px; min-height: 38px; padding: 8px 10px; border: 1px solid #dfe5df; border-radius: 6px; color: var(--ink); background: #fff; font-size: 12px; font-weight: 500; }
+.answer-bookmark-edit-form textarea { min-width: 0; resize: vertical; line-height: 1.55; }
+.answer-bookmarks-list { display: grid; gap: 12px; }
+.answer-bookmark-card { min-width: 0; padding: 16px; border: 1px solid #e5ebe5; border-radius: 9px; background: #fff; }
+.answer-bookmark-card-heading { display: flex; align-items: flex-start; gap: 9px; }
+.answer-bookmark-card-heading h3 { margin: 0; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.answer-bookmark-select { padding-top: 2px; }
+.answer-bookmark-answer { margin: 10px 0 0; color: #34433a; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.answer-bookmark-source-section { margin-top: 13px; padding: 11px 13px; border: 1px solid #edf0ed; border-radius: 7px; background: #fafbfa; }
+.answer-bookmark-source-section h4 { margin: 0 0 7px; color: #647068; font-size: 10px; }
+.answer-bookmark-sources { display: grid; gap: 8px; margin: 0; padding-left: 18px; }
+.answer-bookmark-sources a { color: var(--green); font-size: 11px; font-weight: 700; }
+.answer-bookmark-sources p { margin: 4px 0 0; color: #647068; font-size: 11px; line-height: 1.55; white-space: pre-wrap; }
+.answer-bookmark-muted { margin: 0; color: var(--muted); font-size: 11px; }
+.answer-bookmark-edit-form { display: grid; grid-template-columns: minmax(160px, .7fr) minmax(240px, 1.3fr); gap: 12px; margin-top: 15px; }
+.answer-bookmark-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 9px; }
+.answer-bookmark-delete { color: #a74338; }
+.answer-bookmark-item-feedback { margin-right: auto; color: var(--green); font-size: 11px; }
+.answer-bookmark-item-feedback[data-kind="error"], .answer-bookmarks-feedback[data-kind="error"] { color: #a74338; }
+.answer-bookmarks-feedback { margin: 10px 0; color: var(--green); font-size: 11px; }
+@media (max-width: 640px) {
+  .answer-bookmarks-panel { padding: 16px; }
+  .answer-bookmark-edit-form { grid-template-columns: 1fr; }
+  .answer-bookmark-actions { grid-column: auto; }
+  .answer-bookmarks-toolbar { align-items: stretch; }
+  .answer-bookmarks-toolbar label, .answer-bookmarks-toolbar select { width: 100%; }
+}
 .study-cards-panel[hidden] { display: none; }
 .study-cards-copy { margin: 8px 0 0; color: #79847c; font-size: 11px; line-height: 1.55; }
 .study-card-form { display: flex; flex-direction: column; gap: 18px; }
