@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="/static/styles.css">
     <script src="/static/source-links.js" defer></script>
     <script src="/static/app.js" defer></script>
+    <script src="/static/answer-bookmarks.js" defer></script>
     <script src="/static/source-annotations.js" defer></script>
     <script src="/static/glossary.js" defer></script>
     <script src="/static/faq-books.js" defer></script>
@@ -54,11 +55,29 @@
         <button id="show-faq-books-view" class="workspace-nav-button" type="button" aria-pressed="false">常见问题手册</button>
         <button id="show-glossaries-view" class="workspace-nav-button" type="button" aria-pressed="false">术语表</button>
         <button id="show-annotations-view" class="workspace-nav-button" type="button" aria-pressed="false">我的批注</button>
+        <button id="show-answer-bookmarks-view" class="workspace-nav-button" type="button" aria-pressed="false">问答笔记</button>
         <button id="show-batch-answers-view" class="workspace-nav-button" type="button" aria-pressed="false">批量问答</button>
         <button id="show-study-cards-view" class="workspace-nav-button" type="button" aria-pressed="false">学习卡片</button>
       </nav>
 
       <section class="panel annotation-browser-panel" id="annotation-browser" aria-label="我的批注" hidden></section>
+
+      <section class="panel answer-bookmarks-panel" id="answer-bookmarks-view" aria-labelledby="answer-bookmarks-title" hidden>
+        <div class="panel-heading answer-bookmarks-heading">
+          <div>
+            <p class="eyebrow">保留回答和原文出处</p>
+            <h2 id="answer-bookmarks-title">我的问答笔记</h2>
+            <p class="answer-bookmarks-copy">从问答结果收藏内容，按主题整理笔记，并从引用继续阅读原文。</p>
+          </div>
+          <label for="answer-bookmarks-topic-filter">按主题筛选
+            <select id="answer-bookmarks-topic-filter"><option value="">全部主题</option></select>
+          </label>
+        </div>
+        <p id="answer-bookmarks-feedback" class="answer-bookmarks-feedback" role="status" aria-live="polite"></p>
+        <div id="answer-bookmarks-list" class="answer-bookmarks-list" aria-live="polite">
+          <div class="faq-empty-state"><strong>还没有收藏的问答</strong><span>在问答结果中选择“收藏为笔记”。</span></div>
+        </div>
+      </section>
 
       <section class="panel glossaries-panel" id="glossaries-view" aria-labelledby="glossaries-title" hidden>
         <div class="panel-heading glossary-heading">

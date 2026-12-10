@@ -33,6 +33,14 @@ from rag_workbench.source_annotations import (
     list_annotations,
     update_annotation,
 )
+from rag_workbench.answer_bookmarks import (
+    create_bookmark,
+    delete_bookmark,
+    get_bookmark,
+    list_bookmarks,
+    render_bookmark_markdown,
+    update_bookmark,
+)
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -94,6 +102,21 @@ class AnswerExportRequest(BaseModel):
     answer: str
     mode: str = ""
     sources: list[dict[str, object]] = Field(default_factory=list)
+
+
+class AnswerBookmarkCreateRequest(BaseModel):
+    question: str = Field(max_length=2000)
+    answer: str = Field(max_length=100000)
+    collection: str = "default"
+    mode: str = ""
+    sources: list[dict[str, object]] = Field(default_factory=list)
+    topic: str = Field(default="", max_length=200)
+    note: str = Field(default="", max_length=10000)
+
+
+class AnswerBookmarkUpdateRequest(BaseModel):
+    topic: str = Field(default="", max_length=200)
+    note: str = Field(default="", max_length=10000)
 
 
 class CompareRequest(BaseModel):
@@ -292,6 +315,35 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             return collection.for_collection(name)
         except (KeyError, ValueError) as error:
             raise HTTPException(status_code=404, detail=f"未找到资料集：{name}") from error
+
+    def verified_answer_sources(
+        selected: Collection, sources: list[dict[str, object]]
+    ) -> list[dict[str, object]]:
+        verified_sources: list[dict[str, object]] = []
+        for source in sources:
+            passage_id = source.get("id")
+            if isinstance(passage_id, bool) or not isinstance(passage_id, int):
+                raise HTTPException(status_code=400, detail="回答出处无效，请重新提问后重试。")
+            passage = selected.passage(passage_id)
+            if passage is None:
+                raise HTTPException(status_code=400, detail="回答出处不属于当前知识库空间，请重新提问后重试。")
+            verified_source = passage_json(passage)
+            content_sha256 = source.get("content_sha256")
+            if content_sha256 is not None:
+                current_hash = hashlib.sha256(passage.content.encode("utf-8")).hexdigest()
+                if content_sha256 != current_hash:
+                    raise HTTPException(status_code=400, detail="回答出处已过期，请重新提问后重试。")
+            else:
+                # 兼容旧答案 JSON，并拒绝能从原始来源信息识别出的陈旧出处。
+                identity_fields = ("title", "file", "location", "excerpt", "modified_at")
+                if any(
+                    key in source and source[key] != verified_source.get(key)
+                    for key in identity_fields
+                ):
+                    raise HTTPException(status_code=400, detail="回答出处已过期，请重新提问后重试。")
+            verified_source["excerpt"] = passage.content
+            verified_sources.append(verified_source)
+        return verified_sources
 
     def get_table(table_id: str) -> dict[str, object]:
         table = app.state.table_uploads.get(table_id)
@@ -1194,6 +1246,102 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             content=markdown,
             media_type="text/markdown",
             headers={"Content-Disposition": 'attachment; filename="answer-note.md"'},
+        )
+
+    @app.get("/api/answer-bookmarks")
+    def answer_bookmarks(
+        name: str = Query(default="default", alias="collection"),
+        topic: str | None = Query(default=None, max_length=200),
+    ) -> dict[str, object]:
+        selected = get_collection(name)
+        all_bookmarks = list_bookmarks(selected)
+        topics = sorted(
+            {str(bookmark["topic"]) for bookmark in all_bookmarks if bookmark["topic"]},
+            key=str.casefold,
+        )
+        selected_topic = topic.strip() if topic is not None else ""
+        bookmarks = (
+            [bookmark for bookmark in all_bookmarks if bookmark["topic"] == selected_topic]
+            if selected_topic
+            else all_bookmarks
+        )
+        return {
+            "collection": selected.collection_name,
+            "bookmarks": bookmarks,
+            "topics": topics,
+        }
+
+    @app.post("/api/answer-bookmarks")
+    def create_answer_bookmark(payload: AnswerBookmarkCreateRequest) -> dict[str, object]:
+        selected = get_collection(payload.collection)
+        sources = verified_answer_sources(selected, payload.sources)
+        try:
+            bookmark = create_bookmark(
+                selected,
+                payload.question,
+                payload.answer,
+                sources,
+                mode=payload.mode,
+                topic=payload.topic,
+                note=payload.note,
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return {"bookmark": bookmark}
+
+    @app.patch("/api/answer-bookmarks/{bookmark_id}")
+    def edit_answer_bookmark(
+        bookmark_id: int,
+        payload: AnswerBookmarkUpdateRequest,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, object]:
+        selected = get_collection(name)
+        bookmark = update_bookmark(
+            selected, bookmark_id, topic=payload.topic, note=payload.note
+        )
+        if bookmark is None:
+            raise HTTPException(status_code=404, detail="找不到此问答笔记。")
+        return {"bookmark": bookmark}
+
+    @app.delete("/api/answer-bookmarks/{bookmark_id}")
+    def remove_answer_bookmark(
+        bookmark_id: int,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, int]:
+        selected = get_collection(name)
+        if not delete_bookmark(selected, bookmark_id):
+            raise HTTPException(status_code=404, detail="找不到此问答笔记。")
+        return {"deleted": bookmark_id}
+
+    @app.get("/api/answer-bookmarks/{bookmark_id}/export")
+    def export_answer_bookmark(
+        bookmark_id: int,
+        http_request: Request,
+        name: str = Query(default="default", alias="collection"),
+    ) -> Response:
+        selected = get_collection(name)
+        bookmark = get_bookmark(selected, bookmark_id)
+        if bookmark is None:
+            raise HTTPException(status_code=404, detail="找不到此问答笔记。")
+        for source in bookmark["sources"]:
+            source_type = str(source.get("file_type") or "").lower().lstrip(".")
+            route = "audio" if source_type in {"wav", "mp3", "m4a", "flac", "ogg"} else "source"
+            source["url"] = f"/{route}/{source['id']}"
+            if selected.collection_name != "default":
+                source["url"] += f"?collection={quote(selected.collection_name, safe='')}"
+        markdown = render_bookmark_markdown(
+            bookmark, base_url=str(http_request.base_url)
+        )
+        filename = quote(f"问答笔记-{bookmark_id}.md", safe="")
+        return Response(
+            content=markdown,
+            media_type="text/markdown",
+            headers={
+                "Content-Disposition": (
+                    f'attachment; filename="answer-bookmark-{bookmark_id}.md"; '
+                    f"filename*=UTF-8''{filename}"
+                )
+            },
         )
 
     @app.post("/api/faq/build")

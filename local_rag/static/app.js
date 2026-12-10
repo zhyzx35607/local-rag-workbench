@@ -102,6 +102,8 @@ const elements = {
   showGlossariesView: document.querySelector('#show-glossaries-view'),
   showAnnotationsView: document.querySelector('#show-annotations-view'),
   annotationsPanel: document.querySelector('#annotation-browser'),
+  showAnswerBookmarksView: document.querySelector('#show-answer-bookmarks-view'),
+  answerBookmarksPanel: document.querySelector('#answer-bookmarks-view'),
   showStudyCardsView: document.querySelector('#show-study-cards-view'),
   tablesPanel: document.querySelector('#tables-view'),
   glossariesPanel: document.querySelector('#glossaries-view'),
@@ -743,6 +745,7 @@ function setWorkspaceView(view) {
   const showStudyCards = view === 'study-cards';
   const showGlossaries = view === 'glossaries';
   const showAnnotations = view === 'annotations';
+  const showAnswerBookmarks = view === 'answer-bookmarks';
   const showKnowledgeBaseCompare = view === 'knowledge-base-compare';
   elements.knowledgeBaseCompareEnabled.checked = showKnowledgeBaseCompare;
   updateKnowledgeBaseCompareMode();
@@ -754,6 +757,7 @@ function setWorkspaceView(view) {
   workspace.classList.toggle('show-tables', showTables);
   workspace.classList.toggle('show-glossaries', showGlossaries);
   workspace.classList.toggle('show-annotations', showAnnotations);
+  workspace.classList.toggle('show-answer-bookmarks', showAnswerBookmarks);
   document.querySelector('#faq-builder').hidden = !showFaq;
   document.querySelector('#faq-books-view').hidden = !showFaqBooks;
   document.querySelector('#study-cards-view').hidden = !showStudyCards;
@@ -761,8 +765,9 @@ function setWorkspaceView(view) {
   elements.tablesPanel.hidden = !showTables;
   elements.glossariesPanel.hidden = !showGlossaries;
   elements.annotationsPanel.hidden = !showAnnotations;
-  elements.showWorkspaceView.classList.toggle('is-active', !showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards && !showGlossaries && !showAnnotations && !showKnowledgeBaseCompare);
-  elements.showWorkspaceView.setAttribute('aria-pressed', String(!showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards && !showGlossaries && !showAnnotations && !showKnowledgeBaseCompare));
+  elements.answerBookmarksPanel.hidden = !showAnswerBookmarks;
+  elements.showWorkspaceView.classList.toggle('is-active', !showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards && !showGlossaries && !showAnnotations && !showAnswerBookmarks && !showKnowledgeBaseCompare);
+  elements.showWorkspaceView.setAttribute('aria-pressed', String(!showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards && !showGlossaries && !showAnnotations && !showAnswerBookmarks && !showKnowledgeBaseCompare));
   elements.showKnowledgeBaseCompareView.classList.toggle('is-active', showKnowledgeBaseCompare);
   elements.showKnowledgeBaseCompareView.setAttribute('aria-pressed', String(showKnowledgeBaseCompare));
   elements.showTablesView.classList.toggle('is-active', showTables);
@@ -775,11 +780,18 @@ function setWorkspaceView(view) {
   elements.showGlossariesView.setAttribute('aria-pressed', String(showGlossaries));
   elements.showAnnotationsView.classList.toggle('is-active', showAnnotations);
   elements.showAnnotationsView.setAttribute('aria-pressed', String(showAnnotations));
+  elements.showAnswerBookmarksView.classList.toggle('is-active', showAnswerBookmarks);
+  elements.showAnswerBookmarksView.setAttribute('aria-pressed', String(showAnswerBookmarks));
   elements.showBatchAnswersView.classList.toggle('is-active', showBatch);
   elements.showBatchAnswersView.setAttribute('aria-pressed', String(showBatch));
   elements.showStudyCardsView.classList.toggle('is-active', showStudyCards);
   elements.showStudyCardsView.setAttribute('aria-pressed', String(showStudyCards));
-  if (showKnowledgeBaseCompare) {
+  if (showAnswerBookmarks) {
+    document.querySelector('#page-title').textContent = '收藏有用的问答，整理成可分享的笔记。';
+    document.querySelector('.welcome-row .eyebrow').textContent = '问答笔记';
+    document.querySelector('.welcome-copy').textContent = '按主题回看回答与原文引用，也可导出 Markdown。';
+    window.dispatchEvent(new Event('answerbookmarksopen'));
+  } else if (showKnowledgeBaseCompare) {
     document.querySelector('#page-title').textContent = '并排比较各知识库的回答。';
     document.querySelector('.welcome-row .eyebrow').textContent = '知识库对比';
     document.querySelector('.welcome-copy').textContent = '选择多个知识库，提交同一个问题，再打开引用原文核对资料覆盖情况。';
@@ -1977,6 +1989,18 @@ elements.askForm.addEventListener('submit', async (event) => {
       exportButton.type = 'button';
       const addToFaqBookButton = node('button', 'button button-outline faq-book-add-button', '加入手册');
       addToFaqBookButton.type = 'button';
+      const bookmarkButton = node('button', 'button button-outline answer-bookmark-button', '收藏为笔记');
+      bookmarkButton.type = 'button';
+      const bookmarkFeedback = node('span', 'answer-export-feedback answer-bookmark-feedback');
+      bookmarkFeedback.setAttribute('role', 'status');
+      bookmarkButton.addEventListener('click', () => {
+        window.dispatchEvent(new CustomEvent('answerbookmarkadd', {
+          detail: {
+            question, answer: answer.answer || '', mode: answer.mode, sources, collection,
+            button: bookmarkButton, feedback: bookmarkFeedback,
+          },
+        }));
+      });
       const addToFaqBookFeedback = node('span', 'answer-export-feedback');
       addToFaqBookFeedback.setAttribute('role', 'status');
       const exportFeedback = node('span', 'answer-export-feedback');
@@ -2026,7 +2050,7 @@ elements.askForm.addEventListener('submit', async (event) => {
           },
         }));
       });
-      exportRow.append(exportButton, addToFaqBookButton, addToFaqBookFeedback, exportFeedback);
+      exportRow.append(exportButton, bookmarkButton, addToFaqBookButton, bookmarkFeedback, addToFaqBookFeedback, exportFeedback);
       content.append(exportRow);
     }
     elements.answerArea.replaceChildren(content);
@@ -2203,6 +2227,7 @@ elements.showFaqView.addEventListener('click', () => setWorkspaceView('faq'));
 elements.showFaqBooksView.addEventListener('click', () => setWorkspaceView('faq-books'));
 elements.showGlossariesView.addEventListener('click', () => setWorkspaceView('glossaries'));
 elements.showAnnotationsView.addEventListener('click', () => setWorkspaceView('annotations'));
+elements.showAnswerBookmarksView.addEventListener('click', () => setWorkspaceView('answer-bookmarks'));
 elements.showTablesView.addEventListener('click', () => setWorkspaceView('tables'));
 elements.showStudyCardsView.addEventListener('click', () => setWorkspaceView('study-cards'));
 elements.showBatchAnswersView.addEventListener('click', () => {

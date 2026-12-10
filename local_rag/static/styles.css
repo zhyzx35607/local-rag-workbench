@@ -64,12 +64,12 @@ button { cursor: pointer; }
 .workspace-nav-button { flex-shrink: 0; min-height: 37px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; color: #7b877e; background: transparent; font-size: 11px; font-weight: 600; white-space: nowrap; }
 .workspace-nav-button:hover { color: var(--green); }
 .workspace-nav-button.is-active { color: var(--green); border-bottom-color: var(--green); }
-.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables) .import-panel,
-.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables) .documents-panel,
-.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables) .content-grid,
-.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables) .comparison-panel,
-.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables) .workspace-footer,
-.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables) .collection-manager { display: none; }
+.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables, .show-answer-bookmarks) .import-panel,
+.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables, .show-answer-bookmarks) .documents-panel,
+.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables, .show-answer-bookmarks) .content-grid,
+.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables, .show-answer-bookmarks) .comparison-panel,
+.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables, .show-answer-bookmarks) .workspace-footer,
+.workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables, .show-answer-bookmarks) .collection-manager { display: none; }
 .workspace.show-glossaries .import-panel,
 .workspace.show-glossaries .documents-panel,
 .workspace.show-glossaries .content-grid,
@@ -84,6 +84,36 @@ button { cursor: pointer; }
 .workspace.show-annotations .collection-manager { display: none; }
 .annotation-browser-panel { min-height: 0; padding: 24px; }
 .annotation-browser-panel[hidden] { display: none; }
+.answer-bookmarks-panel { min-height: 0; padding: 24px; }
+.answer-bookmarks-panel[hidden] { display: none; }
+.answer-bookmarks-heading { align-items: end; }
+.answer-bookmarks-heading label { display: grid; min-width: 190px; gap: 6px; color: #647068; font-size: 10px; font-weight: 700; }
+.answer-bookmarks-heading select { width: 100%; height: 38px; padding: 0 10px; border: 1px solid #dfe5df; border-radius: 6px; color: var(--ink); background: #fff; font-size: 12px; font-weight: 500; }
+.answer-bookmarks-copy { margin: 8px 0 0; color: #79857c; font-size: 11px; line-height: 1.5; }
+.answer-bookmarks-feedback { margin: 12px 0; color: var(--green); font-size: 11px; }
+.answer-bookmarks-feedback[data-kind="error"], .answer-bookmarks-error { color: #a74338; }
+.answer-bookmarks-list { display: grid; gap: 12px; }
+.answer-bookmark-card { min-width: 0; padding: 16px; border: 1px solid #e5ebe5; border-radius: 9px; background: #fff; }
+.answer-bookmark-card-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.answer-bookmark-card-heading h3 { margin: 0; color: #34433a; font-size: 14px; line-height: 1.5; }
+.answer-bookmark-topic { flex-shrink: 0; color: #6a806d; font-size: 10px; }
+.answer-bookmark-answer { margin: 11px 0 0; color: #44534a; font-size: 12px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.answer-bookmark-note { margin-top: 11px; padding: 10px 12px; border-radius: 6px; background: #f7f9f7; color: #56645b; font-size: 11px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.answer-bookmark-sources { margin-top: 14px; }
+.answer-bookmark-sources h4 { margin: 0 0 7px; color: #77837a; font-size: 10px; }
+.answer-bookmark-source-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.answer-bookmark-source-list li { padding: 9px 11px; border-radius: 6px; background: #f8faf8; }
+.answer-bookmark-source-link { color: var(--green); font-size: 11px; font-weight: 600; text-decoration: none; }
+.answer-bookmark-source-link:hover { text-decoration: underline; }
+.answer-bookmark-excerpt { margin: 5px 0 0; color: #77837a; font-size: 10px; line-height: 1.5; white-space: pre-wrap; }
+.answer-bookmark-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 13px; }
+.answer-bookmark-delete-button { color: #a74338; font-size: 10px; }
+.answer-bookmark-editor { display: grid; gap: 10px; margin-top: 13px; padding: 13px; border: 1px solid #e5ebe5; border-radius: 7px; background: #f9fbf9; }
+.answer-bookmark-editor[hidden] { display: none; }
+.answer-bookmark-editor label { display: grid; gap: 6px; color: #647068; font-size: 10px; font-weight: 700; }
+.answer-bookmark-editor input, .answer-bookmark-editor textarea { width: 100%; padding: 9px 10px; border: 1px solid #dfe5df; border-radius: 6px; color: var(--ink); background: #fff; font: inherit; font-size: 12px; font-weight: 500; }
+.answer-bookmark-editor textarea { resize: vertical; line-height: 1.5; }
+.answer-bookmark-update-button { justify-self: start; }
 .annotation-panel { display: grid; gap: 16px; }
 .annotation-panel > .faq-subheading { margin: 0; }
 .annotation-toolbar { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(220px, .7fr); gap: 12px; }
