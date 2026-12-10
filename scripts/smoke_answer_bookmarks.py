@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""通过真实浏览器验证回答收藏、原文回看和笔记 Markdown 导出。"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+from urllib.error import URLError
+from urllib.parse import parse_qs, urlparse
+from urllib.request import urlopen
+
+from playwright.sync_api import sync_playwright
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SAMPLE = ROOT / "examples" / "answer_export" / "退款须知.md"
+WORK = ROOT / ".tmp" / "answer-bookmarks-smoke"
+COLLECTION = "问答收藏冒烟验证"
+QUESTION = "未拆封商品购买后多少天内可以申请退款？"
+EXPECTED_EXCERPT = "未拆封商品自购买之日起 30 天内可申请退款。退货前请保留订单号并联系客服。"
+TOPIC = "售后复习"
+NOTE = "复习时确认申请期限和退货运费承担方。"
+
+
+def available_port() -> int:
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        return int(listener.getsockname()[1])
+
+
+def wait_for_server(server: subprocess.Popen[bytes], base_url: str, log_path: Path) -> None:
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        if server.poll() is not None:
+            log = log_path.read_text(encoding="utf-8", errors="replace")
+            raise RuntimeError(f"工作台启动失败；服务日志：{log[-4000:] or '无输出'}")
+        try:
+            with urlopen(f"{base_url}/api/status", timeout=2) as response:
+                if response.status == 200:
+                    return
+        except (OSError, URLError, TimeoutError):
+            time.sleep(0.1)
+    log = log_path.read_text(encoding="utf-8", errors="replace")
+    raise RuntimeError(f"等待工作台启动超时；服务日志：{log[-4000:] or '无输出'}")
+
+
+def main() -> int:
+    if not SAMPLE.is_file():
+        raise FileNotFoundError(f"找不到样例资料：{SAMPLE}")
+
+    shutil.rmtree(WORK, ignore_errors=True)
+    WORK.mkdir(parents=True)
+    port = available_port()
+    base_url = f"http://127.0.0.1:{port}"
+    log_path = WORK / "uvicorn.log"
+    environment = os.environ.copy()
+    environment["LOCAL_RAG_DB"] = str(WORK / "collection.sqlite3")
+    for name in (
+        "LOCAL_RAG_BASE_URL", "LOCAL_RAG_MODEL", "LOCAL_RAG_API_KEY",
+        "OPENAI_BASE_URL", "OPENAI_API_BASE", "OPENAI_MODEL", "OPENAI_API_KEY",
+    ):
+        environment.pop(name, None)
+
+    with log_path.open("w", encoding="utf-8") as log:
+        server = subprocess.Popen(
+            [
+                sys.executable, "-m", "uvicorn", "local_rag.web:create_app",
+                "--factory", "--host", "127.0.0.1", "--port", str(port),
+            ],
+            cwd=ROOT,
+            env=environment,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+        try:
+            wait_for_server(server, base_url, log_path)
+            with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(headless=True)
+                context = browser.new_context(accept_downloads=True)
+                page = context.new_page()
+                page.goto(base_url, wait_until="domcontentloaded")
+                page.locator("#ask-form").wait_for(state="visible")
+
+                # 使用真实空间选择器和上传界面导入仓库中的样例资料。
+                page.locator("#new-collection-name").fill(COLLECTION)
+                page.locator('#create-collection-form button[type="submit"]').click()
+                page.wait_for_function(
+                    "([selector, value]) => document.querySelector(selector).value === value",
+                    arg=["#collection-select", COLLECTION],
+                )
+                page.locator("#upload-file").set_input_files(str(SAMPLE))
+                page.locator("#import-button").click()
+                page.locator("#import-feedback").wait_for(state="visible", timeout=60_000)
+                feedback = page.locator("#import-feedback").inner_text()
+                assert "已添加 1 份文档" in feedback, feedback
+
+                # 实际向检索工作台提问，并收藏其回答和来源。
+                page.locator("#question").fill(QUESTION)
+                page.locator("#ask-button").click()
+                page.locator(".answer-text").wait_for(state="visible", timeout=30_000)
+                answer = page.locator(".answer-text").inner_text()
+                assert "30 天内可申请退款" in answer, f"问答未使用预期原文：{answer}"
+                page.locator(".answer-bookmark-add-button").click()
+                page.get_by_text("已收藏，可在“问答收藏”中整理主题和笔记。", exact=True).wait_for()
+
+                # 在收藏页编辑主题和个人笔记，并从收藏记录打开引用原文。
+                page.locator("#show-answer-bookmarks-view").click()
+                card = page.locator(".answer-bookmark-card").filter(has_text=QUESTION)
+                card.wait_for(state="visible")
+                assert answer in card.locator(".answer-bookmark-answer").inner_text()
+                source_link = card.locator(".answer-bookmark-sources a").first
+                source_url = source_link.get_attribute("href")
+                assert source_url
+                assert parse_qs(urlparse(source_url).query).get("collection") == [COLLECTION]
+                topic_input = card.locator('input[type="text"]')
+                topic_input.fill(TOPIC)
+                card.locator("textarea").fill(NOTE)
+                card.get_by_role("button", name="保存编辑").click()
+                page.locator("#answer-bookmarks-topic-filter").select_option(TOPIC)
+                card = page.locator(".answer-bookmark-card").filter(has_text=QUESTION)
+                card.wait_for(state="visible")
+                assert card.locator("textarea").input_value() == NOTE
+                assert card.locator(".answer-bookmark-answer").inner_text() == answer
+
+                with page.expect_popup() as popup_info:
+                    card.locator(".answer-bookmark-sources a").first.click()
+                source_page = popup_info.value
+                source_page.wait_for_load_state("domcontentloaded")
+                assert SAMPLE.name in source_page.title()
+                assert source_page.locator(".source-transcript pre").inner_text() == EXPECTED_EXCERPT
+                assert source_page.locator(".source-location").is_visible()
+
+                # 仅导出选中的收藏，并检查生成文件及其中可打开的出处链接。
+                card.locator('input[type="checkbox"]').check()
+                with page.expect_download(timeout=15_000) as download_info:
+                    page.locator("#answer-bookmarks-export").click()
+                downloaded = WORK / "收藏笔记.md"
+                download = download_info.value
+                assert download.suggested_filename == "answer-bookmarks.md"
+                download.save_as(downloaded)
+                markdown = downloaded.read_text(encoding="utf-8")
+                assert f"## {TOPIC} · {QUESTION}" in markdown
+                assert QUESTION in markdown and answer in markdown
+                assert NOTE in markdown and SAMPLE.name in markdown
+                assert EXPECTED_EXCERPT in markdown
+                assert source_url in markdown, "Markdown 中没有可打开的知识库原文链接"
+                assert COLLECTION in markdown
+
+                browser.close()
+        finally:
+            server.terminate()
+            try:
+                server.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                server.kill()
+                server.wait(timeout=5)
+
+    print(f"已通过真实页面完成问答、收藏、主题笔记和 Markdown 导出：{downloaded}")
+    print(f"已从收藏打开原文出处：{source_url}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
