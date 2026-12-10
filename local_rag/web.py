@@ -17,7 +17,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from starlette.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 
 from .answer import answer_question
 from rag_workbench.inline_document_ask import verify_selection
@@ -113,6 +113,10 @@ class AnswerExportRequest(BaseModel):
     answer: str
     mode: str = ""
     sources: list[dict[str, object]] = Field(default_factory=list)
+
+
+class SourcePackRequest(AnswerExportRequest):
+    source_numbers: list[StrictInt]
 
 
 class AnswerBookmarkCreateRequest(BaseModel):

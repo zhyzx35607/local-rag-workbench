@@ -201,6 +201,19 @@ uv run local-rag ask "饮水点在哪里？"
 rag-workbench ask demo "退款规则是什么？" --file refund-policy.md --type md --after 2025-01-01 --before 2025-12-31 --format json
 ```
 
+### 导出引用资料包
+
+在回答页勾选要分享或归档的引用，再点击“导出引用资料包”。下载的 Markdown 文件包含当前问题和回答、所选来源标题、检索到的原文片段，以及返回知识库原文位置的链接。链接会打开导出时工作台中的对应资料位置；查看完整原文时，工作台和资料需要可访问。
+
+可用仓库附带的[退款须知](examples/answer_export/退款须知.md)体验。启动工作台并导入样例：
+
+```sh
+uv run rag-workbench collection add answer-demo examples/answer_export/退款须知.md
+uv run rag-workbench serve
+```
+
+打开 `http://127.0.0.1:8000`，切换到 `answer-demo`，提问“未拆封商品购买后多少天内可以申请退款？”，勾选回答中的引用并导出资料包。打开下载的 `.md` 文件，核对回答、来源标题、原文定位和“未拆封商品自购买之日起 30 天内可申请退款”的原文片段。未配置模型时，工作台也可直接使用检索到的原文完成验证。运行 `uv run python scripts/smoke_source_pack.py` 可通过真实浏览器自动导入样例、提问、选择引用并核对导出文件及出处链接。
+
 ### 下载回答阅读稿
 
 在浏览器工作台选择资料集并提出问题后，点击回答下方的“下载 Markdown 阅读稿”。下载文件包含这次的问题、回答、引用编号、原文摘录、来源名称与位置，并注明回答所在的知识库空间。导出直接使用页面上的回答，下载时不会重新提问；切换空间后，旧回答及其下载入口会清除。

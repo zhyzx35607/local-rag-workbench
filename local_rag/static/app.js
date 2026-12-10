@@ -2408,6 +2408,9 @@ elements.askForm.addEventListener('submit', async (event) => {
     markdownButton.type = 'button';
     const docxButton = node('button', 'button button-outline answer-docx-export-button', '下载 Word 文档');
     docxButton.type = 'button';
+    const sourcePackButton = node('button', 'button button-outline source-pack-export-button', '导出引用资料包');
+    sourcePackButton.type = 'button';
+    sourcePackButton.disabled = true;
     const addToFaqBookButton = node('button', 'button button-outline faq-book-add-button', '加入手册');
     addToFaqBookButton.type = 'button';
     const bookmarkButton = node('button', 'button button-outline answer-bookmark-button', '收藏为笔记');
@@ -2428,6 +2431,56 @@ elements.askForm.addEventListener('submit', async (event) => {
     markdownFeedback.setAttribute('role', 'status');
     const docxFeedback = node('span', 'answer-export-feedback');
     docxFeedback.setAttribute('role', 'status');
+    const sourcePackFeedback = node('span', 'answer-export-feedback source-pack-feedback');
+    sourcePackFeedback.setAttribute('role', 'status');
+
+    function updateSourcePackButton() {
+      sourcePackButton.disabled = !content.querySelector('input.source-pack-checkbox:checked');
+    }
+
+    content.querySelectorAll('input.source-pack-checkbox').forEach((checkbox) => {
+      checkbox.addEventListener('change', updateSourcePackButton);
+    });
+
+    sourcePackButton.addEventListener('click', async () => {
+      if (currentAnswerForExport !== answerForExport || currentCollection !== collection || sourcePackButton.disabled) return;
+      const sourceNumbers = [...content.querySelectorAll('input.source-pack-checkbox:checked')]
+        .map((checkbox) => Number(checkbox.value));
+      sourcePackButton.disabled = true;
+      sourcePackButton.textContent = '正在生成资料包…';
+      sourcePackFeedback.textContent = '';
+      delete sourcePackFeedback.dataset.kind;
+      try {
+        const response = await fetch('/api/source-pack', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...answerForExport, source_numbers: sourceNumbers }),
+        });
+        if (!response.ok) {
+          const payload = await response.json();
+          throw new Error(payload.detail || `导出失败（${response.status}）`);
+        }
+        const blob = await response.blob();
+        if (currentAnswerForExport !== answerForExport || currentCollection !== collection || revision !== collectionRevision) return;
+        const downloadUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        const disposition = response.headers.get('Content-Disposition') || '';
+        link.href = downloadUrl;
+        const encodedFilename = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+        link.download = encodedFilename ? decodeURIComponent(encodedFilename) : '引用资料包.md';
+        document.body.append(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+        sourcePackFeedback.textContent = '已下载引用资料包。';
+      } catch (error) {
+        sourcePackFeedback.textContent = error.message;
+        sourcePackFeedback.dataset.kind = 'error';
+      } finally {
+        sourcePackButton.textContent = '导出引用资料包';
+        updateSourcePackButton();
+      }
+    });
 
     async function downloadAnswer(format, button, feedback) {
       if (currentAnswerForExport !== answerForExport || currentCollection !== collection || button.disabled) return;
@@ -2479,7 +2532,7 @@ elements.askForm.addEventListener('submit', async (event) => {
         },
       }));
     });
-    exportRow.append(markdownButton, docxButton, bookmarkButton, addToFaqBookButton, bookmarkFeedback, addToFaqBookFeedback, markdownFeedback, docxFeedback);
+    exportRow.append(markdownButton, docxButton, sourcePackButton, bookmarkButton, addToFaqBookButton, bookmarkFeedback, addToFaqBookFeedback, markdownFeedback, docxFeedback, sourcePackFeedback);
     content.append(exportRow);
     elements.answerArea.replaceChildren(content);
     window.dispatchEvent(new CustomEvent('answerready', {
