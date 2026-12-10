@@ -13,15 +13,17 @@
 uv run python scripts/smoke_scanned_pdf.py
 ```
 
+可用以下命令核对两页均没有可提取的文字层，输出应为 `[0, 0]`：
+
+```sh
+uv run python -c 'from pypdf import PdfReader; print([len((p.extract_text() or "").strip()) for p in PdfReader("examples/scanned_pdf/双语扫描样例.pdf").pages])'
+```
+
 若需重新生成样例，安装项目 OCR 依赖和支持简体中文的字体，并指定字体文件：
 
 ```sh
 sudo apt install fonts-wqy-zenhei
-python scripts/generate_scanned_pdf.py --font /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc
+uv run python scripts/generate_scanned_pdf.py --font /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc
 ```
 
 生成器使用 Pillow 把中英文画到图像后写入 PDF，不依赖模型服务。字体路径可以替换成已安装的思源黑体等中文字体。
-
-## 本轮协作记录
-
-甲、乙分别在独立克隆中开展工作，由甲统一集成。

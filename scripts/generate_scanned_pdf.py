@@ -3,18 +3,22 @@
 
 from __future__ import annotations
 
-import argparse
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
+
+from rag_workbench.cli_i18n import ChineseArgumentParser
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "examples/scanned_pdf/双语扫描样例.pdf"
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--font", type=Path, required=True, help="支持简体中文的字体文件（TTF、OTF 或 TTC）")
+    parser = ChineseArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--font", type=Path, required=True, metavar="字体路径",
+        help="支持简体中文的字体文件（TTF、OTF 或 TTC）",
+    )
     parser.add_argument("--out", type=Path, default=OUTPUT, help="输出 PDF 文件路径")
     args = parser.parse_args()
     title = ImageFont.truetype(str(args.font), 68)
