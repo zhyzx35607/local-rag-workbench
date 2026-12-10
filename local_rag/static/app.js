@@ -551,6 +551,17 @@ async function showPdfImportPage() {
   const pagePath = `/api/documents/${documentId}/pages/${page}`;
   elements.pdfPreviewText.textContent = '正在读取页面识别文字…';
   elements.pdfPreviewImage.alt = `正在加载第 ${page} 页扫描图`;
+  elements.pdfPreviewImage.hidden = true;
+  elements.pdfPreviewImage.closest('figure').querySelector('figcaption').textContent = `原始 PDF 第 ${page} 页`;
+  elements.pdfPreviewImage.onload = () => {
+    if (requestVersion === pdfPreviewRequestVersion) elements.pdfPreviewImage.hidden = false;
+  };
+  elements.pdfPreviewImage.onerror = () => {
+    if (requestVersion !== pdfPreviewRequestVersion) return;
+    elements.pdfPreviewImage.hidden = true;
+    elements.pdfPreviewImage.closest('figure').querySelector('figcaption').textContent =
+      '页面图像暂不可用，请打开原始 PDF 查看。';
+  };
   elements.pdfPreviewImage.src = `${pagePath}/image.png?${query}`;
   elements.pdfPreviewOriginal.href = `/api/documents/${documentId}/file.pdf?${query}#page=${page}&toolbar=0&view=FitH`;
   try {
@@ -567,10 +578,15 @@ async function showPdfImportPage() {
 function showPdfImportPreview(documents, collectionName) {
   const pdfDocuments = Array.isArray(documents) ? documents : [];
   if (!pdfDocuments.length) {
+    pdfPreviewRequestVersion += 1;
+    pdfPreviewCollection = collectionName || currentCollection;
     elements.pdfImportPreview.hidden = true;
     elements.pdfPreviewDocument.replaceChildren();
+    elements.pdfPreviewPage.value = '1';
+    elements.pdfPreviewPage.max = '1';
     elements.pdfPreviewImage.removeAttribute('src');
     elements.pdfPreviewText.textContent = '';
+    elements.pdfPreviewOriginal.removeAttribute('href');
     return;
   }
   pdfPreviewCollection = collectionName;
@@ -585,11 +601,30 @@ function showPdfImportPreview(documents, collectionName) {
   void showPdfImportPage();
 }
 
+elements.pdfPreviewDocument.addEventListener('change', () => {
+  const option = elements.pdfPreviewDocument.selectedOptions[0];
+  if (!option) return;
+  elements.pdfPreviewPage.max = option.dataset.pageCount;
+  elements.pdfPreviewPage.value = '1';
+  void showPdfImportPage();
+});
+
+elements.pdfPreviewPage.addEventListener('change', () => {
+  const pageCount = Number(elements.pdfPreviewPage.max);
+  const requestedPage = Number(elements.pdfPreviewPage.value);
+  const page = Number.isInteger(requestedPage)
+    ? Math.max(1, Math.min(requestedPage, pageCount))
+    : 1;
+  elements.pdfPreviewPage.value = String(page);
+  void showPdfImportPage();
+});
+
 function collectionChanged() {
   collectionRevision += 1;
   documentRequestVersion += 1;
   searchRequestVersion += 1;
   askRequestVersion += 1;
+  showPdfImportPreview([], currentCollection);
   localStorage.setItem('local-rag-current-collection', currentCollection);
   const workspaceUrl = new URL(window.location.href);
   workspaceUrl.searchParams.set('collection', currentCollection);
@@ -1576,6 +1611,7 @@ elements.importForm.addEventListener('submit', async (event) => {
   const path = elements.folderPath.value.trim();
   const file = elements.uploadFile.files?.[0];
   const importAudio = elements.importKind.value === 'audio';
+  const importCollection = currentCollection;
   if (importAudio && !path) return;
   if (!importAudio && !file && !path) {
     elements.importFeedback.textContent = '请选择资料文件，或输入工作台所在电脑上的文件路径。';
@@ -1623,18 +1659,21 @@ elements.importForm.addEventListener('submit', async (event) => {
 
   try {
     const result = await request(file && !importAudio
-      ? `/api/upload?filename=${encodeURIComponent(file.name)}&collection=${encodeURIComponent(currentCollection)}&ocr=${ocr}`
+      ? `/api/upload?filename=${encodeURIComponent(file.name)}&collection=${encodeURIComponent(importCollection)}&ocr=${ocr}`
       : importAudio ? '/api/audio/import' : '/api/import', {
       method: 'POST',
       headers: file && !importAudio ? {} : { 'Content-Type': 'application/json' },
       body: file && !importAudio ? file : JSON.stringify(importAudio
-        ? { path, collection: currentCollection }
-        : { path, collection: currentCollection, ocr }),
+        ? { path, collection: importCollection }
+        : { path, collection: importCollection, ocr }),
     });
     finished = true;
     window.clearInterval(progressTimer);
     await refreshStatus();
     await refreshDocuments();
+    if (!importAudio && currentCollection === importCollection) {
+      showPdfImportPreview(result.preview_documents, result.collection || importCollection);
+    }
     elements.uploadFile.value = '';
     const feedback = importAudio
       ? `已添加 ${result.imported ?? result.documents ?? 0} 段录音 · 已索引 ${result.passages ?? 0} 个转录片段`

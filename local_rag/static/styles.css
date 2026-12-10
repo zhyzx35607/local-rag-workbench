@@ -388,6 +388,19 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .feedback { color: var(--green); }
 .feedback[data-kind="error"] { color: #a74338; }
+.pdf-import-preview { grid-column: 1 / -1; min-width: 0; padding: 16px; border: 1px solid #e5ebe5; border-radius: 9px; background: #fbfcfb; }
+.pdf-import-preview-heading { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
+.pdf-import-preview-heading > div { flex: 1 1 220px; }
+.pdf-import-preview-heading h3 { margin: 0 0 4px; font-size: 14px; }
+.pdf-import-preview-heading p { margin: 0; color: var(--muted); font-size: 10px; }
+.pdf-import-preview-heading label { display: grid; gap: 5px; color: #78847b; font-size: 10px; }
+.pdf-import-preview-heading select, .pdf-import-preview-heading input { min-width: 90px; min-height: 34px; padding: 0 9px; border: 1px solid #dfe5df; border-radius: 6px; color: var(--ink); background: #fff; font: inherit; }
+.pdf-import-preview-content { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px; }
+.pdf-import-page, .pdf-import-text { min-width: 0; margin: 0; padding: 12px; border: 1px solid #e5ebe5; border-radius: 7px; background: #fff; }
+.pdf-import-page figcaption, .pdf-import-text h4 { margin: 0 0 9px; color: #52675a; font-size: 11px; font-weight: 600; }
+.pdf-import-page img { display: block; width: 100%; max-height: 52vh; object-fit: contain; background: #f3f5f3; }
+.pdf-import-page img[hidden] { display: none; }
+.pdf-import-text pre { max-height: 52vh; min-height: 120px; margin: 0; overflow: auto; color: #3e4b42; font-family: inherit; font-size: 11px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .table-explorer-panel { min-height: 0; padding: 24px; }
 .table-explorer-panel[hidden], .table-controls[hidden] { display: none; }
@@ -777,6 +790,10 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
   .table-plan-row .button { width: 100%; }
   .ocr-toggle, .ocr-note { grid-column: 1 / -1; }
   .import-progress, .feedback { grid-column: 1 / -1; }
+  .pdf-import-preview { padding: 12px; }
+  .pdf-import-preview-heading { align-items: stretch; flex-direction: column; }
+  .pdf-import-preview-heading .button { width: 100%; }
+  .pdf-import-preview-content { grid-template-columns: 1fr; }
   .panel { padding: 18px 16px; }
   .faq-builder-panel { padding: 17px 15px; }
   .faq-books-panel { padding: 17px 15px; }
