@@ -60,6 +60,22 @@
         <button id="show-study-cards-view" class="workspace-nav-button" type="button" aria-pressed="false">学习卡片</button>
       </nav>
 
+      <section id="chat-pins-home" class="panel chat-pins-home-panel" aria-labelledby="chat-pins-home-title">
+        <div class="panel-heading chat-pins-home-heading">
+          <div>
+            <p class="eyebrow">快速回看</p>
+            <h2 id="chat-pins-home-title">收藏问答</h2>
+            <p class="chat-pins-home-copy">保留重要回答和引用，可随时打开原文核对。</p>
+          </div>
+          <button id="chat-pins-refresh-button" class="button button-outline" type="button">刷新</button>
+        </div>
+        <p id="chat-pins-home-feedback" class="chat-pins-home-feedback" role="status" hidden></p>
+        <div id="chat-pin-detail" class="chat-pin-detail" hidden></div>
+        <div id="chat-pins-home-list" class="chat-pins-home-list" aria-live="polite">
+          <p class="faq-muted">正在加载收藏…</p>
+        </div>
+      </section>
+
       <section class="panel answer-bookmarks-panel" id="answer-bookmarks-view" aria-labelledby="answer-bookmarks-title" hidden>
         <div class="panel-heading answer-bookmarks-heading">
           <div>

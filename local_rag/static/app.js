@@ -1,5 +1,10 @@
 const elements = {
   connection: document.querySelector('#connection-status'),
+  chatPinsHomePanel: document.querySelector('#chat-pins-home'),
+  chatPinsHomeList: document.querySelector('#chat-pins-home-list'),
+  chatPinsHomeFeedback: document.querySelector('#chat-pins-home-feedback'),
+  chatPinsRefreshButton: document.querySelector('#chat-pins-refresh-button'),
+  chatPinDetail: document.querySelector('#chat-pin-detail'),
   collectionSelect: document.querySelector('#collection-select'),
   collectionCount: document.querySelector('#collection-count'),
   createCollectionForm: document.querySelector('#create-collection-form'),
@@ -168,6 +173,10 @@ let availableCollections = [];
 let selectedKnowledgeBases = new Set();
 let currentComparisonMatrix = null;
 let currentAnswerForExport = null;
+let chatPins = [];
+let chatPinsRequestVersion = 0;
+let chatPinsCollection = null;
+let chatPinsLoaded = false;
 const inlineAskParameters = new URLSearchParams(window.location.search);
 let inlineSelection = (() => {
   const token = inlineAskParameters.get('inline_ask') || '';
@@ -365,12 +374,15 @@ function renderKnowledgeBaseComparison(comparison) {
   elements.answerArea.replaceChildren(node('p', 'knowledge-base-comparison-question', comparison.question), cards);
 }
 
-function makeSourceCard(source, compact = false, citation = '', collection = currentCollection, showAnnotations = false) {
+function makeSourceCard(source, compact = false, citation = '', collection = currentCollection, showAnnotations = false, sameTab = false) {
   const card = showAnnotations ? node('div', 'source-card-with-annotations') : null;
   const link = node('a', compact ? 'source-card' : 'result-card');
+  if (sameTab) link.classList.add('chat-pin-source-link');
   link.href = sourceUrl(source, collection);
-  link.target = '_blank';
-  link.rel = 'noreferrer';
+  if (!sameTab) {
+    link.target = '_blank';
+    link.rel = 'noreferrer';
+  }
   const top = node('span', 'result-topline');
   top.append(
     node('span', 'result-document', source.title || source.document || '未命名文档'),
@@ -397,6 +409,175 @@ function makeSourceCard(source, compact = false, citation = '', collection = cur
   card.append(link, annotations);
   window.sourceAnnotations?.renderRelated(annotations, source, collection);
   return card;
+}
+
+function sameChatAnswer(left, right) {
+  return Boolean(left && right && left.collection === right.collection
+    && left.question === right.question && left.answer === right.answer);
+}
+
+function findChatPin(answer) {
+  return chatPins.find((pin) => sameChatAnswer(pin, answer)) || null;
+}
+
+function updateChatPinToggle(button, answer) {
+  if (!button) return;
+  const pin = findChatPin(answer);
+  button.textContent = pin ? '取消收藏' : '收藏问答';
+  button.dataset.pinId = pin ? String(pin.id) : '';
+  button.setAttribute('aria-pressed', String(Boolean(pin)));
+}
+
+function renderChatPinsHomeList() {
+  if (!chatPins.length) {
+    const empty = node('p', 'chat-pins-empty', chatPinsLoaded
+      ? '还没有收藏问答。提问后点击“收藏问答”即可在这里回看。'
+      : '正在加载收藏…');
+    elements.chatPinsHomeList.replaceChildren(empty);
+    return;
+  }
+  const cards = chatPins.map((pin) => {
+    const card = node('article', 'chat-pin-card');
+    card.dataset.pinId = String(pin.id);
+    const copy = node('div', 'chat-pin-card-copy');
+    copy.append(node('h3', 'chat-pin-question', pin.question));
+    copy.append(node('p', 'chat-pin-preview', pin.answer));
+    const actions = node('div', 'chat-pin-card-actions');
+    const openButton = node('button', 'button button-green chat-pin-open-button', '打开回答');
+    openButton.type = 'button';
+    openButton.addEventListener('click', () => {
+      renderChatPinDetail(pin);
+      elements.chatPinDetail.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const activeAnswer = currentAnswerForExport;
+      if (sameChatAnswer(pin, activeAnswer)) {
+        const toggle = document.querySelector('#chat-pin-toggle-button');
+        updateChatPinToggle(toggle, activeAnswer);
+      }
+    });
+    const removeButton = node('button', 'button button-outline chat-pin-remove-button', '取消收藏');
+    removeButton.type = 'button';
+    removeButton.setAttribute('aria-label', `取消收藏：${pin.question}`);
+    removeButton.addEventListener('click', () => {
+      void removeChatPin(pin, removeButton);
+    });
+    actions.append(openButton, removeButton);
+    card.append(copy, actions);
+    return card;
+  });
+  elements.chatPinsHomeList.replaceChildren(...cards);
+}
+
+function renderChatPinDetail(pin) {
+  if (!pin) {
+    elements.chatPinDetail.replaceChildren();
+    elements.chatPinDetail.hidden = true;
+    return;
+  }
+  const article = node('article', 'chat-pin-open-answer');
+  article.id = 'chat-pin-open-answer';
+  article.append(node('p', 'eyebrow', '收藏的回答'));
+  article.append(node('h3', 'chat-pin-detail-question', pin.question));
+  article.append(node('p', 'answer-text', pin.answer));
+  const sources = Array.isArray(pin.sources) ? pin.sources : [];
+  if (sources.length) {
+    const sourceList = node('div', 'source-list chat-pin-source-list');
+    sourceList.append(...sources.map((source, index) => (
+      makeSourceCard(source, true, index + 1, pin.collection, false, true)
+    )));
+    article.append(node('h4', 'sources-heading', '文档中的依据'), sourceList);
+  } else {
+    article.append(node('p', 'chat-pin-no-sources', '此回答没有保存引用来源。'));
+  }
+  elements.chatPinDetail.replaceChildren(article);
+  elements.chatPinDetail.hidden = false;
+}
+
+function setChatPinFeedback(message, kind = 'success') {
+  elements.chatPinsHomeFeedback.textContent = message;
+  elements.chatPinsHomeFeedback.dataset.kind = kind;
+  elements.chatPinsHomeFeedback.hidden = !message;
+}
+
+async function refreshChatPins() {
+  const collection = currentCollection;
+  const requestVersion = ++chatPinsRequestVersion;
+  if (collection !== chatPinsCollection) {
+    chatPins = [];
+    chatPinsLoaded = false;
+    renderChatPinsHomeList();
+  }
+  elements.chatPinsRefreshButton.disabled = true;
+  try {
+    const result = await request(`/api/chat-pins?collection=${encodeURIComponent(collection)}`);
+    if (requestVersion !== chatPinsRequestVersion || collection !== currentCollection) return;
+    chatPins = result.pins || [];
+    chatPinsCollection = collection;
+    chatPinsLoaded = true;
+    renderChatPinsHomeList();
+    updateChatPinToggle(document.querySelector('#chat-pin-toggle-button'), currentAnswerForExport);
+    setChatPinFeedback('');
+  } catch (error) {
+    if (requestVersion !== chatPinsRequestVersion || collection !== currentCollection) return;
+    setChatPinFeedback(error.message, 'error');
+    if (!chatPins.length) {
+      chatPinsLoaded = true;
+      elements.chatPinsHomeList.replaceChildren(node('p', 'chat-pins-empty', '收藏暂时无法加载，请刷新重试。'));
+    }
+  } finally {
+    if (requestVersion === chatPinsRequestVersion) elements.chatPinsRefreshButton.disabled = false;
+  }
+}
+
+async function removeChatPin(pin, button = null) {
+  if (button?.disabled) return;
+  if (button) button.disabled = true;
+  const collection = pin.collection || currentCollection;
+  try {
+    await request(`/api/chat-pins/${encodeURIComponent(pin.id)}?collection=${encodeURIComponent(collection)}`, {
+      method: 'DELETE',
+    });
+    chatPins = chatPins.filter((item) => item.id !== pin.id);
+    renderChatPinsHomeList();
+    updateChatPinToggle(document.querySelector('#chat-pin-toggle-button'), currentAnswerForExport);
+    setChatPinFeedback('已取消收藏；当前回答和来源仍可查看。');
+  } catch (error) {
+    setChatPinFeedback(error.message, 'error');
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+async function toggleChatPin(answer, button, feedback) {
+  if (button.disabled || currentAnswerForExport !== answer || answer.collection !== currentCollection) return;
+  button.disabled = true;
+  feedback.textContent = '';
+  delete feedback.dataset.kind;
+  try {
+    const existing = findChatPin(answer);
+    if (existing) {
+      await request(`/api/chat-pins/${encodeURIComponent(existing.id)}?collection=${encodeURIComponent(answer.collection)}`, {
+        method: 'DELETE',
+      });
+      chatPins = chatPins.filter((pin) => pin.id !== existing.id);
+      renderChatPinsHomeList();
+      feedback.textContent = '已取消收藏；当前回答和来源仍可查看。';
+    } else {
+      const result = await request('/api/chat-pins', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(answer),
+      });
+      chatPins = [result.pin, ...chatPins];
+      renderChatPinsHomeList();
+      feedback.textContent = '已收藏，可从知识库首页快速回看。';
+    }
+    updateChatPinToggle(button, answer);
+  } catch (error) {
+    feedback.textContent = error.message;
+    feedback.dataset.kind = 'error';
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function showEmpty(container, title, detail) {
@@ -889,6 +1070,7 @@ function setWorkspaceView(view) {
   elements.glossariesPanel.hidden = !showGlossaries;
   elements.annotationsPanel.hidden = !showAnnotations;
   elements.answerBookmarksPanel.hidden = !showAnswerBookmarks;
+  elements.chatPinsHomePanel.hidden = view !== 'workspace';
   elements.showWorkspaceView.classList.toggle('is-active', !showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards && !showGlossaries && !showAnnotations && !showAnswerBookmarks && !showKnowledgeBaseCompare);
   elements.showWorkspaceView.setAttribute('aria-pressed', String(!showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards && !showGlossaries && !showAnnotations && !showAnswerBookmarks && !showKnowledgeBaseCompare));
   elements.showKnowledgeBaseCompareView.classList.toggle('is-active', showKnowledgeBaseCompare);
@@ -2676,6 +2858,16 @@ elements.askForm.addEventListener('submit', async (event) => {
     addToFaqBookButton.type = 'button';
     const bookmarkButton = node('button', 'button button-outline answer-bookmark-button', '收藏为笔记');
     bookmarkButton.type = 'button';
+    const chatPinButton = node('button', 'button button-outline answer-export-button', '收藏问答');
+    chatPinButton.id = 'chat-pin-toggle-button';
+    chatPinButton.type = 'button';
+    chatPinButton.setAttribute('aria-pressed', 'false');
+    const chatPinFeedback = node('span', 'answer-export-feedback chat-pin-feedback');
+    chatPinFeedback.setAttribute('role', 'status');
+    updateChatPinToggle(chatPinButton, answerForExport);
+    chatPinButton.addEventListener('click', () => {
+      void toggleChatPin(answerForExport, chatPinButton, chatPinFeedback);
+    });
     const bookmarkFeedback = node('span', 'answer-export-feedback answer-bookmark-feedback');
     bookmarkFeedback.setAttribute('role', 'status');
     bookmarkButton.addEventListener('click', () => {
@@ -2742,7 +2934,7 @@ elements.askForm.addEventListener('submit', async (event) => {
         },
       }));
     });
-    exportRow.append(markdownButton, docxButton, bookmarkButton, addToFaqBookButton, bookmarkFeedback, addToFaqBookFeedback, markdownFeedback, docxFeedback);
+    exportRow.append(markdownButton, docxButton, chatPinButton, bookmarkButton, addToFaqBookButton, chatPinFeedback, bookmarkFeedback, addToFaqBookFeedback, markdownFeedback, docxFeedback);
     content.append(exportRow);
     elements.answerArea.replaceChildren(content);
     window.dispatchEvent(new CustomEvent('answerready', {
@@ -2936,6 +3128,13 @@ elements.showBatchAnswersView.addEventListener('click', () => {
 });
 
 window.addEventListener('collectionchange', () => {
+  renderChatPinDetail(null);
+  chatPins = [];
+  chatPinsCollection = null;
+  chatPinsLoaded = false;
+  renderChatPinsHomeList();
+  setChatPinFeedback('');
+  void refreshChatPins();
   currentBatchRun = null;
   batchRuns = [];
   currentTable = null;
@@ -2947,6 +3146,10 @@ window.addEventListener('collectionchange', () => {
   elements.tableAnswer.replaceChildren();
   refreshTableList(null).catch((error) => showTableFeedback(error.message, 'error'));
   refreshBatchRuns().catch((error) => showBatchFeedback(error.message, 'error'));
+});
+
+elements.chatPinsRefreshButton.addEventListener('click', () => {
+  void refreshChatPins();
 });
 
 elements.batchAnswerForm.addEventListener('submit', async (event) => {

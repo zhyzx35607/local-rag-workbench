@@ -114,6 +114,34 @@ button { cursor: pointer; }
 .answer-bookmark-editor input, .answer-bookmark-editor textarea { width: 100%; padding: 9px 10px; border: 1px solid #dfe5df; border-radius: 6px; color: var(--ink); background: #fff; font: inherit; font-size: 12px; font-weight: 500; }
 .answer-bookmark-editor textarea { resize: vertical; line-height: 1.5; }
 .answer-bookmark-update-button { justify-self: start; }
+.chat-pins-home-panel { min-height: 0; margin-bottom: 16px; padding: 22px 24px; }
+.chat-pins-home-panel[hidden] { display: none; }
+.chat-pins-home-heading { align-items: flex-start; margin-bottom: 0; }
+.chat-pins-home-heading h2 { margin: 0; color: #273a2f; font-size: 18px; }
+.chat-pins-home-copy { margin: 7px 0 0; color: #79857c; font-size: 11px; line-height: 1.5; }
+.chat-pins-home-heading > .button { min-height: 33px; }
+.chat-pins-home-feedback { margin: 12px 0 0; color: var(--green); font-size: 11px; line-height: 1.5; }
+.chat-pins-home-feedback[data-kind="error"] { color: #a74338; }
+.chat-pins-home-feedback[hidden] { display: none; }
+.chat-pins-home-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 10px; margin-top: 14px; }
+.chat-pins-empty { grid-column: 1 / -1; margin: 0; padding: 16px; border: 1px dashed #d7dfd8; border-radius: 7px; color: #7e8a81; font-size: 11px; line-height: 1.5; text-align: center; }
+.chat-pin-card { min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; padding: 13px 14px; border: 1px solid #e5ebe5; border-radius: 8px; background: #fff; }
+.chat-pin-card-copy { min-width: 0; }
+.chat-pin-question { margin: 0; color: #34443a; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.chat-pin-preview { display: -webkit-box; margin: 7px 0 0; overflow: hidden; color: #718076; font-size: 11px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.chat-pin-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.chat-pin-card-actions .button { min-height: 30px; padding: 0 10px; font-size: 10px; }
+.chat-pin-remove-button { color: #8f554c; }
+.chat-pin-detail { margin-top: 16px; }
+.chat-pin-detail[hidden] { display: none; }
+.chat-pin-open-answer { padding: 16px; border: 1px solid #dce8dd; border-radius: 8px; background: #f9fbf9; scroll-margin-top: 20px; }
+.chat-pin-open-answer > .eyebrow { margin-bottom: 5px; }
+.chat-pin-detail-question { margin: 0; color: #34443a; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.chat-pin-open-answer > .answer-text { margin: 10px 0 0; color: #46554b; font-size: 12px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-pin-source-list { margin-top: 8px; }
+.chat-pin-source-link { text-decoration: none; }
+.chat-pin-source-link:hover { border-color: #c3d4c5; }
+.chat-pin-no-sources { margin: 12px 0 0; color: #7b877e; font-size: 11px; }
 .annotation-panel { display: grid; gap: 16px; }
 .annotation-panel > .faq-subheading { margin: 0; }
 .annotation-toolbar { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(220px, .7fr); gap: 12px; }
@@ -946,6 +974,9 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
   .pdf-import-preview-heading .button { width: 100%; }
   .pdf-import-preview-content { grid-template-columns: 1fr; }
   .panel { padding: 18px 16px; }
+  .chat-pins-home-heading { align-items: flex-start; flex-direction: column; gap: 10px; }
+  .chat-pins-home-heading > .button { align-self: flex-start; width: auto; }
+  .chat-pin-card-actions .button { width: auto; }
   .faq-builder-panel { padding: 17px 15px; }
   .faq-books-panel { padding: 17px 15px; }
   .faq-books-heading, .faq-book-toolbar, .faq-book-title-form { align-items: stretch; flex-direction: column; }
