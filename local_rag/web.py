@@ -7,6 +7,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import shutil
 import threading
 from io import BytesIO
 from pathlib import Path
@@ -18,6 +19,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from starlette.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictInt
+from starlette.background import BackgroundTask
 
 from .answer import answer_question
 from rag_workbench.inline_document_ask import verify_selection
@@ -47,6 +49,7 @@ from rag_workbench.answer_bookmarks import (
 from rag_workbench.answer_notebook import search_bookmarks
 
 STATIC_DIR = Path(__file__).parent / "static"
+_MAX_KNOWLEDGE_ARCHIVE_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024
 
 
 def _catalog_summary(document: dict[str, object]) -> str:
@@ -531,6 +534,92 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def collections() -> dict[str, object]:
         return {"collections": collection.list_collections()}
 
+    def knowledge_archive_directory(name: str) -> Path:
+        safe_name = "".join(character if character.isalnum() or character in "-_" else "_" for character in name)
+        safe_name = safe_name.strip("._-") or "collection"
+        name_hash = hashlib.sha256(name.encode("utf-8")).hexdigest()[:12]
+        return database_file.parent / f"{database_file.name}.archives" / f"{safe_name}-{name_hash}"
+
+    @app.get("/api/collections/{name}/archive")
+    async def export_knowledge_archive(name: str) -> FileResponse:
+        from rag_workbench.knowledge_archive_export import export_collection_archive
+
+        selected = get_collection(name)
+        database_file.parent.mkdir(parents=True, exist_ok=True)
+        archive_path = database_file.parent / f".knowledge-archive-export-{uuid4().hex}.zip"
+        try:
+            await run_in_threadpool(export_collection_archive, selected, archive_path)
+        except (OSError, ValueError, RuntimeError) as error:
+            archive_path.unlink(missing_ok=True)
+            raise HTTPException(status_code=400, detail=f"无法导出资料档案：{error}") from error
+        safe_name = "".join(character if character.isalnum() or character in "-_" else "_" for character in name)
+        safe_name = safe_name.strip("._-") or "collection"
+        return FileResponse(
+            archive_path,
+            media_type="application/zip",
+            filename=f"资料档案-{safe_name}.zip",
+            background=BackgroundTask(archive_path.unlink, missing_ok=True),
+        )
+
+    @app.post("/api/collections/{name}/archive")
+    async def import_knowledge_archive(name: str, request: Request) -> dict[str, object]:
+        from rag_workbench.knowledge_archive_export import import_collection_archive
+
+        selected = get_collection(name)
+        database_file.parent.mkdir(parents=True, exist_ok=True)
+        uploaded_archive = database_file.parent / f".knowledge-archive-upload-{uuid4().hex}.zip"
+        destination = knowledge_archive_directory(name) / uuid4().hex
+        try:
+            total_bytes = 0
+            with uploaded_archive.open("wb") as output:
+                async for chunk in request.stream():
+                    total_bytes += len(chunk)
+                    if total_bytes > _MAX_KNOWLEDGE_ARCHIVE_UPLOAD_BYTES:
+                        raise HTTPException(status_code=413, detail="资料档案超过上传大小限制。")
+                    output.write(chunk)
+
+            def import_and_index() -> dict[str, object]:
+                archive = import_collection_archive(uploaded_archive, destination)
+                indexed_paths: list[Path] = []
+                try:
+                    for document in archive["documents"]:
+                        path = Path(str(document["path"]))
+                        result = import_path(selected, path)
+                        if result.get("errors") or int(result.get("imported", 0)) + int(result.get("unchanged", 0)) != 1:
+                            detail = result.get("errors") or [{"error": "未能提取出可搜索的内容"}]
+                            raise ValueError(f"导入原始资料失败：{detail[0]['error']}")
+                        indexed_paths.append(path)
+                        metadata = dict(document.get("metadata") or {})
+                        if document.get("source_url"):
+                            metadata["source_url"] = document["source_url"]
+                        selected.restore_archived_document_metadata(
+                            path,
+                            title=str(document["title"]),
+                            file_type=str(document["file_type"]),
+                            imported_at=str(document.get("imported_at") or ""),
+                            modified_at=str(document.get("modified_at") or ""),
+                            metadata=metadata,
+                        )
+                except Exception:
+                    for path in indexed_paths:
+                        selected.remove_document(str(path))
+                    raise
+                return {
+                    "collection": name,
+                    "source_collection": archive["collection"],
+                    "document_count": archive["document_count"],
+                }
+
+            return await run_in_threadpool(import_and_index)
+        except HTTPException:
+            shutil.rmtree(destination, ignore_errors=True)
+            raise
+        except (OSError, ValueError, RuntimeError) as error:
+            shutil.rmtree(destination, ignore_errors=True)
+            raise HTTPException(status_code=400, detail=f"无法导入资料档案：{error}") from error
+        finally:
+            uploaded_archive.unlink(missing_ok=True)
+
     @app.get("/api/collections/{name}/offline-bundle/preview")
     def preview_collection_offline_bundle(name: str) -> dict[str, object]:
         """预览资料集将包含的文档、问答引用和外部链接。"""
@@ -669,6 +758,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     "title": document["title"],
                     "path": document["path"],
                     "file_type": document["file_type"],
+                    "imported_at": document.get("imported_at"),
                     "page_count": document.get("page_count"),
                     "searchable_pages": document.get("searchable_pages", 0),
                     "ocr_pages": document.get("ocr_pages", 0),

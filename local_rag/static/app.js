@@ -51,6 +51,10 @@ const elements = {
   offlineBundleArchiveLink: document.querySelector('#offline-bundle-archive-link'),
   offlineBundleFeedback: document.querySelector('#offline-bundle-feedback'),
   offlineBundlePreview: document.querySelector('#offline-bundle-preview'),
+  knowledgeArchiveExportButton: document.querySelector('#knowledge-archive-export-button'),
+  knowledgeArchiveFile: document.querySelector('#knowledge-archive-file'),
+  knowledgeArchiveImportButton: document.querySelector('#knowledge-archive-import-button'),
+  knowledgeArchiveFeedback: document.querySelector('#knowledge-archive-feedback'),
   refreshDocumentsButton: document.querySelector('#refresh-documents-button'),
   openVersionCompareButton: document.querySelector('#open-version-compare-button'),
   versionComparePicker: document.querySelector('#version-compare-picker'),
@@ -812,6 +816,10 @@ function collectionChanged() {
   loadedDocuments = [];
   elements.offlineBundlePreviewButton.disabled = true;
   elements.offlineBundleExportButton.disabled = true;
+  elements.knowledgeArchiveExportButton.disabled = true;
+  elements.knowledgeArchiveFile.value = '';
+  elements.knowledgeArchiveImportButton.disabled = true;
+  setKnowledgeArchiveFeedback('');
   elements.offlineBundleEntrypointLink.hidden = true;
   elements.offlineBundleArchiveLink.hidden = true;
   elements.offlineBundleEntrypointLink.removeAttribute('href');
@@ -1212,6 +1220,68 @@ function setOfflineBundleFeedback(message, kind = '') {
   elements.offlineBundleFeedback.dataset.kind = kind;
 }
 
+function setKnowledgeArchiveFeedback(message, kind = '') {
+  elements.knowledgeArchiveFeedback.textContent = message;
+  elements.knowledgeArchiveFeedback.dataset.kind = kind;
+}
+
+async function exportKnowledgeArchive() {
+  const collection = currentCollection;
+  elements.knowledgeArchiveExportButton.disabled = true;
+  setKnowledgeArchiveFeedback('正在生成资料档案…');
+  try {
+    const response = await fetch(`/api/collections/${encodeURIComponent(collection)}/archive`);
+    if (!response.ok) {
+      let message = `导出失败（${response.status}）`;
+      try {
+        const payload = await response.json();
+        message = payload.detail || payload.error || message;
+      } catch { /* Keep the HTTP status when the server did not return JSON. */ }
+      throw new Error(message);
+    }
+    const archive = await response.blob();
+    const link = node('a');
+    link.href = URL.createObjectURL(archive);
+    link.download = `资料档案-${collection}.zip`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    setKnowledgeArchiveFeedback(`已导出“${collection}”资料档案。`);
+  } catch (error) {
+    setKnowledgeArchiveFeedback(error.message, 'error');
+  } finally {
+    elements.knowledgeArchiveExportButton.disabled = loadedDocuments.length === 0;
+  }
+}
+
+async function importKnowledgeArchive() {
+  const file = elements.knowledgeArchiveFile.files?.[0];
+  if (!file) return;
+  const collection = currentCollection;
+  elements.knowledgeArchiveImportButton.disabled = true;
+  elements.knowledgeArchiveFile.disabled = true;
+  setKnowledgeArchiveFeedback(`正在导入 ${file.name}…`);
+  try {
+    const payload = await request(`/api/collections/${encodeURIComponent(collection)}/archive`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/zip' },
+      body: file,
+    });
+    if (collection === currentCollection) {
+      await Promise.all([refreshDocuments(), refreshStatus()]);
+    }
+    const count = payload.document_count ?? payload.documents?.length;
+    setKnowledgeArchiveFeedback(`已导入资料档案${count === undefined ? '' : `，恢复 ${count} 份资料`}到“${collection}”。`);
+    elements.knowledgeArchiveFile.value = '';
+  } catch (error) {
+    setKnowledgeArchiveFeedback(error.message, 'error');
+  } finally {
+    elements.knowledgeArchiveFile.disabled = false;
+    elements.knowledgeArchiveImportButton.disabled = !elements.knowledgeArchiveFile.files?.length;
+  }
+}
+
 function renderOfflineBundlePreview(payload) {
   const documents = Array.isArray(payload.documents) ? payload.documents : [];
   const bookmarks = Array.isArray(payload.bookmarks) ? payload.bookmarks : [];
@@ -1384,6 +1454,7 @@ function renderDocumentList(documents) {
   elements.exportDocumentCatalogButton.disabled = documents.length === 0;
   elements.offlineBundlePreviewButton.disabled = documents.length === 0;
   elements.offlineBundleExportButton.disabled = documents.length === 0;
+  elements.knowledgeArchiveExportButton.disabled = documents.length === 0;
   const availableIds = new Set(documents.map((document) => String(document.id)));
   selectedDocumentIdsForTags.forEach((id) => { if (!availableIds.has(id)) selectedDocumentIdsForTags.delete(id); });
   updateSelectedDocumentCount();
@@ -1575,6 +1646,16 @@ elements.offlineBundlePreviewButton.addEventListener('click', () => {
 });
 elements.offlineBundleExportButton.addEventListener('click', () => {
   void exportOfflineBundle();
+});
+elements.knowledgeArchiveExportButton.addEventListener('click', () => {
+  void exportKnowledgeArchive();
+});
+elements.knowledgeArchiveFile.addEventListener('change', () => {
+  elements.knowledgeArchiveImportButton.disabled = !elements.knowledgeArchiveFile.files?.length;
+  setKnowledgeArchiveFeedback('');
+});
+elements.knowledgeArchiveImportButton.addEventListener('click', () => {
+  void importKnowledgeArchive();
 });
 
 function versionStatusLabel(status) {

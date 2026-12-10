@@ -395,6 +395,38 @@ class Collection:
                     (modified_at, mtime_ns, size, json.dumps(metadata, ensure_ascii=False), collection_id, path),
                 )
 
+    def restore_archived_document_metadata(
+        self,
+        path: str | Path,
+        *,
+        title: str,
+        file_type: str,
+        imported_at: str,
+        modified_at: str,
+        metadata: dict[str, Any],
+    ) -> None:
+        """Restore portable document details after the source file is indexed."""
+        canonical = str(Path(path).expanduser().resolve())
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            cursor = connection.execute(
+                """UPDATE documents SET title=?,file_type=?,
+                   imported_at=COALESCE(NULLIF(?, ''), imported_at),
+                   modified_at=COALESCE(NULLIF(?, ''), modified_at),metadata_json=?
+                   WHERE collection_id=? AND path=?""",
+                (
+                    title,
+                    file_type,
+                    imported_at,
+                    modified_at,
+                    json.dumps(metadata, ensure_ascii=False),
+                    collection_id,
+                    canonical,
+                ),
+            )
+            if not cursor.rowcount:
+                raise ValueError(f"Document '{canonical}' does not exist in collection '{self.collection_name}'")
+
     def add_document(
         self,
         path: str,
@@ -519,7 +551,7 @@ class Collection:
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
             rows = connection.execute(
-                """SELECT d.id, d.path, d.title, d.file_type, d.page_count, d.metadata_json,
+                """SELECT d.id, d.path, d.title, d.file_type, d.imported_at, d.page_count, d.metadata_json,
                           d.searchable_pages, d.ocr_pages, p.id AS source_id,
                           p.content AS summary, p.location AS source_location,
                           COALESCE((SELECT json_group_array(tag) FROM (
