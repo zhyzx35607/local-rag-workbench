@@ -26,6 +26,7 @@ from .ingest import import_path, ocr_status
 from .storage import Collection, passage_json
 from rag_workbench.answer_export import render_answer_markdown
 from rag_workbench.library_catalog import render_catalog_html
+from rag_workbench.knowledge_base_compare import compare_knowledge_bases
 from rag_workbench.source_annotations import (
     create_annotation,
     delete_annotation,
@@ -72,6 +73,15 @@ class MoveDocumentRequest(BaseModel):
 class AskRequest(BaseModel):
     question: str
     collection: str = "default"
+    file: str | None = None
+    file_type: str | None = None
+    modified_after: str | None = None
+    modified_before: str | None = None
+
+
+class KnowledgeBaseCompareRequest(BaseModel):
+    question: str
+    collections: list[str]
     file: str | None = None
     file_type: str | None = None
     modified_after: str | None = None
@@ -1126,6 +1136,17 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             modified_after=request.modified_after, modified_before=request.modified_before,
         )
         return result
+
+    @app.post("/api/knowledge-base-compare")
+    def compare_knowledge_base_answers(request: KnowledgeBaseCompareRequest) -> dict[str, object]:
+        try:
+            return compare_knowledge_bases(
+                collection, request.question, request.collections,
+                file=request.file, file_type=request.file_type,
+                modified_after=request.modified_after, modified_before=request.modified_before,
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
 
     @app.post("/api/answer-export")
     def export_answer(payload: AnswerExportRequest, http_request: Request) -> Response:

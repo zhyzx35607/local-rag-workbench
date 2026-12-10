@@ -35,6 +35,8 @@ jobs:
         run: uv run --no-sync python scripts/check_secrets.py
       - name: 安装 Chromium 浏览器
         run: uv run --no-sync playwright install --with-deps chromium
+      - name: 验收多知识库并排问答和原文定位
+        run: uv run --no-sync python scripts/smoke_knowledge_base_compare.py
       - name: 验收可编辑术语表
         run: uv run --no-sync python scripts/smoke_glossaries.py
       - name: 验收网页比较表、来源和导出

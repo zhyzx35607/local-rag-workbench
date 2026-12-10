@@ -64,6 +64,11 @@ const elements = {
   filterBefore: document.querySelector('#filter-before'),
   askButton: document.querySelector('#ask-button'),
   answerArea: document.querySelector('#answer-area'),
+  knowledgeBaseCompareEnabled: document.querySelector('#knowledge-base-compare-enabled'),
+  knowledgeBaseComparePicker: document.querySelector('#knowledge-base-compare-picker'),
+  knowledgeBaseCompareOptions: document.querySelector('#knowledge-base-compare-options'),
+  askEvidenceFilters: document.querySelector('#ask-evidence-filters'),
+  showKnowledgeBaseCompareView: document.querySelector('#show-knowledge-base-compare-view'),
   compareForm: document.querySelector('#compare-form'),
   openSourceCompareButton: document.querySelector('#open-source-compare-button'),
   compareSourcePicker: document.querySelector('#compare-source-picker'),
@@ -138,6 +143,7 @@ let documentRequestVersion = 0;
 let searchRequestVersion = 0;
 let askRequestVersion = 0;
 let availableCollections = [];
+let selectedKnowledgeBases = new Set();
 let currentComparisonMatrix = null;
 let currentAnswerForExport = null;
 let comparisonBusy = false;
@@ -198,6 +204,62 @@ function sourceUrl(source, collection = currentCollection) {
   const url = source.url || `/source/${encodeURIComponent(source.id)}`;
   if (!url.startsWith('/source/') || url.includes('collection=')) return url;
   return `${url}${url.includes('?') ? '&' : '?'}collection=${encodeURIComponent(collection)}`;
+}
+
+function renderKnowledgeBaseOptions() {
+  selectedKnowledgeBases = new Set(
+    [...selectedKnowledgeBases].filter((name) => availableCollections.some((item) => item.name === name)),
+  );
+  if (!selectedKnowledgeBases.size) selectedKnowledgeBases.add(currentCollection);
+  elements.knowledgeBaseCompareOptions.replaceChildren(...availableCollections.map((collection) => {
+    const label = node('label', 'knowledge-base-compare-option');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.name = 'compare-collection';
+    checkbox.value = collection.name;
+    checkbox.checked = selectedKnowledgeBases.has(collection.name);
+    checkbox.addEventListener('change', () => {
+      if (checkbox.checked) selectedKnowledgeBases.add(collection.name);
+      else selectedKnowledgeBases.delete(collection.name);
+    });
+    label.append(checkbox, node('span', '', collection.name));
+    return label;
+  }));
+}
+
+function updateKnowledgeBaseCompareMode() {
+  const enabled = elements.knowledgeBaseCompareEnabled.checked;
+  const wasEnabled = !elements.knowledgeBaseComparePicker.hidden;
+  elements.knowledgeBaseComparePicker.hidden = !enabled;
+  elements.askEvidenceFilters.hidden = enabled;
+  if (enabled === wasEnabled) return;
+  askRequestVersion += 1;
+  currentAnswerForExport = null;
+  elements.answerArea.replaceChildren();
+  setButtonBusy(elements.askButton, false, enabled ? '比较回答' : '提问');
+}
+
+function renderKnowledgeBaseComparison(comparison) {
+  const cards = node('div', 'knowledge-base-comparison');
+  comparison.results.forEach((answer) => {
+    const card = node('article', 'knowledge-base-answer-card');
+    card.dataset.collection = answer.collection;
+    card.setAttribute('aria-label', `知识库 ${answer.collection} 的回答`);
+    const mode = answer.mode === 'llm' ? 'llm' : 'extractive';
+    const badge = node('span', 'answer-mode', mode === 'llm' ? '模型生成的答案' : '提取式答案 · 离线');
+    badge.dataset.mode = mode;
+    card.append(node('h3', 'knowledge-base-answer-title', answer.collection), badge);
+    if (answer.notice) card.append(node('p', 'answer-notice', answer.notice));
+    card.append(node('p', 'answer-text', answer.answer || '没有返回答案。'));
+    const sources = answer.sources || [];
+    if (sources.length) {
+      const sourceList = node('div', 'source-list');
+      sourceList.append(...sources.map((source, index) => makeSourceCard(source, true, index + 1, answer.collection)));
+      card.append(node('h4', 'sources-heading', '文档中的依据'), sourceList);
+    }
+    cards.append(card);
+  });
+  elements.answerArea.replaceChildren(node('p', 'knowledge-base-comparison-question', comparison.question), cards);
 }
 
 function makeSourceCard(source, compact = false, citation = '', collection = currentCollection, showAnnotations = false) {
@@ -661,7 +723,7 @@ function collectionChanged() {
   refreshComparisonMatrices().catch((error) => showComparisonFeedback(error.message, 'error'));
   elements.answerArea.replaceChildren();
   setButtonBusy(elements.searchButton, false, '搜索');
-  setButtonBusy(elements.askButton, false, '提问');
+  setButtonBusy(elements.askButton, false, elements.knowledgeBaseCompareEnabled.checked ? '比较回答' : '提问');
   showEmpty(elements.searchResults, '搜索已导入的原文片段', '结果会显示原始文档中的位置。');
   const answerPlaceholder = node('div', 'answer-placeholder');
   answerPlaceholder.append(
@@ -681,6 +743,9 @@ function setWorkspaceView(view) {
   const showStudyCards = view === 'study-cards';
   const showGlossaries = view === 'glossaries';
   const showAnnotations = view === 'annotations';
+  const showKnowledgeBaseCompare = view === 'knowledge-base-compare';
+  elements.knowledgeBaseCompareEnabled.checked = showKnowledgeBaseCompare;
+  updateKnowledgeBaseCompareMode();
   const workspace = document.querySelector('.workspace');
   workspace.classList.toggle('show-faq-builder', showFaq);
   workspace.classList.toggle('show-faq-books', showFaqBooks);
@@ -696,8 +761,10 @@ function setWorkspaceView(view) {
   elements.tablesPanel.hidden = !showTables;
   elements.glossariesPanel.hidden = !showGlossaries;
   elements.annotationsPanel.hidden = !showAnnotations;
-  elements.showWorkspaceView.classList.toggle('is-active', !showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards && !showGlossaries && !showAnnotations);
-  elements.showWorkspaceView.setAttribute('aria-pressed', String(!showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards && !showGlossaries && !showAnnotations));
+  elements.showWorkspaceView.classList.toggle('is-active', !showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards && !showGlossaries && !showAnnotations && !showKnowledgeBaseCompare);
+  elements.showWorkspaceView.setAttribute('aria-pressed', String(!showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards && !showGlossaries && !showAnnotations && !showKnowledgeBaseCompare));
+  elements.showKnowledgeBaseCompareView.classList.toggle('is-active', showKnowledgeBaseCompare);
+  elements.showKnowledgeBaseCompareView.setAttribute('aria-pressed', String(showKnowledgeBaseCompare));
   elements.showTablesView.classList.toggle('is-active', showTables);
   elements.showTablesView.setAttribute('aria-pressed', String(showTables));
   elements.showFaqView.classList.toggle('is-active', showFaq);
@@ -712,7 +779,11 @@ function setWorkspaceView(view) {
   elements.showBatchAnswersView.setAttribute('aria-pressed', String(showBatch));
   elements.showStudyCardsView.classList.toggle('is-active', showStudyCards);
   elements.showStudyCardsView.setAttribute('aria-pressed', String(showStudyCards));
-  if (showBatch) {
+  if (showKnowledgeBaseCompare) {
+    document.querySelector('#page-title').textContent = '并排比较各知识库的回答。';
+    document.querySelector('.welcome-row .eyebrow').textContent = '知识库对比';
+    document.querySelector('.welcome-copy').textContent = '选择多个知识库，提交同一个问题，再打开引用原文核对资料覆盖情况。';
+  } else if (showBatch) {
     document.querySelector('#page-title').textContent = '针对资料集批量回答问题。';
     document.querySelector('.welcome-row .eyebrow').textContent = '批量问答';
     document.querySelector('.welcome-copy').textContent = '保存带引用的答案、重新运行单个问题，并导出结果。';
@@ -959,6 +1030,7 @@ async function refreshCollections() {
   elements.collectionSelect.disabled = !collections.length;
   elements.renameCollectionButton.disabled = currentCollection === 'default';
   elements.deleteCollectionButton.disabled = currentCollection === 'default';
+  renderKnowledgeBaseOptions();
   if (previous !== currentCollection) collectionChanged();
 }
 
@@ -1562,12 +1634,16 @@ elements.renameCollectionForm.addEventListener('submit', async (event) => {
   const newName = elements.renamedCollectionName.value.trim();
   if (!newName || currentCollection === 'default') return;
   setButtonBusy(elements.renameCollectionButton, true, '正在重命名…');
+  const previousName = currentCollection;
   try {
     await request(`/api/collections/${encodeURIComponent(currentCollection)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ new_name: newName }),
     });
+    selectedKnowledgeBases = new Set(
+      [...selectedKnowledgeBases].map((name) => name === previousName ? newName : name),
+    );
     currentCollection = newName;
     await refreshCollections();
     elements.collectionSelect.value = newName;
@@ -1844,6 +1920,12 @@ elements.askForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const question = elements.question.value.trim();
   if (!question) return;
+  const compareKnowledgeBases = elements.knowledgeBaseCompareEnabled.checked;
+  const collections = [...selectedKnowledgeBases];
+  if (compareKnowledgeBases && collections.length < 2) {
+    elements.answerArea.replaceChildren(node('p', 'answer-error', '请选择至少两个知识库。'));
+    return;
+  }
   const collection = currentCollection;
   const revision = collectionRevision;
   const requestVersion = ++askRequestVersion;
@@ -1851,6 +1933,16 @@ elements.askForm.addEventListener('submit', async (event) => {
   setButtonBusy(elements.askButton, true, '正在思考…');
   elements.answerArea.replaceChildren(node('div', 'loading-state', '正在查找相关原文片段…'));
   try {
+    if (compareKnowledgeBases) {
+      const comparison = await request('/api/knowledge-base-compare', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question, collections }),
+      });
+      if (collection !== currentCollection || revision !== collectionRevision || requestVersion !== askRequestVersion) return;
+      renderKnowledgeBaseComparison(comparison);
+      return;
+    }
     const answer = await request('/api/ask', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1944,7 +2036,7 @@ elements.askForm.addEventListener('submit', async (event) => {
       elements.answerArea.replaceChildren(message);
     }
   } finally {
-    if (requestVersion === askRequestVersion) setButtonBusy(elements.askButton, false, '提问');
+    if (requestVersion === askRequestVersion) setButtonBusy(elements.askButton, false, compareKnowledgeBases ? '比较回答' : '提问');
   }
 });
 
@@ -2099,6 +2191,14 @@ elements.compareForm.addEventListener('submit', async (event) => {
 });
 
 elements.showWorkspaceView.addEventListener('click', () => setWorkspaceView('workspace'));
+elements.showKnowledgeBaseCompareView.addEventListener('click', () => {
+  setWorkspaceView('knowledge-base-compare');
+  document.querySelector('.ask-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  elements.question.focus({ preventScroll: true });
+});
+elements.knowledgeBaseCompareEnabled.addEventListener('change', () => {
+  setWorkspaceView(elements.knowledgeBaseCompareEnabled.checked ? 'knowledge-base-compare' : 'workspace');
+});
 elements.showFaqView.addEventListener('click', () => setWorkspaceView('faq'));
 elements.showFaqBooksView.addEventListener('click', () => setWorkspaceView('faq-books'));
 elements.showGlossariesView.addEventListener('click', () => setWorkspaceView('glossaries'));

@@ -60,8 +60,8 @@ button { cursor: pointer; }
 .connection[data-state="error"] { color: #a74338; }
 
 .workspace { width: min(1240px, 90vw); margin: 43px auto 30px; }
-.workspace-nav { display: flex; align-items: center; gap: 5px; margin: -14px 0 18px; border-bottom: 1px solid var(--line); }
-.workspace-nav-button { min-height: 37px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; color: #7b877e; background: transparent; font-size: 11px; font-weight: 600; }
+.workspace-nav { display: flex; align-items: center; gap: 5px; margin: -14px 0 18px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.workspace-nav-button { flex-shrink: 0; min-height: 37px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; color: #7b877e; background: transparent; font-size: 11px; font-weight: 600; white-space: nowrap; }
 .workspace-nav-button:hover { color: var(--green); }
 .workspace-nav-button.is-active { color: var(--green); border-bottom-color: var(--green); }
 .workspace:is(.show-faq-builder, .show-faq-books, .show-study-cards, .show-tables) .import-panel,
@@ -596,6 +596,22 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
 .loading-state { min-height: 210px; display: grid; place-items: center; color: var(--muted); font-size: 12px; }
 
 .ask-form textarea { min-height: 91px; padding: 12px; resize: vertical; font-size: 12px; line-height: 1.55; }
+.knowledge-base-compare-toggle { display: flex; align-items: center; gap: 7px; margin-top: 12px; color: #45604e; font-size: 11px; cursor: pointer; }
+.knowledge-base-compare-toggle input, .knowledge-base-compare-option input { margin: 0; accent-color: var(--green); }
+.knowledge-base-compare-picker { margin: 14px 0 0; padding: 12px; border: 1px solid #dfe7df; border-radius: 7px; background: #f8fbf8; }
+.knowledge-base-compare-picker[hidden], #ask-evidence-filters[hidden] { display: none; }
+.knowledge-base-compare-picker legend { padding: 0 5px; color: #526958; font-size: 11px; font-weight: 700; }
+.knowledge-base-compare-hint { margin: 0 0 10px; color: #748278; font-size: 11px; line-height: 1.5; }
+.knowledge-base-compare-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.knowledge-base-compare-option { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; padding: 8px 11px; border: 1px solid #dfe7df; border-radius: 6px; color: #465c4d; background: #fff; font-size: 12px; cursor: pointer; overflow-wrap: anywhere; }
+.knowledge-base-compare-option:has(input:checked) { border-color: #92b49a; background: #edf5ee; }
+.content-grid:has(#knowledge-base-compare-enabled:checked) { grid-template-columns: minmax(0, 1fr); }
+.content-grid:has(#knowledge-base-compare-enabled:checked) .ask-panel { order: -1; min-width: 0; }
+.knowledge-base-comparison { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(280px, 1fr); align-items: start; gap: 14px; overflow-x: auto; padding-bottom: 4px; }
+.knowledge-base-answer-card { min-width: 0; padding: 18px; border: 1px solid #dfe7df; border-radius: 8px; background: #fff; overflow-wrap: anywhere; }
+.knowledge-base-answer-card h3 { margin: 0 0 12px; color: #304a39; font-size: 15px; }
+.knowledge-base-answer-card .source-list { margin-top: 16px; }
+.knowledge-base-answer-card .source-card { background: #fafcfa; }
 .evidence-filters { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; gap: 8px; margin: 11px 0 0; padding: 10px; border: 1px solid #e7ece7; border-radius: 7px; }
 .evidence-filters legend { padding: 0 5px; color: #88938b; font-size: 9px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .evidence-filters label { min-width: 0; display: flex; flex-direction: column; gap: 5px; color: #7d8980; font-size: 9px; }
@@ -830,6 +846,8 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
   .documents-panel { padding: 16px; }
   .documents-panel .panel-heading h2 { font-size: 14px; }
   .evidence-filters { grid-template-columns: 1fr 1fr; }
+  .knowledge-base-comparison { grid-auto-columns: 100%; scroll-snap-type: x proximity; }
+  .knowledge-base-answer-card { padding: 14px; scroll-snap-align: start; }
   .panel-heading h2 { font-size: 18px; }
   .query-form { gap: 3px; }
   .query-form .button { padding: 0 10px; }
