@@ -2491,6 +2491,14 @@ elements.askForm.addEventListener('submit', async (event) => {
       const sourcePackButton = node('button', 'button button-outline source-pack-export-button', '导出引用资料包');
       sourcePackButton.type = 'button';
       sourcePackButton.disabled = true;
+      const sourceStudyRow = node('div', 'answer-export-row source-study-card-row');
+      const sourceStudyButton = node('button', 'button button-outline source-study-card-button', '根据所选引用生成卡片');
+      sourceStudyButton.id = 'source-study-cards-button';
+      sourceStudyButton.type = 'button';
+      sourceStudyButton.disabled = true;
+      const sourceStudyFeedback = node('span', 'answer-export-feedback source-study-card-selection-status');
+      sourceStudyFeedback.setAttribute('role', 'status');
+      sourceStudyFeedback.textContent = '已选择 0 条引用';
       const sourcePackFeedback = node('span', 'answer-export-feedback source-pack-selection-status');
       sourcePackFeedback.setAttribute('role', 'status');
       sourcePackFeedback.textContent = '已选择 0 条引用';
@@ -2498,9 +2506,29 @@ elements.askForm.addEventListener('submit', async (event) => {
         checkbox.addEventListener('change', () => {
           const selectedCount = sourcePackCheckboxes.filter((item) => item.checked).length;
           sourcePackButton.disabled = selectedCount === 0;
+          sourceStudyButton.disabled = selectedCount === 0;
+          sourceStudyFeedback.textContent = `已选择 ${selectedCount} 条引用`;
+          delete sourceStudyFeedback.dataset.kind;
           sourcePackFeedback.textContent = `已选择 ${selectedCount} 条引用`;
           delete sourcePackFeedback.dataset.kind;
         });
+      });
+      sourceStudyButton.addEventListener('click', () => {
+        if (currentAnswerForExport !== answerForExport || currentCollection !== collection || sourceStudyButton.disabled) return;
+        const selectedSources = sources.flatMap((source, index) => sourcePackCheckboxes[index].checked
+          ? [{ ...source, citation_number: index + 1 }]
+          : []);
+        const passages = selectedSources.map((source) => Number(source.id)).filter((id) => Number.isInteger(id) && id > 0);
+        if (!passages.length) {
+          sourceStudyFeedback.textContent = '所选引用缺少可用的原文片段编号。';
+          sourceStudyFeedback.dataset.kind = 'error';
+          return;
+        }
+        setWorkspaceView('study-cards');
+        window.dispatchEvent(new Event('studycardsview'));
+        window.dispatchEvent(new CustomEvent('studycardsources', {
+          detail: { collection, passages, sources: selectedSources, topic: question },
+        }));
       });
       sourcePackButton.addEventListener('click', async () => {
         if (currentAnswerForExport !== answerForExport || currentCollection !== collection || sourcePackButton.disabled) return;
@@ -2546,6 +2574,8 @@ elements.askForm.addEventListener('submit', async (event) => {
       });
       sourcePackRow.append(sourcePackButton, sourcePackFeedback);
       content.append(sourcePackRow);
+      sourceStudyRow.append(sourceStudyButton, sourceStudyFeedback);
+      content.append(sourceStudyRow);
     }
 
     const answerForExport = {

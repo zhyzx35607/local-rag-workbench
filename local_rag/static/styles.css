@@ -299,6 +299,12 @@ button { cursor: pointer; }
 .study-card-count { width: 132px; flex: 0 0 auto; }
 .study-card-topic input, .study-card-count select { width: 100%; height: 40px; padding: 0 11px; border: 1px solid #dfe5df; border-radius: 7px; color: var(--ink); background: #fff; font-size: 12px; font-weight: 500; }
 .study-card-source-picker { padding-top: 15px; border-top: 1px solid var(--line); }
+.study-card-passage-picker { padding: 13px; border: 1px solid #dfe9df; border-radius: 7px; background: #f7faf7; }
+.study-card-passage-picker[hidden] { display: none; }
+.study-card-passage-list { display: grid; gap: 7px; }
+.study-card-passage-list .study-card-source-link { border-color: #e2e9e3; }
+.study-card-filter { display: flex; flex-direction: column; gap: 5px; color: #647068; font-size: 9px; font-weight: 700; }
+.study-card-filter select { min-height: 32px; padding: 0 9px; border: 1px solid #dfe5df; border-radius: 6px; color: var(--ink); background: #fff; font-size: 10px; font-weight: 500; }
 .study-card-build-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .study-card-feedback { margin: 0; color: var(--green); font-size: 11px; line-height: 1.5; }
 .study-card-feedback[data-kind="error"] { color: #a74338; }
@@ -957,6 +963,7 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
   .study-deck-row { align-items: flex-start; }
   .study-card-deck-actions { width: 100%; flex-direction: column; }
   .study-card-deck-actions .button { width: 100%; }
+  .study-card-filter, .study-card-filter select { width: 100%; }
   .faq-downloads { flex-direction: column; }
   .batch-answer-panel { padding: 17px 15px; }
   .batch-export-actions { width: 100%; flex-direction: column; }

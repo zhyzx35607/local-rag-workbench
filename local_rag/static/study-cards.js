@@ -6,6 +6,10 @@ const studyElements = {
   topic: document.querySelector('#study-card-topic'),
   count: document.querySelector('#study-card-count'),
   form: document.querySelector('#study-card-form'),
+  passagePicker: document.querySelector('#study-card-passage-picker'),
+  passageList: document.querySelector('#study-card-passage-list'),
+  useDocuments: document.querySelector('#study-card-use-documents'),
+  documentPicker: document.querySelector('#study-card-document-picker'),
   sources: document.querySelector('#study-card-source-list'),
   refreshSources: document.querySelector('#study-card-refresh-sources'),
   buildButton: document.querySelector('#study-card-build-button'),
@@ -18,6 +22,7 @@ const studyElements = {
   list: document.querySelector('#study-card-list'),
   back: document.querySelector('#study-card-back'),
   startPractice: document.querySelector('#study-card-start-practice'),
+  filter: document.querySelector('#study-card-filter'),
   practice: document.querySelector('#study-card-practice'),
   practiceTitle: document.querySelector('#study-card-practice-title'),
   practiceProgress: document.querySelector('#study-card-practice-progress'),
@@ -33,6 +38,9 @@ const studyElements = {
 
 let studyCollection = localStorage.getItem('local-rag-current-collection') || 'default';
 let studyDocuments = [];
+let studySourceMode = 'documents';
+let selectedPassages = [];
+let selectedPassageSources = [];
 let currentDeck = null;
 let practiceSession = null;
 const cardSaveQueues = new Map();
@@ -64,6 +72,25 @@ function showStudyFeedback(element, message, kind = 'success') {
 function chosenDocuments() {
   return [...studyElements.sources.querySelectorAll('input[type="checkbox"]:checked')]
     .map((input) => Number(input.value));
+}
+
+function filteredStudyCards() {
+  if (!currentDeck) return [];
+  return currentDeck.cards
+    .map((card, index) => ({ card, index }))
+    .filter(({ card }) => studyElements.filter.value !== 'review'
+      || (card.status !== 'known' && card.status !== 'discarded'));
+}
+
+function practiceCards() {
+  const active = currentDeck?.cards.filter((card) => card.status !== 'discarded') || [];
+  return studyElements.filter.value === 'review'
+    ? active.filter((card) => card.status !== 'known')
+    : active;
+}
+
+function updatePracticeButton() {
+  studyElements.startPractice.textContent = studyElements.filter.value === 'review' ? '练习待复习卡片' : '练习卡组';
 }
 
 function renderStudySources() {
@@ -142,12 +169,16 @@ function renderStudyDeck() {
   studyElements.list.hidden = false;
   studyElements.practice.hidden = true;
   studyElements.deckTitle.textContent = currentDeck.topic;
+  updatePracticeButton();
   updateDeckMeta();
-  if (!currentDeck.cards.length) {
-    studyElements.list.replaceChildren(studyNode('p', 'faq-muted', '此卡组没有卡片。请根据文档创建另一个卡组。'));
+  const cards = filteredStudyCards();
+  if (!cards.length) {
+    studyElements.list.replaceChildren(studyNode('p', 'faq-muted', currentDeck.cards.length
+      ? '当前筛选下没有待复习卡片。'
+      : '此卡组没有卡片。请根据来源创建另一个卡组。'));
     return;
   }
-  studyElements.list.replaceChildren(...currentDeck.cards.map((card, index) => {
+  studyElements.list.replaceChildren(...cards.map(({ card, index }) => {
     const article = studyNode('article', 'study-card');
     article.dataset.status = card.status || 'kept';
     const topline = studyNode('div', 'study-card-topline');
@@ -315,9 +346,11 @@ function showDeckList() {
 }
 
 function startPractice() {
-  const cards = currentDeck?.cards.filter((card) => card.status !== 'discarded') || [];
+  const cards = practiceCards();
   if (!cards.length) {
-    showStudyFeedback(studyElements.deckFeedback, '此卡组没有可用于练习的有效卡片。', 'error');
+    showStudyFeedback(studyElements.deckFeedback, studyElements.filter.value === 'review'
+      ? '没有待复习的卡片。'
+      : '此卡组没有可用于练习的有效卡片。', 'error');
     return;
   }
   practiceSession = {
@@ -432,9 +465,12 @@ async function exportStudyDeck(format) {
 
 studyElements.form.addEventListener('submit', async (event) => {
   event.preventDefault();
-  const documents = chosenDocuments();
-  if (!documents.length) {
-    showStudyFeedback(studyElements.feedback, '请至少选择一份来源文档。', 'error');
+  const passages = studySourceMode === 'passages' ? selectedPassages : [];
+  const documents = studySourceMode === 'documents' ? chosenDocuments() : [];
+  if (!passages.length && !documents.length) {
+    showStudyFeedback(studyElements.feedback, studySourceMode === 'passages'
+      ? '请选择至少一条有效引用。'
+      : '请至少选择一份来源文档。', 'error');
     return;
   }
   studyElements.buildButton.disabled = true;
@@ -447,7 +483,7 @@ studyElements.form.addEventListener('submit', async (event) => {
       body: JSON.stringify({
         collection: studyCollection,
         topic: studyElements.topic.value,
-        documents,
+        ...(passages.length ? { passages } : { documents }),
         count: Number(studyElements.count.value),
       }),
     });
@@ -466,6 +502,10 @@ studyElements.refreshSources.addEventListener('click', refreshStudySources);
 studyElements.refreshDecks.addEventListener('click', refreshStudyDecks);
 studyElements.back.addEventListener('click', showDeckList);
 studyElements.startPractice.addEventListener('click', startPractice);
+studyElements.filter.addEventListener('change', () => {
+  updatePracticeButton();
+  if (currentDeck && !studyElements.list.hidden) renderStudyDeck();
+});
 studyElements.editDeck.addEventListener('click', renderStudyDeck);
 studyElements.practiceAgain.addEventListener('click', startPractice);
 studyElements.exportTsv.addEventListener('click', () => exportStudyDeck('tsv'));
@@ -474,10 +514,42 @@ window.addEventListener('studycardsview', () => {
   refreshStudySources();
   refreshStudyDecks();
 });
+window.addEventListener('studycardsources', (event) => {
+  const detail = event.detail || {};
+  const passages = [...new Set((detail.passages || []).map(Number).filter((id) => Number.isInteger(id) && id > 0))];
+  if (!passages.length) return;
+  studyCollection = detail.collection || studyElements.collection.value || 'default';
+  selectedPassages = passages;
+  selectedPassageSources = Array.isArray(detail.sources) ? detail.sources : [];
+  studySourceMode = 'passages';
+  if (detail.topic) studyElements.topic.value = detail.topic;
+  studyElements.passageList.replaceChildren(...passages.map((id) => {
+    const source = selectedPassageSources.find((item) => Number(item.id) === id)
+      || { id, title: '所选引用', location: '原文片段', excerpt: '打开此引用查看原文。' };
+    return sourceLink(source);
+  }));
+  studyElements.documentPicker.hidden = true;
+  studyElements.passagePicker.hidden = false;
+  showStudyFeedback(studyElements.feedback, `已选择 ${passages.length} 条引用片段，可设置主题和卡片数量后创建卡组。`);
+});
+studyElements.useDocuments.addEventListener('click', () => {
+  studySourceMode = 'documents';
+  selectedPassages = [];
+  selectedPassageSources = [];
+  studyElements.passageList.replaceChildren();
+  studyElements.passagePicker.hidden = true;
+  studyElements.documentPicker.hidden = false;
+  showStudyFeedback(studyElements.feedback, '已切换为按文档选择来源。');
+});
 window.addEventListener('collectionchange', (event) => {
   studyCollection = event.detail?.collection || studyElements.collection.value || 'default';
   currentDeck = null;
   practiceSession = null;
+  studySourceMode = 'documents';
+  selectedPassages = [];
+  selectedPassageSources = [];
+  studyElements.passagePicker.hidden = true;
+  studyElements.documentPicker.hidden = false;
   studyElements.deckView.hidden = true;
   studyElements.createView.hidden = false;
   refreshStudySources();

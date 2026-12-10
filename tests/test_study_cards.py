@@ -2,6 +2,8 @@ import csv
 import io
 import sqlite3
 
+import pytest
+
 from local_rag.ingest import import_path
 from local_rag.storage import Collection
 from rag_workbench import study_cards
@@ -48,6 +50,39 @@ def test_deck_and_card_edits_survive_reopening_the_database(tmp_path, monkeypatc
     reopened_after_delete = study_cards.get_deck(collection, deck["id"])
     assert reopened_after_delete is not None
     assert reopened_after_delete["cards"] == []
+
+
+def test_selected_passage_creates_a_deck_with_a_persistent_source_link(tmp_path, monkeypatch):
+    source_path = tmp_path / "plants.md"
+    source_path.write_text("Plants use sunlight to make sugars through photosynthesis.", encoding="utf-8")
+    database = Collection(tmp_path / "collection.sqlite3")
+    database.create_collection("biology")
+    collection = database.for_collection("biology")
+    import_path(collection, source_path)
+    passage = collection.document_passages(collection.documents()[0]["id"])[0]
+    received = {}
+
+    def generated(topic, passages, count):
+        received.update(topic=topic, passages=passages, count=count)
+        return [{"question": "What powers photosynthesis?", "answer": "Sunlight.", "passages": passages}]
+
+    monkeypatch.setattr(study_cards, "_model_cards", generated)
+    deck = study_cards.create_deck_from_passages(
+        collection, "  photosynthesis  ", [passage.id, passage.id], count=1
+    )
+
+    assert received == {"topic": "photosynthesis", "passages": [passage], "count": 1}
+    source = deck["cards"][0]["sources"][0]
+    assert source["id"] == passage.id
+    assert source["url"] == f"/source/{passage.id}?collection=biology"
+    assert study_cards.get_deck(collection, deck["id"])["cards"][0]["sources"][0]["id"] == passage.id
+
+    database.create_collection("other")
+    other = database.for_collection("other")
+    import_path(other, source_path)
+    foreign_passage = other.document_passages(other.documents()[0]["id"])[0]
+    with pytest.raises(ValueError, match="not found in collection 'biology'"):
+        study_cards.create_deck_from_passages(collection, "photosynthesis", [foreign_passage.id])
 
 
 def test_legacy_deck_database_migrates_for_practice_statuses(tmp_path):

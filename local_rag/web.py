@@ -224,7 +224,8 @@ class BatchQuestionRerunRequest(BaseModel):
 class StudyCardsRequest(BaseModel):
     collection: str = "default"
     topic: str
-    documents: list[int]
+    documents: list[StrictInt] | None = None
+    passages: list[StrictInt] = Field(default_factory=list)
     count: int = 8
 
 
@@ -1934,9 +1935,20 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     @app.post("/api/study-cards")
     def create_study_card_deck(request: StudyCardsRequest) -> dict[str, object]:
-        from rag_workbench.study_cards import create_deck
+        from rag_workbench.study_cards import create_deck, create_deck_from_passages
 
         try:
+            if request.passages:
+                if request.documents:
+                    raise HTTPException(status_code=400, detail="请只选择文档或引用片段中的一种来源。")
+                return create_deck_from_passages(
+                    get_collection(request.collection),
+                    request.topic,
+                    request.passages,
+                    count=request.count,
+                )
+            if not request.documents:
+                raise HTTPException(status_code=400, detail="请选择至少一份文档或一个引用片段。")
             return create_deck(
                 get_collection(request.collection),
                 request.topic,

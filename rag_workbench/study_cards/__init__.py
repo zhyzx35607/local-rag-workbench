@@ -262,6 +262,40 @@ def create_deck(
     passages = _card_candidates(collection, topic, selected_documents, count)
     if not passages:
         raise ValueError("No matching source passages were found for that topic")
+    return _save_deck(collection, topic, passages, count)
+
+
+def create_deck_from_passages(
+    collection: Collection,
+    topic: str,
+    passage_ids: list[int],
+    *,
+    count: int = 8,
+) -> dict[str, Any]:
+    """Create a study deck using only explicitly selected source passages."""
+    topic = topic.strip()
+    if not topic or len(topic) > 500:
+        raise ValueError("Enter a topic of 500 characters or fewer")
+    passage_ids = list(dict.fromkeys(passage_ids))
+    if not passage_ids:
+        raise ValueError("Select at least one source passage")
+    if count < 1 or count > 20:
+        raise ValueError("Card count must be between 1 and 20")
+
+    passages = []
+    for passage_id in passage_ids:
+        passage = collection.passage(passage_id)
+        if passage is None:
+            raise ValueError(
+                f"Passage {passage_id} was not found in collection '{collection.collection_name}'"
+            )
+        passages.append(passage)
+    return _save_deck(collection, topic, passages, count)
+
+
+def _save_deck(
+    collection: Collection, topic: str, passages: list[Passage], count: int
+) -> dict[str, Any]:
     generated = _model_cards(topic, passages, count)
 
     deck_id = uuid.uuid4().hex

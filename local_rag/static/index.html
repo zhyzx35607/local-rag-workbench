@@ -280,7 +280,14 @@
                 </select>
               </label>
             </div>
-            <div class="study-card-source-picker">
+            <section id="study-card-passage-picker" class="study-card-passage-picker" aria-labelledby="study-card-passage-title" hidden>
+              <div class="faq-subheading">
+                <h3 id="study-card-passage-title">根据所选引用生成</h3>
+                <button id="study-card-use-documents" class="text-button" type="button">改选文档</button>
+              </div>
+              <div id="study-card-passage-list" class="study-card-passage-list" aria-live="polite"></div>
+            </section>
+            <div id="study-card-document-picker" class="study-card-source-picker">
               <div class="faq-subheading">
                 <h3>选择来源资料</h3>
                 <button id="study-card-refresh-sources" class="text-button" type="button">刷新</button>
@@ -317,6 +324,12 @@
             <div class="study-card-deck-actions">
               <button id="study-card-back" class="button button-outline" type="button">全部卡组</button>
               <button id="study-card-start-practice" class="button button-green" type="button">练习卡组</button>
+              <label class="study-card-filter" for="study-card-filter">筛选
+                <select id="study-card-filter" aria-label="筛选卡片">
+                  <option value="all">全部卡片</option>
+                  <option value="review">待复习（未掌握）</option>
+                </select>
+              </label>
               <button id="study-card-export-tsv" class="button button-outline" type="button">导出 Anki TSV</button>
               <button id="study-card-export-markdown" class="button button-outline" type="button">导出 Markdown</button>
             </div>
