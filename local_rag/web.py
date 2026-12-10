@@ -286,11 +286,26 @@ class AnnotationUpdateRequest(BaseModel):
     note: str = Field(min_length=1, max_length=10000)
 
 
+class OfflineBundleExportRequest(BaseModel):
+    """离线阅读包导出参数。路径均指向运行服务的本机。"""
+
+    output: str | None = None
+    title: str | None = None
+    archive: str | None = None
+
+
 def database_path() -> str:
     configured = os.environ.get("LOCAL_RAG_DB")
     if configured:
         return str(Path(configured).expanduser())
     return str(Path.home() / ".local" / "share" / "local-rag" / "collection.sqlite3")
+
+
+def offline_bundle_path(collection_name: str) -> Path:
+    """返回资料集默认的离线包目录。"""
+    safe_name = "".join(character if character.isalnum() or character in "-_" else "_" for character in collection_name)
+    safe_name = safe_name.strip("._") or "default"
+    return Path.home() / ".local" / "share" / "local-rag" / "offline-bundles" / safe_name
 
 
 def create_app(db_path: str | Path | None = None) -> FastAPI:
@@ -309,6 +324,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     app.state.collection = collection
     app.state.table_uploads = {}
     app.state.table_results = {}
+    offline_bundle_results: dict[str, dict[str, object]] = {}
 
     def get_collection(name: str) -> Collection:
         try:
@@ -489,6 +505,112 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @app.get("/api/collections")
     def collections() -> dict[str, object]:
         return {"collections": collection.list_collections()}
+
+    @app.get("/api/collections/{name}/offline-bundle/preview")
+    def preview_collection_offline_bundle(name: str) -> dict[str, object]:
+        """预览资料集将包含的文档、问答引用和外部链接。"""
+        from rag_workbench.offline_knowledge_bundle import preview_offline_bundle
+
+        try:
+            return preview_offline_bundle(get_collection(name))
+        except (OSError, ValueError, RuntimeError) as error:
+            raise HTTPException(status_code=400, detail=f"无法预览离线阅读包：{error}") from error
+
+    @app.post("/api/collections/{name}/offline-bundle")
+    def create_collection_offline_bundle(
+        name: str, request: OfflineBundleExportRequest
+    ) -> dict[str, object]:
+        """生成可直接打开的离线站点及其 ZIP 压缩包。"""
+        from rag_workbench.offline_knowledge_bundle import export_offline_bundle
+
+        output = Path(request.output).expanduser() if request.output else offline_bundle_path(name)
+        try:
+            result = export_offline_bundle(
+                get_collection(name),
+                output,
+                title=request.title,
+                archive=Path(request.archive).expanduser() if request.archive else None,
+            )
+        except (OSError, ValueError, RuntimeError) as error:
+            raise HTTPException(status_code=400, detail=f"无法导出离线阅读包：{error}") from error
+        offline_bundle_results[name] = result
+        response = dict(result)
+        response["download_url"] = f"/api/collections/{quote(name, safe='')}/offline-bundle/download"
+        response["entrypoint_url"] = (
+            f"/api/collections/{quote(name, safe='')}/offline-bundle/site/index.html"
+        )
+        response["archive_url"] = response["download_url"] + "?kind=archive"
+        return response
+
+    def offline_bundle_result(name: str) -> dict[str, object] | None:
+        result = offline_bundle_results.get(name)
+        if result is not None:
+            return result
+        output = offline_bundle_path(name)
+        entrypoint = output / "index.html"
+        archive = output.with_suffix(".zip")
+        if not entrypoint.is_file() or not archive.is_file():
+            return None
+        return {
+            "output": str(output),
+            "entrypoint": str(entrypoint),
+            "archive": str(archive),
+        }
+
+    @app.get("/api/collections/{name}/offline-bundle/site/{asset_path:path}")
+    def browse_collection_offline_bundle(name: str, asset_path: str) -> FileResponse:
+        """通过应用临时浏览最近生成的离线站点，保持相对资源路径可用。"""
+        result = offline_bundle_result(name)
+        if result is None:
+            raise HTTPException(status_code=404, detail="请先导出此资料集的离线阅读包。")
+        output = Path(str(result.get("output", ""))).expanduser().resolve()
+        requested = (output / asset_path).resolve()
+        try:
+            requested.relative_to(output)
+        except ValueError as error:
+            raise HTTPException(status_code=404, detail="未找到离线阅读站点文件。") from error
+        if not requested.is_file():
+            raise HTTPException(status_code=404, detail="未找到离线阅读站点文件。")
+        return FileResponse(requested)
+
+    @app.get("/api/collections/{name}/offline-bundle/download")
+    def download_collection_offline_bundle(
+        name: str,
+        kind: str = Query(default="archive"),
+        path: str | None = Query(default=None),
+    ) -> FileResponse:
+        """下载最近一次导出的入口文件或压缩包。"""
+        result = offline_bundle_result(name)
+        if result is None:
+            raise HTTPException(status_code=404, detail="请先导出此资料集的离线阅读包。")
+        if path:
+            requested = Path(path).expanduser().resolve()
+            candidates = {
+                Path(str(result.get("archive"))).expanduser().resolve(): "archive",
+                Path(str(result.get("entrypoint"))).expanduser().resolve(): "entrypoint",
+            }
+            kind = candidates.get(requested, "")
+        if kind not in {"archive", "entrypoint"}:
+            raise HTTPException(status_code=400, detail="下载类型必须是 archive 或 entrypoint。")
+        value = result.get(kind)
+        if not value:
+            raise HTTPException(status_code=404, detail="导出结果中没有可下载的文件。")
+        file_path = Path(str(value)).expanduser()
+        if not file_path.is_file():
+            raise HTTPException(status_code=404, detail="离线包文件已不存在，请重新导出。")
+        if kind == "archive":
+            return FileResponse(
+                file_path,
+                media_type="application/zip",
+                filename=file_path.name,
+                content_disposition_type="attachment",
+            )
+        return FileResponse(
+            file_path,
+            media_type="text/html; charset=utf-8",
+            filename=file_path.name,
+            content_disposition_type="inline",
+        )
 
     @app.post("/api/collections")
     def create_collection(request: CollectionRequest) -> dict[str, object]:

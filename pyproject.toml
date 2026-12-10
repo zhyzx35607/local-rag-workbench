@@ -56,4 +56,5 @@ include = [
   "local_rag/demo_documents/*.txt",
   "local_rag/static/**",
   "rag_workbench/**/*.py",
+  "rag_workbench/offline_knowledge_bundle/**",
 ]

@@ -625,6 +625,20 @@
           <span id="document-catalog-count" class="document-catalog-count" aria-live="polite"></span>
           <button id="export-document-catalog-button" class="button button-outline" type="button" disabled>导出资料目录</button>
         </div>
+        <section class="offline-bundle-tools" aria-labelledby="offline-bundle-title">
+          <div class="offline-bundle-copy">
+            <h3 id="offline-bundle-title">离线阅读包</h3>
+            <p>打包当前资料集的原文、已保存问答和引用，可下载压缩包后在浏览器中离线阅读。</p>
+          </div>
+          <div class="offline-bundle-actions">
+            <button id="offline-bundle-preview-button" class="button button-outline" type="button" disabled>预览内容</button>
+            <button id="offline-bundle-export-button" class="button button-green" type="button" disabled>生成离线包</button>
+            <a id="offline-bundle-entrypoint-link" class="button button-outline" href="#" target="_blank" rel="noopener" hidden>打开阅读站点</a>
+            <a id="offline-bundle-archive-link" class="button button-outline" href="#" hidden>下载 ZIP</a>
+          </div>
+          <p id="offline-bundle-feedback" class="offline-bundle-feedback" role="status" aria-live="polite"></p>
+          <div id="offline-bundle-preview" class="offline-bundle-preview" hidden></div>
+        </section>
         <div id="document-list" class="document-list" aria-live="polite">
           <div class="empty-state document-empty"><p>正在加载文档</p><span>已索引的文件会显示在这里。</span></div>
         </div>

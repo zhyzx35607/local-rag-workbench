@@ -33,6 +33,8 @@ _CHINESE_METAVARS = {
     "name": "名称",
     "new_name": "新名称",
     "operation": "操作",
+    "output": "输出目录",
+    "archive": "压缩包路径",
     "out": "输出路径",
     "path": "路径",
     "port": "端口",

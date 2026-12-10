@@ -36,6 +36,12 @@ const elements = {
   documentCatalogSearch: document.querySelector('#document-catalog-search'),
   documentCatalogCount: document.querySelector('#document-catalog-count'),
   exportDocumentCatalogButton: document.querySelector('#export-document-catalog-button'),
+  offlineBundlePreviewButton: document.querySelector('#offline-bundle-preview-button'),
+  offlineBundleExportButton: document.querySelector('#offline-bundle-export-button'),
+  offlineBundleEntrypointLink: document.querySelector('#offline-bundle-entrypoint-link'),
+  offlineBundleArchiveLink: document.querySelector('#offline-bundle-archive-link'),
+  offlineBundleFeedback: document.querySelector('#offline-bundle-feedback'),
+  offlineBundlePreview: document.querySelector('#offline-bundle-preview'),
   refreshDocumentsButton: document.querySelector('#refresh-documents-button'),
   openVersionCompareButton: document.querySelector('#open-version-compare-button'),
   versionComparePicker: document.querySelector('#version-compare-picker'),
@@ -706,6 +712,15 @@ function collectionChanged() {
   elements.filterAfter.value = '';
   elements.filterBefore.value = '';
   loadedDocuments = [];
+  elements.offlineBundlePreviewButton.disabled = true;
+  elements.offlineBundleExportButton.disabled = true;
+  elements.offlineBundleEntrypointLink.hidden = true;
+  elements.offlineBundleArchiveLink.hidden = true;
+  elements.offlineBundleEntrypointLink.removeAttribute('href');
+  elements.offlineBundleArchiveLink.removeAttribute('href');
+  elements.offlineBundlePreview.hidden = true;
+  elements.offlineBundlePreview.replaceChildren();
+  setOfflineBundleFeedback('');
   currentAnswerForExport = null;
   versionCompareMode = false;
   versionOldDocumentId = null;
@@ -1099,6 +1114,98 @@ function updateVersionCompareSelectionUI() {
   });
 }
 
+function setOfflineBundleFeedback(message, kind = '') {
+  elements.offlineBundleFeedback.textContent = message;
+  elements.offlineBundleFeedback.dataset.kind = kind;
+}
+
+function renderOfflineBundlePreview(payload) {
+  const documents = Array.isArray(payload.documents) ? payload.documents : [];
+  const bookmarks = Array.isArray(payload.bookmarks) ? payload.bookmarks : [];
+  const externalLinks = Array.isArray(payload.external_links) ? payload.external_links : [];
+  const summary = node('p', 'offline-bundle-summary',
+    `包含 ${documents.length} 份文档、${bookmarks.length} 条已保存问答`);
+  const documentList = node('ul', 'offline-bundle-preview-list');
+  if (documents.length) {
+    documents.forEach((document) => {
+      const item = node('li', 'offline-bundle-preview-item');
+      const title = node('strong', '', document.title || document.source_name || '未命名文档');
+      const location = node('span', '', `${document.passages?.length || 0} 个原文片段${document.source_available === false ? ' · 原文件不可用，使用已索引正文' : ''}`);
+      item.append(title, location);
+      documentList.append(item);
+    });
+  } else {
+    documentList.append(node('li', '', '当前资料集没有可打包的文档。'));
+  }
+  const bookmarkHeading = node('h4', '', '已保存问答');
+  const bookmarkList = node('ul', 'offline-bundle-preview-list');
+  if (bookmarks.length) {
+    bookmarks.forEach((bookmark) => {
+      const item = node('li', 'offline-bundle-preview-item', bookmark.question || '未命名问题');
+      bookmarkList.append(item);
+    });
+  } else {
+    bookmarkList.append(node('li', '', '没有已保存问答。'));
+  }
+  const externalHeading = node('h4', '', '无法离线访问的外部链接');
+  const externalList = node('ul', 'offline-bundle-preview-list');
+  if (externalLinks.length) {
+    externalLinks.forEach((link) => {
+      const item = node('li', 'offline-bundle-preview-item');
+      const externalUrl = typeof link === 'string' ? link : (link.url || '');
+      const label = node('span', '', typeof link === 'string' ? link : (link.label || externalUrl || '外部链接'));
+      const url = node('code', '', externalUrl);
+      item.append(label, url);
+      externalList.append(item);
+    });
+  } else {
+    externalList.append(node('li', '', '没有检测到外部链接。'));
+  }
+  elements.offlineBundlePreview.replaceChildren(summary, node('h4', '', '文档目录'), documentList, bookmarkHeading, bookmarkList, externalHeading, externalList);
+  elements.offlineBundlePreview.hidden = false;
+}
+
+async function previewOfflineBundle() {
+  elements.offlineBundlePreviewButton.disabled = true;
+  setOfflineBundleFeedback('正在读取离线包内容…');
+  try {
+    const payload = await request(`/api/collections/${encodeURIComponent(currentCollection)}/offline-bundle/preview`);
+    renderOfflineBundlePreview(payload);
+    setOfflineBundleFeedback('预览已更新。');
+  } catch (error) {
+    setOfflineBundleFeedback(error.message, 'error');
+  } finally {
+    elements.offlineBundlePreviewButton.disabled = loadedDocuments.length === 0;
+  }
+}
+
+async function exportOfflineBundle() {
+  setButtonBusy(elements.offlineBundleExportButton, true, '正在生成…');
+  elements.offlineBundlePreviewButton.disabled = true;
+  setOfflineBundleFeedback('正在生成离线阅读站点和 ZIP 压缩包…');
+  try {
+    const payload = await request(`/api/collections/${encodeURIComponent(currentCollection)}/offline-bundle`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const entrypointUrl = payload.entrypoint_url || `${payload.download_url}?kind=entrypoint`;
+    const archiveUrl = payload.archive_url || `${payload.download_url}?kind=archive`;
+    elements.offlineBundleEntrypointLink.href = entrypointUrl;
+    elements.offlineBundleArchiveLink.href = archiveUrl;
+    elements.offlineBundleEntrypointLink.hidden = false;
+    elements.offlineBundleArchiveLink.hidden = false;
+    const entrypointPath = payload.entrypoint ? `入口文件：${payload.entrypoint}。关闭服务后可直接用浏览器打开此文件。` : '关闭服务后可直接用浏览器打开入口文件。';
+    setOfflineBundleFeedback(`已生成 ${payload.document_count ?? loadedDocuments.length} 份文档的离线阅读包。${entrypointPath}`);
+    if (payload.documents || payload.bookmarks) renderOfflineBundlePreview(payload);
+  } catch (error) {
+    setOfflineBundleFeedback(error.message, 'error');
+  } finally {
+    setButtonBusy(elements.offlineBundleExportButton, false, '生成离线包');
+    elements.offlineBundlePreviewButton.disabled = loadedDocuments.length === 0;
+  }
+}
+
 function renderDocumentList(documents) {
   const query = elements.documentCatalogSearch.value.trim().toLocaleLowerCase();
   const matchingDocuments = documents.filter((document) =>
@@ -1107,6 +1214,8 @@ function renderDocumentList(documents) {
     ? `显示 ${matchingDocuments.length}/${documents.length} 份资料`
     : `共 ${documents.length} 份资料`;
   elements.exportDocumentCatalogButton.disabled = documents.length === 0;
+  elements.offlineBundlePreviewButton.disabled = documents.length === 0;
+  elements.offlineBundleExportButton.disabled = documents.length === 0;
   if (!documents.length) {
     showEmpty(elements.documentList, '此知识库空间暂无资料', '选择文件或输入本机路径，将资料导入此空间后即可搜索和提问。');
     updateVersionCompareSelectionUI();
@@ -1242,6 +1351,13 @@ elements.exportDocumentCatalogButton.addEventListener('click', () => {
   document.body.append(link);
   link.click();
   link.remove();
+});
+
+elements.offlineBundlePreviewButton.addEventListener('click', () => {
+  void previewOfflineBundle();
+});
+elements.offlineBundleExportButton.addEventListener('click', () => {
+  void exportOfflineBundle();
 });
 
 function versionStatusLabel(status) {

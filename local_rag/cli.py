@@ -71,6 +71,23 @@ def _parser() -> argparse.ArgumentParser:
     answer_export_parser.add_argument("--answer", type=int, default=1, help="要导出的答案序号，从 1 开始")
     answer_export_parser.add_argument("--out", type=Path, help="Markdown 输出文件；省略时写入标准输出")
 
+    offline_bundle_parser = commands.add_parser(
+        "offline-bundle",
+        aliases=["offline-export"],
+        help="预览或导出离线知识库阅读包",
+    )
+    offline_bundle_commands = offline_bundle_parser.add_subparsers(
+        dest="offline_bundle_command", required=True
+    )
+    offline_bundle_export = offline_bundle_commands.add_parser(
+        "export", help="导出可直接在浏览器打开的离线知识库阅读包"
+    )
+    offline_bundle_export.add_argument("--collection", default="default", help="资料集名称，默认为 default")
+    offline_bundle_export.add_argument("--out", "--output", dest="output", type=Path, help="离线站点输出目录，默认为用户数据目录")
+    offline_bundle_export.add_argument("--archive", type=Path, help="压缩包路径，省略时写入输出目录旁的 ZIP 文件")
+    offline_bundle_export.add_argument("--title", help="离线站点标题")
+    offline_bundle_export.add_argument("--preview", action="store_true", help="只预览内容，不写入文件")
+
     documents_parser = commands.add_parser("documents", help="列出资料集中的资料编号")
     documents_parser.add_argument("--collection", default="default", help="资料集名称，默认为 default")
 
@@ -331,6 +348,39 @@ def main(argv: list[str] | None = None) -> None:
     database = Collection(database_path())
 
     try:
+        if args.command in {"offline-bundle", "offline-export"} and args.offline_bundle_command == "export":
+            from rag_workbench.offline_knowledge_bundle import (
+                export_offline_bundle,
+                preview_offline_bundle,
+            )
+
+            selected = _collection(database, args.collection)
+            if args.preview:
+                print(json.dumps(preview_offline_bundle(selected), ensure_ascii=False, indent=2, default=str))
+                return
+            output = args.output
+            if output is None:
+                safe_name = "".join(
+                    character if character.isalnum() or character in "-_" else "_"
+                    for character in args.collection
+                ).strip("._") or "default"
+                output = Path.home() / ".local" / "share" / "local-rag" / "offline-bundles" / safe_name
+            result = export_offline_bundle(
+                selected,
+                output,
+                title=args.title,
+                archive=args.archive,
+            )
+            print(f"已生成离线阅读包入口：{result['entrypoint']}")
+            if result.get("archive"):
+                print(f"压缩包：{result['archive']}")
+            print(
+                f"包含 {len(result.get('documents', []))} 份文档、"
+                f"{len(result.get('bookmarks', []))} 条已保存问答引用。"
+            )
+            if result.get("external_links"):
+                print(f"有 {len(result['external_links'])} 个外部链接无法离线访问。")
+            return
         if args.command == "serve":
             if args.demo:
                 seeded = seed_demo(database)

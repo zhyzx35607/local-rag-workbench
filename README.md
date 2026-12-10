@@ -121,6 +121,45 @@ uv run rag-workbench serve
 
 导出的 HTML 可直接用浏览器离线打开，标题筛选及已保存的摘要和来源信息无需启动工作台。来源链接指向导出时的工作台地址，只有该地址可访问时才能打开原文。运行 `uv run python scripts/smoke_library_catalog.py` 可用仓库示例资料实测空间切换、标题筛选、来源查看、HTML 下载，以及停止工作台后的离线打开和筛选。
 
+## 导出离线知识库包
+
+离线知识库包把一个资料集整理成可直接分享的静态阅读站点。包内包含文档目录、文档全文、中文全文搜索、原文段落或 PDF 页码定位，以及已经保存的问答和引用摘录。导出完成后不需要再次上传资料，也不需要启动 RAG 服务。解压后打开 `index.html` 即可浏览和搜索。原文链接会优先指向包内文件，导出记录中无法离线访问的外部链接会标注为“需要联网”。
+
+先准备一个包含 PDF、Markdown 和已保存问答的资料集。网页工作台中切换到目标资料集，在“离线知识库包”卡片点击“预览”，确认文档目录、问答和引用均已显示，再点击“导出离线包”。导出完成后点击“下载”，保存 `.zip` 文件。预览使用与导出相同的数据，可在下载前检查文件数量和外部链接提示。
+
+也可以通过命令行导出。`--out` 指定静态站点目录，`--archive` 指定可分享的 ZIP 文件路径。使用 `--preview` 可以只查看将要打包的文档和问答：
+
+```sh
+rag-workbench offline-bundle export \
+  --collection answer-demo \
+  --out build/answer-demo-offline \
+  --archive build/answer-demo-offline.zip
+```
+
+导出前可先查看预览数据：
+
+```sh
+rag-workbench offline-bundle export --collection answer-demo --preview
+```
+
+需要单独查看静态站点时解压压缩包，并直接打开入口文件：
+
+```sh
+unzip build/answer-demo-offline.zip -d build/answer-demo-offline
+open build/answer-demo-offline/index.html       # macOS
+# xdg-open build/answer-demo-offline/index.html # Linux
+```
+
+站点顶部的搜索框支持中文关键词，结果会显示文档标题、命中文本和页码或段落位置。点击结果中的“查看原文”可在包内阅读器打开对应位置。问答区保留保存时的问题、回答、引用页码或段落和原文链接。链接旁的“需要联网”提示表示目标只存在于导出时的工作台或外部网站，离线状态下无法打开，但引用摘录仍可阅读。
+
+使用仓库的真实样例可以验证完整流程。该流程导入 PDF、Markdown，保存一条问答，导出 ZIP，关闭工作台后在浏览器中打开 `index.html`，并检查中文搜索、文档定位、引用展示和压缩包内容：
+
+```sh
+uv run python scripts/smoke_offline_knowledge_bundle.py
+```
+
+冒烟脚本会在临时数据库和目录中运行，不会修改默认资料集。若要手动验收，先运行 `uv run rag-workbench serve --no-browser`，完成网页导出后停止该进程，再使用浏览器的离线模式打开解压后的入口文件。分享压缩包时请一并保留其中的 `index.html`、`assets/`、`documents/` 和 `data/` 文件，直接压缩导出目录即可。
+
 ## 文档问答与检索
 
 命令行可以对默认集合导入、检索和提问：
