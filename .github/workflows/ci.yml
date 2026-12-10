@@ -65,6 +65,8 @@ jobs:
         run: uv run --no-sync python scripts/smoke-answer-doc-export.py
       - name: 验收问答笔记、重启搜索和来源跳转
         run: uv run --no-sync python scripts/smoke_answer_bookmarks.py
+      - name: 验收阅读原文时选段提问和原文回跳
+        run: uv run --no-sync python scripts/smoke_inline_document_ask.py
       - name: 检查学习卡创建帮助
         run: uv run --no-sync rag-workbench study create --help
       - name: 检查多来源比较帮助

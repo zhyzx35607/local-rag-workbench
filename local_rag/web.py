@@ -20,6 +20,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .answer import answer_question
+from rag_workbench.inline_document_ask import verify_selection
+from rag_workbench.inline_document_ask.core import selection_source_url
 from .document_compare import compare_documents
 from rag_workbench.document_compare import compare_document_versions
 from .ingest import import_path, ocr_status
@@ -82,6 +84,8 @@ class MoveDocumentRequest(BaseModel):
 class AskRequest(BaseModel):
     question: str
     collection: str = "default"
+    selected_text: str | None = Field(default=None, max_length=8000)
+    selected_passage_id: int | None = None
     file: str | None = None
     file_type: str | None = None
     modified_after: str | None = None
@@ -1306,10 +1310,25 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         if len(question) > 2000:
             raise HTTPException(status_code=400, detail="问题过长。")
         selected = get_collection(request.collection)
+        try:
+            selection = verify_selection(
+                selected, request.selected_text, request.selected_passage_id
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
         result = answer_question(
             selected, question, file=request.file, file_type=request.file_type,
             modified_after=request.modified_after, modified_before=request.modified_before,
+            selected_text=selection[1] if selection else None,
+            selected_passage=selection[0] if selection else None,
         )
+        if selection:
+            passage, text = selection
+            result["selection"] = {
+                "text": text,
+                "passage_id": passage.id,
+                "source_url": selection_source_url(passage),
+            }
         return result
 
     @app.post("/api/knowledge-base-compare")
@@ -2094,7 +2113,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "document.querySelector('#source-page-view').hidden=text;"
                 "document.querySelector('#source-text-view').hidden=!text;"
                 "document.querySelectorAll('[data-source-view]').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));"
-                "}));</script>"
+                "}));"
+                "if(location.hash==='#annotation-source-text')document.querySelector('[data-source-view=text]').click();"
+                "</script>"
                 if passage.file_type == "pdf" and passage.page else transcript_view
             )
             + f"<script>window.sourceAnnotationContext={annotation_context};</script>"

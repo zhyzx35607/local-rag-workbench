@@ -8,7 +8,7 @@ import os
 import re
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .storage import Collection, Passage, _query_terms, passage_json
 
@@ -111,10 +111,24 @@ def _chat_completion(config: GenerationConfig, messages: list[dict[str, str]]) -
     return content.strip()
 
 
-def _generation_request(config: GenerationConfig, question: str, passages: list[Passage]) -> str:
+def _generation_request(
+    config: GenerationConfig,
+    question: str,
+    passages: list[Passage],
+    *,
+    prioritize_first_source: bool = False,
+) -> str:
     context = "\n\n".join(
-        f"[{index}] {passage.title} ({passage.location})\n{passage.content}"
+        f"[{index}] {passage.title} ({passage.location})"
+        f"{' — 用户选中的原文，请优先依据这段回答' if index == 1 and prioritize_first_source else ''}\n"
+        f"{passage.content}"
         for index, passage in enumerate(passages, start=1)
+    )
+    priority_note = (
+        " The user selected source [1] while reading. Prioritize that passage; "
+        "use other supplied sources only to clarify or add relevant detail."
+        if prioritize_first_source
+        else ""
     )
     messages = [
         {
@@ -122,6 +136,7 @@ def _generation_request(config: GenerationConfig, question: str, passages: list[
             "content": (
                 "Answer the user's question using only the supplied local sources. "
                 "Cite supporting sources with their bracketed numbers, such as [1]. "
+                f"{priority_note} "
                 "If the sources do not contain the answer, say so."
             ),
         },
@@ -139,6 +154,8 @@ def answer_question(
     file_type: str | None = None,
     modified_after: str | None = None,
     modified_before: str | None = None,
+    selected_text: str | None = None,
+    selected_passage: Passage | None = None,
 ) -> dict[str, object]:
     passages = collection.search(
         question,
@@ -148,6 +165,17 @@ def answer_question(
         modified_after=modified_after,
         modified_before=modified_before,
     )
+    selected_text = selected_text.strip() if selected_text else ""
+    context_passages = passages
+    if selected_text and selected_passage is not None:
+        # Keep the verified passage as citation [1], while giving the model and
+        # extractive fallback the precise text the reader asked about.
+        context_passages = [replace(selected_passage, content=selected_text)] + [
+            passage for passage in passages if passage.id != selected_passage.id
+        ]
+        passages = [selected_passage] + [
+            passage for passage in passages if passage.id != selected_passage.id
+        ]
     sources = []
     for passage in passages:
         source = passage_json(passage)
@@ -155,7 +183,7 @@ def answer_question(
             passage.content.encode("utf-8")
         ).hexdigest()
         sources.append(source)
-    if not passages:
+    if not context_passages:
         return {
             "answer": "I couldn't find a matching passage. Import documents or try different words.",
             "mode": "extractive",
@@ -165,20 +193,29 @@ def answer_question(
     config = generation_config()
     if config:
         try:
+            if selected_text and selected_passage is not None:
+                answer = _generation_request(
+                    config,
+                    question,
+                    context_passages,
+                    prioritize_first_source=True,
+                )
+            else:
+                answer = _generation_request(config, question, context_passages)
             return {
-                "answer": _generation_request(config, question, passages),
+                "answer": answer,
                 "mode": "llm",
                 "sources": sources,
             }
         except RuntimeError as error:
             return {
-                "answer": _extractive_answer(question, passages),
+                "answer": _extractive_answer(question, context_passages),
                 "mode": "extractive",
                 "sources": sources,
                 "notice": f"Generation failed, so this is an extractive answer. {error}",
             }
     return {
-        "answer": _extractive_answer(question, passages),
+        "answer": _extractive_answer(question, context_passages),
         "mode": "extractive",
         "sources": sources,
     }

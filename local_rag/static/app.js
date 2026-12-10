@@ -154,6 +154,14 @@ let availableCollections = [];
 let selectedKnowledgeBases = new Set();
 let currentComparisonMatrix = null;
 let currentAnswerForExport = null;
+const inlineAskParameters = new URLSearchParams(window.location.search);
+let inlineSelection = (() => {
+  const text = inlineAskParameters.get('selected_text') || '';
+  const passageId = Number(inlineAskParameters.get('selected_passage_id'));
+  return text && Number.isInteger(passageId) && passageId > 0
+    ? { text, passage_id: passageId }
+    : null;
+})();
 let comparisonBusy = false;
 let comparisonMatrixOpenRequest = 0;
 let comparisonMatrixListRequest = 0;
@@ -197,6 +205,50 @@ function setButtonBusy(button, busy, label) {
   button.disabled = busy;
   const text = button.querySelector('span') || button;
   if (label) text.textContent = label;
+}
+
+function renderInlineSelection() {
+  const existing = document.querySelector('#inline-ask-selection');
+  if (!inlineSelection) {
+    existing?.remove();
+    return;
+  }
+  const panel = existing || node('section', 'inline-ask-selection');
+  panel.id = 'inline-ask-selection';
+  panel.setAttribute('aria-label', '本次提问选中的原文');
+  panel.replaceChildren(
+    node('strong', '', '本次提问将围绕这段原文'),
+    node('blockquote', 'inline-ask-quote', inlineSelection.text),
+  );
+  const clear = node('button', 'button button-outline inline-ask-clear', '清除选段');
+  clear.type = 'button';
+  clear.addEventListener('click', () => {
+    inlineSelection = null;
+    for (const key of ['selected_text', 'selected_passage_id', 'source_url']) {
+      inlineAskParameters.delete(key);
+    }
+    const query = inlineAskParameters.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+    renderInlineSelection();
+  });
+  panel.append(clear);
+  elements.askForm.prepend(panel);
+}
+
+function renderAnswerSelection(selection) {
+  if (!selection?.text) return null;
+  const panel = node('section', 'answer-selection');
+  panel.setAttribute('aria-label', '本次提问选中的原文');
+  panel.append(
+    node('h3', 'answer-selection-title', '本次问题选中的原文'),
+    node('blockquote', 'answer-selection-quote', selection.text),
+  );
+  if (typeof selection.source_url === 'string' && selection.source_url.startsWith('/source/')) {
+    const link = node('a', 'answer-selection-back', '返回原文');
+    link.href = selection.source_url;
+    panel.append(link);
+  }
+  return panel;
 }
 
 function formatLocation(location) {
@@ -2074,7 +2126,14 @@ elements.askForm.addEventListener('submit', async (event) => {
     const answer = await request('/api/ask', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question, ...answerFilters(collection) }),
+      body: JSON.stringify({
+        question,
+        ...answerFilters(collection),
+        ...(inlineSelection ? {
+          selected_text: inlineSelection.text,
+          selected_passage_id: inlineSelection.passage_id,
+        } : {}),
+      }),
     });
     if (collection !== currentCollection || revision !== collectionRevision || requestVersion !== askRequestVersion) return;
     const content = document.createElement('div');
@@ -2083,6 +2142,8 @@ elements.askForm.addEventListener('submit', async (event) => {
     const badge = node('span', 'answer-mode', modeLabel);
     badge.dataset.mode = mode;
     content.append(badge);
+    const selectedText = renderAnswerSelection(answer.selection);
+    if (selectedText) content.append(selectedText);
     if (answer.notice) content.append(node('p', 'answer-notice', answer.notice));
     content.append(node('p', 'answer-text', answer.answer || '没有返回答案。'));
     const sources = answer.sources || [];
@@ -2423,6 +2484,7 @@ elements.batchExportActions.addEventListener('click', (event) => {
 });
 
 async function initializeWorkspace() {
+  renderInlineSelection();
   ['价格', '部署方式', '服务期限'].forEach((dimension) => addComparisonDimension(dimension));
   await refreshCollections();
   collectionChanged();

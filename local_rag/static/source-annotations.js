@@ -353,6 +353,13 @@
     const select = node('button', 'button button-green', '批注选中文字');
     select.type = 'button';
     select.id = 'annotation-add-selection';
+    const ask = node('button', 'button button-outline source-inline-ask', '针对这段提问');
+    ask.type = 'button';
+    ask.id = 'source-inline-ask';
+    ask.disabled = true;
+    ask.setAttribute('aria-describedby', 'source-inline-ask-hint');
+    const askHint = node('p', 'source-inline-ask-hint', '先在上方原文中选中一段文字，再针对它提问。');
+    askHint.id = 'source-inline-ask-hint';
     const editor = node('form', 'annotation-editor');
     const editorHeading = node('h3', '', '批注选中文字');
     editorHeading.id = 'annotation-editor-title';
@@ -376,7 +383,7 @@
     feedbackBox.hidden = true;
     const listHeading = node('h3', '', '此处的批注');
     const list = node('div', 'annotation-list');
-    section.append(heading, select, editor, feedbackBox, listHeading, list);
+    section.append(heading, select, ask, askHint, editor, feedbackBox, listHeading, list);
     sourceText.closest('.source-page-workspace').append(section);
 
     readerEditor = editor;
@@ -391,6 +398,31 @@
       editor.querySelector('.annotation-selection-quote').textContent = selectedRange.quote;
       showReaderEditor();
       feedback(readerFeedback, '已记录所选原文位置。');
+    });
+    document.addEventListener('selectionchange', () => {
+      const selected = selectedOffsets();
+      ask.disabled = !selected;
+      askHint.textContent = selected
+        ? `已选中 ${selected.quote.length} 个字符，可以开始提问。`
+        : '先在上方原文中选中一段文字，再针对它提问。';
+    });
+    ask.addEventListener('mousedown', (event) => event.preventDefault());
+    ask.addEventListener('click', () => {
+      const selected = selectedOffsets();
+      if (!selected) {
+        feedback(readerFeedback, '请先在原文摘录中选择要提问的文字。', 'error');
+        return;
+      }
+      const passageId = sourceText.dataset.passageId;
+      const collection = sourceText.dataset.collection || currentCollection;
+      const sourceUrl = `/source/${encodeURIComponent(passageId)}?collection=${encodeURIComponent(collection)}`;
+      const parameters = new URLSearchParams({
+        collection,
+        selected_text: selected.quote,
+        selected_passage_id: passageId,
+        source_url: sourceUrl,
+      });
+      window.location.assign(`/?${parameters}`);
     });
     editor.addEventListener('submit', async (event) => {
       event.preventDefault();
