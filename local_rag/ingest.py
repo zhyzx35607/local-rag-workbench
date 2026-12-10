@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-import importlib
 import re
-import shutil
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,21 +11,18 @@ from pathlib import Path
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
+from rag_workbench import scanned_pdf_import
+
 from .storage import Collection
 
 SUPPORTED_SUFFIXES = {".pdf", ".md", ".markdown", ".txt"}
 MAX_PASSAGE_CHARS = 1200
 OVERLAP_CHARS = 160
-_CJK = r"\u3400-\u9fff"
-
-
-def _normalize_ocr_text(text: str) -> str:
-    """Remove OCR-inserted spaces inside Chinese and mixed-script identifiers."""
-    return re.sub(
-        rf"(?<=[{_CJK}])\s+(?=[{_CJK}0-9A-Za-z])|(?<=[0-9A-Za-z])\s+(?=[{_CJK}])",
-        "",
-        text,
-    )
+_normalize_ocr_text = scanned_pdf_import.normalize_ocr_text
+_ocr_modules = scanned_pdf_import.load_ocr_modules
+_ocr_languages = scanned_pdf_import.ocr_languages
+_ocr_pdf_page = scanned_pdf_import.recognize_pdf_page
+ocr_status = scanned_pdf_import.ocr_status
 
 
 def _split_text(text: str) -> list[tuple[str, int]]:
@@ -114,102 +109,6 @@ def _markdown_passages(text: str) -> list[tuple[str, str]]:
 
 
 PassageInput = tuple[str, str] | tuple[str, str, int, dict[str, float] | None]
-
-
-def _ocr_modules():
-    """Load optional OCR libraries only when a caller explicitly enables OCR."""
-    try:
-        pytesseract = importlib.import_module("pytesseract")
-        pdfium = importlib.import_module("pypdfium2")
-    except ImportError as error:
-        raise ValueError(
-            "缺少 OCR 可选 Python 依赖。请在项目目录运行 `uv sync --extra ocr`，或运行 "
-            "`python -m pip install '.[ocr]'`，然后安装 Tesseract OCR。"
-        ) from error
-
-    executable = pytesseract.pytesseract.tesseract_cmd
-    if not shutil.which(executable):
-        raise ValueError(
-            "找不到 Tesseract OCR 程序。Debian 或 Ubuntu 可运行 `sudo apt install "
-            "tesseract-ocr tesseract-ocr-chi-sim`；macOS 可运行 `brew install "
-            "tesseract tesseract-lang`；Windows 请安装 Tesseract OCR 并将程序目录加入 PATH。"
-        )
-    return pytesseract, pdfium
-
-
-def _ocr_languages(pytesseract) -> str:
-    """Require both local language packs so mixed Chinese and English pages work."""
-    try:
-        available = set(pytesseract.get_languages(config=""))
-    except pytesseract.TesseractError as error:
-        raise ValueError(f"无法读取 Tesseract 语言包：{error}") from error
-    missing = {"chi_sim", "eng"} - available
-    if missing:
-        names = {"chi_sim": "简体中文", "eng": "英文"}
-        missing_names = "、".join(names[item] for item in ("chi_sim", "eng") if item in missing)
-        raise ValueError(
-            f"缺少 Tesseract {missing_names}语言包。Debian 或 Ubuntu 可运行 "
-            "`sudo apt install tesseract-ocr-chi-sim tesseract-ocr-eng`；macOS 可运行 "
-            "`brew install tesseract-lang`；Windows 请安装对应的 chi_sim 和 eng "
-            "traineddata，并将其目录设置为 TESSDATA_PREFIX。"
-        )
-    return "chi_sim+eng"
-
-
-def ocr_status() -> dict[str, object]:
-    """Return whether the local OCR runtime is ready and how to install it."""
-    try:
-        pytesseract, _ = _ocr_modules()
-        language = _ocr_languages(pytesseract)
-    except ValueError as error:
-        return {"available": False, "message": str(error)}
-    return {"available": True, "message": f"本地 Tesseract OCR 已就绪（{language}）。"}
-
-
-def _ocr_pdf_page(document, page_index: int, pytesseract, language: str) -> list[tuple[str, dict[str, float]]]:
-    page = document[page_index]
-    image = page.render(scale=2).to_pil()
-    data = pytesseract.image_to_data(image, lang=language, output_type=pytesseract.Output.DICT)
-    groups: dict[tuple[int, int], list[tuple[str, int, int, int, int]]] = {}
-    for index, word in enumerate(data["text"]):
-        word = word.strip()
-        if not word:
-            continue
-        try:
-            confidence = float(data["conf"][index])
-        except (TypeError, ValueError):
-            confidence = -1
-        if confidence < 0:
-            continue
-        key = (int(data["block_num"][index]), int(data["par_num"][index]))
-        groups.setdefault(key, []).append(
-            (
-                word,
-                int(data["left"][index]),
-                int(data["top"][index]),
-                int(data["width"][index]),
-                int(data["height"][index]),
-            )
-        )
-
-    passages: list[tuple[str, dict[str, float]]] = []
-    image_width, image_height = image.size
-    for words in groups.values():
-        text = _normalize_ocr_text(" ".join(word[0] for word in words).strip())
-        if not text:
-            continue
-        left = min(word[1] for word in words)
-        top = min(word[2] for word in words)
-        right = max(word[1] + word[3] for word in words)
-        bottom = max(word[2] + word[4] for word in words)
-        region = {
-            "x": left / image_width,
-            "y": top / image_height,
-            "width": (right - left) / image_width,
-            "height": (bottom - top) / image_height,
-        }
-        passages.append((text, region))
-    return passages
 
 
 def _read_pdf(
