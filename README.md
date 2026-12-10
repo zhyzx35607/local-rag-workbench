@@ -53,6 +53,7 @@ LOCAL_RAG_DB=./obsidian-demo.sqlite uv run rag-workbench serve
 - 在原文中选中文字添加个人批注，随时编辑、删除和搜索，或从问答来源卡片与批注列表返回对应原文。
 - 将单条回答下载为 Markdown 阅读稿或 Word 文档，保留问题、回答、引用来源和可返回原文位置的链接。
 - 在回答页勾选有用引用并导出 Markdown 资料包，按选择收录回答、来源标题、原文片段及回到原文的位置链接。
+- 收藏重要问答，并从知识库首页重新打开完整回答和来源引用；取消收藏不会删除原对话。
 - 将问答连同原问题、原回答、引用来源、知识库和收藏时间保存为知识笔记；可按标题或关键词搜索、重新打开回答、跳回引用原文、编辑主题或删除笔记。
 - 从选定资料整理可编辑术语表，保留别名、释义、原文摘句和来源位置，支持搜索、合并、来源跳转及 Markdown／CSV 导出。
 - 将满意的问答加入可编辑的常见问题手册，保留回答时的原文摘录和来源位置，并导出 Markdown 或可离线阅读的单文件 HTML。
@@ -299,6 +300,28 @@ rag-workbench ask "未拆封商品购买后多少天内可以申请退款？" --
 rag-workbench answer-export answer.json --out answer.md
 ```
 
+### 收藏问答并快速回看
+
+在浏览器工作台切换到目标知识库并提出问题后，可直接在回答结果中收藏或取消收藏。知识库首页的收藏区会列出已收藏的问答；打开收藏项可查看完整回答和引用，点击引用可跳转到对应文档位置。
+
+取消收藏只会移除收藏区中的条目，不会删除原对话或当前回答。此快速收藏与“问答笔记”功能不同；如需编辑主题、添加个人笔记或导出 Markdown，请使用下方的“收藏问答并整理成知识笔记”。
+
+可使用仓库附带的[退款须知](examples/answer_export/退款须知.md)体验：
+
+```sh
+uv run rag-workbench collection add chat-pins-demo examples/answer_export/退款须知.md
+uv run rag-workbench serve
+```
+
+打开 `http://127.0.0.1:8000`，切换到 `chat-pins-demo`，提问“未拆封商品购买后多少天内可以申请退款？”，收藏回答。回到知识库首页收藏区打开该问答，查看完整回答并点击引用核对原文位置；再取消收藏，确认原对话仍可查看。
+
+运行真实浏览器冒烟流程，验证导入、提问、收藏、回看来源及取消收藏：
+
+```sh
+uv run playwright install chromium
+uv run python scripts/smoke_chat_pins.py
+```
+
 ### 收藏问答并整理成知识笔记
 
 在浏览器工作台切换到目标知识库并提出问题。回答结果中的“收藏为笔记”会保存当时的问题、回答、引用摘录和来源位置，同时记录知识库空间与收藏时间；保存后无需再次提问即可继续阅读。可填写主题和个人笔记，便于后续整理。
@@ -532,6 +555,7 @@ uv run python scripts/smoke_comparison_matrices.py --retrieval-only
 uv run python scripts/smoke-study-cards.py
 uv run python scripts/smoke-table-explorer.py
 uv run python scripts/smoke_scanned_pdf.py
+uv run python scripts/smoke_chat_pins.py
 uv run python scripts/check_secrets.py
 uv build
 ```

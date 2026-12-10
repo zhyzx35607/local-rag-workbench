@@ -47,6 +47,7 @@ from rag_workbench.answer_bookmarks import (
     update_bookmark,
 )
 from rag_workbench.answer_notebook import search_bookmarks
+from rag_workbench.chat_pins import create_pin, delete_pin, list_pins
 
 STATIC_DIR = Path(__file__).parent / "static"
 _MAX_KNOWLEDGE_ARCHIVE_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024
@@ -144,6 +145,14 @@ class AnswerBookmarkCreateRequest(BaseModel):
 class AnswerBookmarkUpdateRequest(BaseModel):
     topic: str = Field(default="", max_length=200)
     note: str = Field(default="", max_length=10000)
+
+
+class ChatPinCreateRequest(BaseModel):
+    question: str = Field(max_length=2000)
+    answer: str = Field(max_length=100000)
+    collection: str = "default"
+    mode: str = ""
+    sources: list[dict[str, object]] = Field(default_factory=list)
 
 
 class CompareRequest(BaseModel):
@@ -1654,6 +1663,39 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "bookmarks": bookmarks,
             "topics": topics,
         }
+
+    @app.get("/api/chat-pins")
+    def chat_pins(
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, object]:
+        selected = get_collection(name)
+        return {"collection": selected.collection_name, "pins": list_pins(selected)}
+
+    @app.post("/api/chat-pins")
+    def create_chat_pin(payload: ChatPinCreateRequest) -> dict[str, object]:
+        selected = get_collection(payload.collection)
+        sources = verified_answer_sources(selected, payload.sources)
+        try:
+            pin = create_pin(
+                selected,
+                payload.question,
+                payload.answer,
+                sources,
+                mode=payload.mode,
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return {"pin": pin}
+
+    @app.delete("/api/chat-pins/{pin_id}")
+    def remove_chat_pin(
+        pin_id: int,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, int]:
+        selected = get_collection(name)
+        if not delete_pin(selected, pin_id):
+            raise HTTPException(status_code=404, detail="找不到此收藏问答。")
+        return {"deleted": pin_id}
 
     @app.post("/api/answer-bookmarks")
     def create_answer_bookmark(payload: AnswerBookmarkCreateRequest) -> dict[str, object]:
