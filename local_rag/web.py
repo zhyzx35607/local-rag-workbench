@@ -17,7 +17,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from starlette.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 
 from .answer import answer_question
 from rag_workbench.inline_document_ask import verify_selection
@@ -27,6 +27,7 @@ from rag_workbench.document_compare import compare_document_versions
 from .ingest import import_path, ocr_status
 from .storage import Collection, passage_json
 from rag_workbench.answer_export import render_answer_markdown
+from rag_workbench.source_pack import render_source_pack_markdown
 from rag_workbench.library_catalog import render_catalog_html
 from rag_workbench.knowledge_base_compare import compare_knowledge_bases
 from rag_workbench.source_annotations import (
@@ -112,6 +113,10 @@ class AnswerExportRequest(BaseModel):
     answer: str
     mode: str = ""
     sources: list[dict[str, object]] = Field(default_factory=list)
+
+
+class SourcePackRequest(AnswerExportRequest):
+    source_numbers: list[StrictInt]
 
 
 class AnswerBookmarkCreateRequest(BaseModel):
@@ -1444,6 +1449,26 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             content=markdown,
             media_type="text/markdown",
             headers={"Content-Disposition": 'attachment; filename="answer-note.md"'},
+        )
+
+    @app.post("/api/source-pack")
+    def export_source_pack(payload: SourcePackRequest, http_request: Request) -> Response:
+        _selected, session, base_url = verified_answer_export(payload, http_request)
+        try:
+            markdown = render_source_pack_markdown(
+                session, payload.source_numbers, base_url=base_url
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return Response(
+            content=markdown,
+            media_type="text/markdown; charset=utf-8",
+            headers={
+                "Content-Disposition": (
+                    'attachment; filename="source-pack.md"; '
+                    f"filename*=UTF-8''{quote('引用资料包.md', safe='')}"
+                )
+            },
         )
 
     @app.post("/api/answer-export.docx")

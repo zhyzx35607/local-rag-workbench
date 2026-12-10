@@ -63,6 +63,8 @@ jobs:
         run: uv run --no-sync python scripts/smoke-study-cards.py
       - name: 验收带引用的答案导出
         run: uv run --no-sync python scripts/smoke-answer-export.py
+      - name: 验收引用资料包导出
+        run: uv run --no-sync python scripts/smoke_source_pack.py
       - name: 验收带引用的 Word 回答导出
         run: uv run --no-sync python scripts/smoke-answer-doc-export.py
       - name: 验收问答笔记、重启搜索和来源跳转

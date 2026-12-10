@@ -145,6 +145,8 @@ button { cursor: pointer; }
 .annotation-highlight[id] { box-shadow: 0 0 0 2px #d9c86d; }
 .annotation-unavailable { color: #8b948e; }
 .source-card-with-annotations { display: grid; gap: 7px; }
+.source-pack-selection { display: inline-flex; align-items: center; justify-self: start; gap: 6px; color: #647068; font-size: 10px; cursor: pointer; }
+.source-pack-selection input { accent-color: var(--green); }
 .source-card-annotations:empty { display: none; }
 .annotation-related { padding: 0 10px 8px; border: 1px solid #e7ece7; border-radius: 7px; background: #fbfcfb; }
 .annotation-related h4 { margin: 8px 0 0; color: #77837a; font-size: 9px; }
@@ -726,7 +728,7 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
 .source-card .result-excerpt { margin-top: 6px; }
 .source-open { display: inline-flex; align-items: center; gap: 5px; margin-top: 7px; color: var(--green); font-size: 10px; font-weight: 600; }
 .source-open svg { width: 12px; height: 12px; }
-.answer-export-row { display: flex; align-items: center; gap: 10px; margin-top: 13px; }
+.answer-export-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 13px; }
 .answer-export-button { min-height: 34px; }
 .answer-export-feedback { color: #6f7d73; font-size: 10px; line-height: 1.4; }
 .answer-export-feedback[data-kind="error"] { color: #a74338; }
