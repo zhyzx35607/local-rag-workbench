@@ -1982,84 +1982,94 @@ elements.askForm.addEventListener('submit', async (event) => {
       const sourceList = node('div', 'source-list');
       sourceList.append(...sources.map((source, index) => makeSourceCard(source, true, index + 1, collection, true)));
       content.append(sourceList);
-
-      const answerForExport = {
-        question,
-        collection,
-        answer: answer.answer || '',
-        mode: answer.mode,
-        sources,
-      };
-      currentAnswerForExport = answerForExport;
-      const exportRow = node('div', 'answer-export-row');
-      const exportButton = node('button', 'button button-outline answer-export-button', '下载 Markdown 阅读稿');
-      exportButton.type = 'button';
-      const addToFaqBookButton = node('button', 'button button-outline faq-book-add-button', '加入手册');
-      addToFaqBookButton.type = 'button';
-      const bookmarkButton = node('button', 'button button-outline answer-bookmark-button', '收藏为笔记');
-      bookmarkButton.type = 'button';
-      const bookmarkFeedback = node('span', 'answer-export-feedback answer-bookmark-feedback');
-      bookmarkFeedback.setAttribute('role', 'status');
-      bookmarkButton.addEventListener('click', () => {
-        window.dispatchEvent(new CustomEvent('answerbookmarkadd', {
-          detail: {
-            question, answer: answer.answer || '', mode: answer.mode, sources, collection,
-            button: bookmarkButton, feedback: bookmarkFeedback,
-          },
-        }));
-      });
-      const addToFaqBookFeedback = node('span', 'answer-export-feedback');
-      addToFaqBookFeedback.setAttribute('role', 'status');
-      const exportFeedback = node('span', 'answer-export-feedback');
-      exportFeedback.setAttribute('role', 'status');
-      exportButton.addEventListener('click', async () => {
-        if (currentAnswerForExport !== answerForExport || currentCollection !== collection || exportButton.disabled) return;
-        exportButton.disabled = true;
-        exportButton.textContent = '正在准备阅读稿…';
-        exportFeedback.textContent = '';
-        delete exportFeedback.dataset.kind;
-        try {
-          const response = await fetch('/api/answer-export', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(answerForExport),
-          });
-          if (!response.ok) {
-            const payload = await response.json();
-            throw new Error(payload.detail || `导出失败（${response.status}）`);
-          }
-          const blob = await response.blob();
-          if (currentAnswerForExport !== answerForExport || currentCollection !== collection || revision !== collectionRevision) return;
-          const downloadUrl = URL.createObjectURL(blob);
-          const link = document.createElement('a');
-          const disposition = response.headers.get('Content-Disposition') || '';
-          const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] || 'answer.md';
-          link.href = downloadUrl;
-          link.download = filename;
-          document.body.append(link);
-          link.click();
-          link.remove();
-          window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
-          exportFeedback.textContent = '已下载 Markdown 阅读稿。';
-        } catch (error) {
-          exportFeedback.textContent = error.message;
-          exportFeedback.dataset.kind = 'error';
-        } finally {
-          exportButton.disabled = false;
-          exportButton.textContent = '下载 Markdown 阅读稿';
-        }
-      });
-      addToFaqBookButton.addEventListener('click', () => {
-        window.dispatchEvent(new CustomEvent('faqbookadd', {
-          detail: {
-            question, answer: answer.answer || '', sources, collection,
-            button: addToFaqBookButton, feedback: addToFaqBookFeedback,
-          },
-        }));
-      });
-      exportRow.append(exportButton, bookmarkButton, addToFaqBookButton, bookmarkFeedback, addToFaqBookFeedback, exportFeedback);
-      content.append(exportRow);
     }
+
+    const answerForExport = {
+      question,
+      collection,
+      answer: answer.answer || '',
+      mode: answer.mode,
+      sources,
+    };
+    currentAnswerForExport = answerForExport;
+    const exportRow = node('div', 'answer-export-row');
+    const markdownButton = node('button', 'button button-outline answer-export-button', '下载 Markdown 阅读稿');
+    markdownButton.type = 'button';
+    const docxButton = node('button', 'button button-outline answer-docx-export-button', '下载 Word 文档');
+    docxButton.type = 'button';
+    const addToFaqBookButton = node('button', 'button button-outline faq-book-add-button', '加入手册');
+    addToFaqBookButton.type = 'button';
+    const bookmarkButton = node('button', 'button button-outline answer-bookmark-button', '收藏为笔记');
+    bookmarkButton.type = 'button';
+    const bookmarkFeedback = node('span', 'answer-export-feedback answer-bookmark-feedback');
+    bookmarkFeedback.setAttribute('role', 'status');
+    bookmarkButton.addEventListener('click', () => {
+      window.dispatchEvent(new CustomEvent('answerbookmarkadd', {
+        detail: {
+          question, answer: answer.answer || '', mode: answer.mode, sources, collection,
+          button: bookmarkButton, feedback: bookmarkFeedback,
+        },
+      }));
+    });
+    const addToFaqBookFeedback = node('span', 'answer-export-feedback');
+    addToFaqBookFeedback.setAttribute('role', 'status');
+    const markdownFeedback = node('span', 'answer-export-feedback');
+    markdownFeedback.setAttribute('role', 'status');
+    const docxFeedback = node('span', 'answer-export-feedback');
+    docxFeedback.setAttribute('role', 'status');
+
+    async function downloadAnswer(format, button, feedback) {
+      if (currentAnswerForExport !== answerForExport || currentCollection !== collection || button.disabled) return;
+      const isDocx = format === 'docx';
+      const idleLabel = isDocx ? '下载 Word 文档' : '下载 Markdown 阅读稿';
+      button.disabled = true;
+      button.textContent = isDocx ? '正在生成 Word 文档…' : '正在准备阅读稿…';
+      feedback.textContent = '';
+      delete feedback.dataset.kind;
+      try {
+        const response = await fetch(isDocx ? '/api/answer-export.docx' : '/api/answer-export', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(answerForExport),
+        });
+        if (!response.ok) {
+          const payload = await response.json();
+          throw new Error(payload.detail || `导出失败（${response.status}）`);
+        }
+        const blob = await response.blob();
+        if (currentAnswerForExport !== answerForExport || currentCollection !== collection || revision !== collectionRevision) return;
+        const downloadUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        const disposition = response.headers.get('Content-Disposition') || '';
+        const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] || (isDocx ? 'answer.docx' : 'answer.md');
+        link.href = downloadUrl;
+        link.download = filename;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+        feedback.textContent = isDocx ? '已下载 Word 文档。' : '已下载 Markdown 阅读稿。';
+      } catch (error) {
+        feedback.textContent = error.message;
+        feedback.dataset.kind = 'error';
+      } finally {
+        button.disabled = false;
+        button.textContent = idleLabel;
+      }
+    }
+
+    markdownButton.addEventListener('click', () => downloadAnswer('markdown', markdownButton, markdownFeedback));
+    docxButton.addEventListener('click', () => downloadAnswer('docx', docxButton, docxFeedback));
+    addToFaqBookButton.addEventListener('click', () => {
+      window.dispatchEvent(new CustomEvent('faqbookadd', {
+        detail: {
+          question, answer: answer.answer || '', sources, collection,
+          button: addToFaqBookButton, feedback: addToFaqBookFeedback,
+        },
+      }));
+    });
+    exportRow.append(markdownButton, docxButton, bookmarkButton, addToFaqBookButton, bookmarkFeedback, addToFaqBookFeedback, markdownFeedback, docxFeedback);
+    content.append(exportRow);
     elements.answerArea.replaceChildren(content);
     window.dispatchEvent(new CustomEvent('answerready', {
       detail: {

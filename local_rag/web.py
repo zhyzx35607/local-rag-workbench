@@ -1200,8 +1200,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
 
-    @app.post("/api/answer-export")
-    def export_answer(payload: AnswerExportRequest, http_request: Request) -> Response:
+    def verified_answer_export(
+        payload: AnswerExportRequest, http_request: Request
+    ) -> tuple[Collection, dict[str, object], str]:
         selected = get_collection(payload.collection)
         sources: list[dict[str, object]] = []
         for source in payload.sources:
@@ -1229,23 +1230,40 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             if not str(verified_source["url"]).partition("?")[2]:
                 verified_source["url"] = f"{verified_source['url']}?collection={quote(payload.collection)}"
             sources.append(verified_source)
+        return selected, {
+            "question": payload.question,
+            "collection": selected.collection_name,
+            "answer": payload.answer,
+            "mode": payload.mode,
+            "sources": sources,
+        }, str(http_request.base_url)
+
+    @app.post("/api/answer-export")
+    def export_answer(payload: AnswerExportRequest, http_request: Request) -> Response:
+        selected, session, base_url = verified_answer_export(payload, http_request)
         try:
-            markdown = render_answer_markdown(
-                {
-                    "question": payload.question,
-                    "collection": selected.collection_name,
-                    "answer": payload.answer,
-                    "mode": payload.mode,
-                    "sources": sources,
-                },
-                base_url=str(http_request.base_url),
-            )
+            markdown = render_answer_markdown(session, base_url=base_url)
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
         return Response(
             content=markdown,
             media_type="text/markdown",
             headers={"Content-Disposition": 'attachment; filename="answer-note.md"'},
+        )
+
+    @app.post("/api/answer-export.docx")
+    def export_answer_docx(payload: AnswerExportRequest, http_request: Request) -> Response:
+        from rag_workbench.answer_doc_export import render_answer_docx
+
+        _selected, session, base_url = verified_answer_export(payload, http_request)
+        try:
+            document = render_answer_docx(session, base_url=base_url)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return Response(
+            content=document,
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            headers={"Content-Disposition": 'attachment; filename="answer.docx"'},
         )
 
     @app.get("/api/answer-bookmarks")
