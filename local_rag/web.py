@@ -733,16 +733,43 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 collection=name, page=0, page_total=0,
                 searchable_pages=0, ocr_pages=0,
             )
+        upload_dir = database_file.parent / f"{database_file.name}.uploads" / hashlib.sha256(name.encode()).hexdigest()[:12]
+        uploaded_path = upload_dir / safe_name
+        backup_path = upload_dir / f".upload-{uuid4().hex}.bak"
         try:
-            upload_dir = database_file.parent / f"{database_file.name}.uploads" / hashlib.sha256(name.encode()).hexdigest()[:12]
             upload_dir.mkdir(parents=True, exist_ok=True)
-            uploaded_path = upload_dir / safe_name
+            if uploaded_path.exists():
+                os.replace(uploaded_path, backup_path)
             uploaded_path.write_bytes(content)
         except OSError as error:
+            try:
+                if backup_path.exists():
+                    os.replace(backup_path, uploaded_path)
+            finally:
+                with progress_lock:
+                    progress["active"] = False
+            raise HTTPException(status_code=500, detail="无法保存上传文件。") from error
+
+        def restore_upload() -> None:
+            if backup_path.exists():
+                os.replace(backup_path, uploaded_path)
+            else:
+                uploaded_path.unlink(missing_ok=True)
+
+        try:
+            try:
+                result = await run_in_threadpool(import_uploaded, selected, uploaded_path, name, ocr, True)
+            except Exception:
+                restore_upload()
+                raise
+            if result.get("errors"):
+                restore_upload()
+            else:
+                backup_path.unlink(missing_ok=True)
+            return result
+        finally:
             with progress_lock:
                 progress["active"] = False
-            raise HTTPException(status_code=500, detail="无法保存上传文件。") from error
-        return await run_in_threadpool(import_uploaded, selected, uploaded_path, name, ocr, True)
 
     def import_uploaded(
         selected: Collection, path: Path, collection_name: str, ocr: bool,
@@ -782,8 +809,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
         finally:
-            with progress_lock:
-                progress["active"] = False
+            if not already_active:
+                with progress_lock:
+                    progress["active"] = False
 
     @app.post("/api/audio/import")
     def import_audio_recording(request: AudioImportRequest) -> dict[str, object]:

@@ -99,7 +99,7 @@ def main() -> None:
             stderr=subprocess.DEVNULL,
         )
         try:
-            deadline = time.monotonic() + 30
+            deadline = time.monotonic() + 90
             while time.monotonic() < deadline:
                 if server.poll() is not None:
                     raise RuntimeError(f"工作台启动失败，退出码：{server.returncode}")
@@ -109,7 +109,7 @@ def main() -> None:
                 except (OSError, URLError, TimeoutError):
                     time.sleep(0.2)
             else:
-                raise RuntimeError("工作台未能在 30 秒内启动。")
+                raise RuntimeError("工作台未能在 90 秒内启动。")
 
             if not status.get("ocr", {}).get("available"):
                 raise RuntimeError(f"本机 OCR 运行环境不可用：{status.get('ocr')}")

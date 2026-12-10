@@ -1,3 +1,4 @@
+import hashlib
 import shutil
 from pathlib import Path
 
@@ -39,6 +40,36 @@ def test_ocr_dependency_failure_is_actionable(tmp_path, monkeypatch, message, hi
     assert result["imported"] == 0
     assert result["errors"][0]["error"] == message
     assert hint in result["errors"][0]["error"]
+
+
+def test_failed_ocr_upload_restores_previous_pdf(tmp_path, monkeypatch):
+    import local_rag.ingest
+    from fastapi.testclient import TestClient
+    from local_rag.web import create_app
+
+    def missing_runtime():
+        raise ValueError("缺少 OCR 可选 Python 依赖。")
+
+    monkeypatch.setattr(local_rag.ingest, "_ocr_modules", missing_runtime)
+    samples = Path(__file__).parents[1] / "examples"
+    original = (samples / "ocr_ingest/scanned-manual.pdf").read_bytes()
+    replacement = (samples / "scanned_pdf/双语扫描样例.pdf").read_bytes()
+    app = create_app(tmp_path / "collection.sqlite3")
+
+    with TestClient(app) as client:
+        client.post("/api/upload?filename=记录.pdf&ocr=false", content=original).raise_for_status()
+        document = app.state.collection.documents()[0]
+        uploaded_path = Path(document["path"])
+
+        failed = client.post(
+            "/api/upload?filename=记录.pdf&ocr=true", content=replacement
+        )
+
+    assert failed.status_code == 200
+    assert failed.json()["errors"]
+    assert uploaded_path.read_bytes() == original
+    record = app.state.collection.document_record(str(uploaded_path.resolve()))
+    assert record["checksum"] == hashlib.sha256(original).hexdigest()
 
 
 @pytest.mark.skipif(shutil.which("tesseract") is None, reason="requires local Tesseract")
