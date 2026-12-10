@@ -154,6 +154,7 @@ def answer_question(
     file_type: str | None = None,
     modified_after: str | None = None,
     modified_before: str | None = None,
+    document_tags: list[str] | None = None,
     selected_text: str | None = None,
     selected_passage: Passage | None = None,
 ) -> dict[str, object]:
@@ -164,6 +165,7 @@ def answer_question(
         file_type=file_type,
         modified_after=modified_after,
         modified_before=modified_before,
+        tags=document_tags,
     )
     selected_text = selected_text.strip() if selected_text else ""
     context_passages = passages

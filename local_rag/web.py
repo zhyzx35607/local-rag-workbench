@@ -87,6 +87,14 @@ class MoveDocumentRequest(BaseModel):
     destination_collection: str
 
 
+class DocumentTagsRequest(BaseModel):
+    tags: list[str] = Field(default_factory=list)
+
+
+class BatchDocumentTagsRequest(DocumentTagsRequest):
+    document_ids: list[StrictInt]
+
+
 class AskRequest(BaseModel):
     question: str
     collection: str = "default"
@@ -96,6 +104,7 @@ class AskRequest(BaseModel):
     file_type: str | None = None
     modified_after: str | None = None
     modified_before: str | None = None
+    document_tags: list[str] = Field(default_factory=list)
 
 
 class KnowledgeBaseCompareRequest(BaseModel):
@@ -666,6 +675,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     "source_id": document.get("source_id"),
                     "source_location": document.get("source_location"),
                     "metadata": document.get("metadata", {}),
+                    "tags": document.get("tags", []),
                     "source_url": (
                         f"/source/{document['source_id']}?collection={quote(name, safe='')}"
                         if document.get("source_id") is not None else None
@@ -674,6 +684,32 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 for document in selected.document_catalog()
             ]
         }
+
+    @app.get("/api/document-tags")
+    def document_tags(name: str = Query(default="default", alias="collection")) -> dict[str, object]:
+        return {"tags": get_collection(name).document_tags()}
+
+    @app.patch("/api/documents/{document_id}/tags")
+    def update_document_tags(
+        document_id: int,
+        request: DocumentTagsRequest,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, object]:
+        try:
+            document = get_collection(name).set_document_tags(document_id, request.tags)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return {"document": document}
+
+    @app.patch("/api/documents/tags/batch")
+    def update_documents_tags(
+        request: BatchDocumentTagsRequest,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, object]:
+        try:
+            return get_collection(name).set_documents_tags(request.document_ids, request.tags)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
 
     @app.get("/api/annotations")
     def annotations(
@@ -1352,11 +1388,13 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         file_type: str | None = None,
         modified_after: str | None = None,
         modified_before: str | None = None,
+        document_tags: list[str] = Query(default_factory=list),
     ) -> dict[str, object]:
         selected = get_collection(name)
         results = selected.search(
             q, file=file, file_type=file_type,
             modified_after=modified_after, modified_before=modified_before,
+            tags=document_tags,
         )
         return {"results": [passage_json(item) for item in results]}
 
@@ -1374,9 +1412,18 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             )
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
+        if selection and request.document_tags:
+            selected_tags = {tag.casefold() for tag in selected.passage_tags(selection[0].id)}
+            requested_tags = {tag.strip().casefold() for tag in request.document_tags if tag.strip()}
+            if not selected_tags.intersection(requested_tags):
+                raise HTTPException(
+                    status_code=400,
+                    detail="所选原文不属于当前标签筛选范围，请调整标签或重新选择原文。",
+                )
         result = answer_question(
             selected, question, file=request.file, file_type=request.file_type,
             modified_after=request.modified_after, modified_before=request.modified_before,
+            document_tags=request.document_tags,
             selected_text=selection[1] if selection else None,
             selected_passage=selection[0] if selection else None,
         )
@@ -2122,6 +2169,44 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         title = html.escape(passage.title)
         location = html.escape(passage.location)
         body = html.escape(passage.content)
+        document = next(
+            (
+                item
+                for item in get_collection(name).document_catalog()
+                if item["path"] == passage.path
+            ),
+            None,
+        )
+        document_tags_editor = ""
+        if document is not None:
+            current_tags = html.escape(", ".join(document.get("tags", [])), quote=True)
+            document_tags_editor = (
+                "<section class='source-document-tags' aria-labelledby='source-document-tags-title'>"
+                "<h2 id='source-document-tags-title'>文档标签</h2>"
+                "<p>标签用于按主题限定问答范围，多个标签用逗号分隔。</p>"
+                f"<form id='source-document-tags-form' data-document-id='{document['id']}' "
+                f"data-collection='{html.escape(passage.collection, quote=True)}'>"
+                "<label for='source-document-tags-input'>标签</label>"
+                f"<input id='source-document-tags-input' value='{current_tags}' "
+                "placeholder='例如：合同，产品，会议'>"
+                "<button type='submit'>保存标签</button>"
+                "<span id='source-document-tags-status' role='status' aria-live='polite'></span>"
+                "</form></section>"
+            )
+            document_tags_script = (
+                "<script>document.querySelector('#source-document-tags-form')?.addEventListener('submit',async event=>{"
+                "event.preventDefault();const form=event.currentTarget;const button=form.querySelector('button');"
+                "const status=document.querySelector('#source-document-tags-status');const input=document.querySelector('#source-document-tags-input');"
+                "const tags=[...new Set(input.value.split(/[,，]/).map(tag=>tag.trim()).filter(Boolean))];"
+                "button.disabled=true;status.textContent='正在保存…';"
+                "try{const response=await fetch(`/api/documents/${form.dataset.documentId}/tags?collection=${encodeURIComponent(form.dataset.collection)}`,{"
+                "method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({tags})});"
+                "const result=await response.json();if(!response.ok)throw new Error(result.detail||'保存失败');"
+                "input.value=(result.document.tags||[]).join('，');status.textContent=tags.length?'标签已保存':'已清除标签';"
+                "}catch(error){status.textContent=error.message;}finally{button.disabled=false;}});</script>"
+            )
+        else:
+            document_tags_script = ""
         source_text_attributes = (
             f"id='annotation-source-text' data-passage-id='{passage.id}' "
             f"data-collection='{html.escape(passage.collection, quote=True)}'"
@@ -2202,7 +2287,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "<body class='source-page-body'><main class='source-page-workspace'>"
             f"<p><a href='/?collection={quote(passage.collection, safe='')}'>← 返回资料工作台</a></p><h1>{title}</h1>"
             f"<p>知识库空间：{html.escape(passage.collection)}</p>"
-            f"<small class='source-location'>{location}</small>{original_note_link}"
+            f"<small class='source-location'>{location}</small>{original_note_link}{document_tags_editor}"
             + (
                 "<nav class='source-view-tabs' aria-label='来源显示方式'>"
                 "<button type='button' data-source-view='page' aria-pressed='true'>扫描页预览</button>"
@@ -2219,6 +2304,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 if passage.file_type == "pdf" and passage.page else transcript_view
             )
             + original_note_view
+            + document_tags_script
             + f"<script>window.sourceAnnotationContext={annotation_context};</script>"
             + "<script src='/static/source-annotations.js' defer></script>"
             + "</main></body></html>"

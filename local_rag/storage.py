@@ -153,6 +153,11 @@ class Collection:
                     imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     UNIQUE(collection_id, filename COLLATE NOCASE)
                 );
+                CREATE TABLE IF NOT EXISTS document_tags (
+                    document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                    tag TEXT NOT NULL COLLATE NOCASE,
+                    PRIMARY KEY(document_id, tag)
+                );
                 CREATE VIRTUAL TABLE IF NOT EXISTS passages_fts USING fts5(content, tokenize='unicode61');
                 CREATE TABLE IF NOT EXISTS search_metadata (
                     key TEXT PRIMARY KEY,
@@ -499,11 +504,15 @@ class Collection:
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
             rows = connection.execute(
-                "SELECT id, path, title, file_type, page_count, searchable_pages, ocr_pages, metadata_json FROM documents "
-                "WHERE collection_id = ? ORDER BY title, id",
+                """SELECT d.id, d.path, d.title, d.file_type, d.page_count, d.searchable_pages,
+                          d.ocr_pages, d.metadata_json,
+                          COALESCE((SELECT json_group_array(tag) FROM (
+                              SELECT tag FROM document_tags WHERE document_id=d.id ORDER BY tag COLLATE NOCASE
+                          )), '[]') AS tags_json
+                   FROM documents d WHERE d.collection_id = ? ORDER BY d.title, d.id""",
                 (collection_id,),
             ).fetchall()
-        return [{**dict(row), "metadata": json.loads(row["metadata_json"])} for row in rows]
+        return [self._document_row(row) for row in rows]
 
     def document_catalog(self) -> list[dict[str, object]]:
         """Return documents with one indexed passage for catalog summaries and links."""
@@ -512,7 +521,10 @@ class Collection:
             rows = connection.execute(
                 """SELECT d.id, d.path, d.title, d.file_type, d.page_count, d.metadata_json,
                           d.searchable_pages, d.ocr_pages, p.id AS source_id,
-                          p.content AS summary, p.location AS source_location
+                          p.content AS summary, p.location AS source_location,
+                          COALESCE((SELECT json_group_array(tag) FROM (
+                              SELECT tag FROM document_tags WHERE document_id=d.id ORDER BY tag COLLATE NOCASE
+                          )), '[]') AS tags_json
                    FROM documents d
                    LEFT JOIN passages p ON p.id = (
                        SELECT id FROM passages WHERE document_id = d.id ORDER BY id LIMIT 1
@@ -520,7 +532,113 @@ class Collection:
                    WHERE d.collection_id = ? ORDER BY d.title, d.id""",
                 (collection_id,),
             ).fetchall()
-        return [{**dict(row), "metadata": json.loads(row["metadata_json"])} for row in rows]
+        return [self._document_row(row) for row in rows]
+
+    @staticmethod
+    def _document_row(row: sqlite3.Row) -> dict[str, Any]:
+        document = {**dict(row), "metadata": json.loads(row["metadata_json"])}
+        document["tags"] = json.loads(row["tags_json"]) if "tags_json" in row.keys() else []
+        return document
+
+    @staticmethod
+    def _normalize_tags(tags: list[str]) -> list[str]:
+        if len(tags) > 50:
+            raise ValueError("每份资料最多设置 50 个标签")
+        normalized: list[str] = []
+        seen: set[str] = set()
+        for value in tags:
+            if not isinstance(value, str):
+                raise ValueError("标签必须是文字")
+            tag = value.strip()
+            if not tag:
+                continue
+            if len(tag) > 40:
+                raise ValueError("标签不能超过 40 个字符")
+            key = tag.casefold()
+            if key not in seen:
+                seen.add(key)
+                normalized.append(tag)
+        return normalized
+
+    def set_document_tags(self, document_id: int, tags: list[str]) -> dict[str, Any]:
+        """Replace a document's custom tags and return the updated document."""
+        normalized = self._normalize_tags(tags)
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            row = connection.execute(
+                "SELECT id FROM documents WHERE id=? AND collection_id=?",
+                (document_id, collection_id),
+            ).fetchone()
+            if row is None:
+                raise ValueError("找不到此知识库中的文档")
+            connection.execute("DELETE FROM document_tags WHERE document_id=?", (document_id,))
+            connection.executemany(
+                "INSERT INTO document_tags(document_id, tag) VALUES (?, ?)",
+                [(document_id, tag) for tag in normalized],
+            )
+        return self.document(document_id)  # type: ignore[return-value]
+
+    def set_documents_tags(self, document_ids: list[int], tags: list[str]) -> dict[str, Any]:
+        """Replace tags on a selected set of documents as one transaction."""
+        normalized = self._normalize_tags(tags)
+        unique_ids = list(dict.fromkeys(document_ids))
+        if not unique_ids:
+            raise ValueError("请至少选择一份文档")
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            collection_id = self._collection_id(connection)
+            placeholders = ",".join("?" for _ in unique_ids)
+            rows = connection.execute(
+                f"SELECT id FROM documents WHERE collection_id=? AND id IN ({placeholders})",
+                [collection_id, *unique_ids],
+            ).fetchall()
+            if len(rows) != len(unique_ids):
+                raise ValueError("所选文档中有文档不属于当前知识库")
+            connection.execute(
+                f"DELETE FROM document_tags WHERE document_id IN ({placeholders})", unique_ids
+            )
+            if normalized:
+                connection.executemany(
+                    "INSERT INTO document_tags(document_id, tag) VALUES (?, ?)",
+                    [(document_id, tag) for document_id in unique_ids for tag in normalized],
+                )
+        return {"updated": len(unique_ids), "document_ids": unique_ids, "tags": normalized}
+
+    def document_tags(self) -> list[str]:
+        """Return all distinct tags currently used in this collection."""
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            rows = connection.execute(
+                """SELECT DISTINCT t.tag FROM document_tags t
+                   JOIN documents d ON d.id=t.document_id
+                   WHERE d.collection_id=? ORDER BY t.tag COLLATE NOCASE""",
+                (collection_id,),
+            ).fetchall()
+        return [row["tag"] for row in rows]
+
+    def document_tags_for(self, document_id: int) -> list[str]:
+        """Return tags for one document in this collection, or an empty list."""
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            rows = connection.execute(
+                """SELECT t.tag FROM document_tags t JOIN documents d ON d.id=t.document_id
+                   WHERE d.collection_id=? AND d.id=? ORDER BY t.tag COLLATE NOCASE""",
+                (collection_id, document_id),
+            ).fetchall()
+        return [row["tag"] for row in rows]
+
+    def passage_tags(self, passage_id: int) -> list[str]:
+        """Return tags on the document containing a passage in this collection."""
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            rows = connection.execute(
+                """SELECT t.tag FROM document_tags t
+                   JOIN documents d ON d.id=t.document_id
+                   JOIN passages p ON p.document_id=d.id
+                   WHERE d.collection_id=? AND p.id=? ORDER BY t.tag COLLATE NOCASE""",
+                (collection_id, passage_id),
+            ).fetchall()
+        return [row["tag"] for row in rows]
 
     def add_table(
         self,
@@ -620,11 +738,16 @@ class Collection:
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
             row = connection.execute(
-                "SELECT id, path, title, file_type, page_count, searchable_pages, ocr_pages, metadata_json FROM documents "
+                """SELECT d.id, d.path, d.title, d.file_type, d.page_count, d.searchable_pages,
+                          d.ocr_pages, d.metadata_json,
+                          COALESCE((SELECT json_group_array(tag) FROM (
+                              SELECT tag FROM document_tags WHERE document_id=d.id ORDER BY tag COLLATE NOCASE
+                          )), '[]') AS tags_json
+                   FROM documents d """
                 "WHERE id = ? AND collection_id = ?",
                 (document_id, collection_id),
             ).fetchone()
-        return {**dict(row), "metadata": json.loads(row["metadata_json"])} if row is not None else None
+        return self._document_row(row) if row is not None else None
 
     def document_passages(self, document_id: int) -> list[Passage]:
         """Return all extracted passages for one document in their original order."""
@@ -658,6 +781,7 @@ class Collection:
         file_type: str | None = None,
         modified_after: str | None = None,
         modified_before: str | None = None,
+        tags: list[str] | None = None,
     ) -> list[Passage]:
         return self._search(
             query,
@@ -666,6 +790,7 @@ class Collection:
             file_type=file_type,
             modified_after=modified_after,
             modified_before=modified_before,
+            tags=tags,
         )
 
     def search_document(self, document_id: int, query: str, limit: int = 8) -> list[Passage]:
@@ -681,6 +806,7 @@ class Collection:
         file_type: str | None = None,
         modified_after: str | None = None,
         modified_before: str | None = None,
+        tags: list[str] | None = None,
     ) -> list[Passage]:
         terms = _query_terms(query)
         if not terms:
@@ -714,6 +840,14 @@ class Collection:
             if modified_before:
                 where.append("date(d.modified_at) <= date(?)")
                 parameters.append(modified_before)
+            normalized_tags = self._normalize_tags(tags or [])
+            if normalized_tags:
+                tag_placeholders = ",".join("?" for _ in normalized_tags)
+                where.append(
+                    f"EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id=d.id "
+                    f"AND dt.tag IN ({tag_placeholders}))"
+                )
+                parameters.extend(normalized_tags)
             parameters.append(max(1, min(limit, 50)))
             rows = connection.execute(
                 f"""

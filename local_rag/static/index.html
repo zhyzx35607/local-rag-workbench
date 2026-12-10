@@ -629,6 +629,12 @@
           <span id="document-catalog-count" class="document-catalog-count" aria-live="polite"></span>
           <button id="export-document-catalog-button" class="button button-outline" type="button" disabled>导出资料目录</button>
         </div>
+        <div class="document-tag-bulk-tools">
+          <span class="document-tag-bulk-label">批量覆盖标签</span>
+          <input id="batch-document-tags" type="text" maxlength="420" placeholder="选择资料后输入标签，多个标签用逗号分隔" aria-label="批量设置的标签">
+          <span id="selected-document-count" class="document-tag-selection-count" aria-live="polite">已选 0 份资料</span>
+          <button id="apply-batch-document-tags" class="button button-outline" type="button" disabled>应用到选中资料</button>
+        </div>
         <section class="offline-bundle-tools" aria-labelledby="offline-bundle-title">
           <div class="offline-bundle-copy">
             <h3 id="offline-bundle-title">离线阅读包</h3>
@@ -729,6 +735,10 @@
               <label>修改日期早于
                 <input id="filter-before" type="date">
               </label>
+              <div class="evidence-tag-filter">
+                <span class="evidence-tag-filter-label">文档标签（可多选，用于搜索和问答）</span>
+                <div id="filter-document-tags" class="evidence-tag-options" aria-label="按文档标签限定搜索和问答"></div>
+              </div>
             </fieldset>
             <div class="ask-submit-row">
               <span class="answer-note">答案包含可点击的原文依据</span>

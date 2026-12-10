@@ -39,6 +39,9 @@ const elements = {
   pdfPreviewImage: document.querySelector('#pdf-preview-image'),
   pdfPreviewText: document.querySelector('#pdf-preview-text'),
   documentList: document.querySelector('#document-list'),
+  batchDocumentTags: document.querySelector('#batch-document-tags'),
+  applyBatchDocumentTags: document.querySelector('#apply-batch-document-tags'),
+  selectedDocumentCount: document.querySelector('#selected-document-count'),
   documentCatalogSearch: document.querySelector('#document-catalog-search'),
   documentCatalogCount: document.querySelector('#document-catalog-count'),
   exportDocumentCatalogButton: document.querySelector('#export-document-catalog-button'),
@@ -74,6 +77,7 @@ const elements = {
   filterType: document.querySelector('#filter-type'),
   filterAfter: document.querySelector('#filter-after'),
   filterBefore: document.querySelector('#filter-before'),
+  filterDocumentTags: document.querySelector('#filter-document-tags'),
   askButton: document.querySelector('#ask-button'),
   answerArea: document.querySelector('#answer-area'),
   knowledgeBaseCompareEnabled: document.querySelector('#knowledge-base-compare-enabled'),
@@ -203,6 +207,7 @@ let versionOldDocumentId = null;
 let versionNewDocumentId = null;
 let versionComparisonBusy = false;
 let loadedDocuments = [];
+const selectedDocumentIdsForTags = new Set();
 let currentVersionComparison = null;
 let currentVersionComparisonMarkdown = '';
 let pdfPreviewCollection = currentCollection;
@@ -803,6 +808,7 @@ function collectionChanged() {
   elements.filterType.value = '';
   elements.filterAfter.value = '';
   elements.filterBefore.value = '';
+  renderDocumentTagFilters([]);
   loadedDocuments = [];
   elements.offlineBundlePreviewButton.disabled = true;
   elements.offlineBundleExportButton.disabled = true;
@@ -1293,6 +1299,81 @@ async function exportOfflineBundle() {
   }
 }
 
+function parseDocumentTags(value) {
+  return [...new Set(String(value || '').split(/[,，]/).map((tag) => tag.trim()).filter(Boolean))];
+}
+
+function updateSelectedDocumentCount() {
+  const count = [...selectedDocumentIdsForTags].filter((id) => loadedDocuments.some((document) => String(document.id) === id)).length;
+  elements.selectedDocumentCount.textContent = `已选 ${count} 份资料`;
+  elements.applyBatchDocumentTags.disabled = count === 0;
+}
+
+async function saveDocumentTags(documentId, tags, collection, revision) {
+  if (collection !== currentCollection || revision !== collectionRevision) return false;
+  await request(`/api/documents/${encodeURIComponent(documentId)}/tags?collection=${encodeURIComponent(collection)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tags }),
+  });
+  return collection === currentCollection && revision === collectionRevision;
+}
+
+function renderDocumentTags(document, collection, revision) {
+  const controls = node('div', 'document-tag-editor');
+  const currentTags = Array.isArray(document.tags) ? document.tags : [];
+  const chips = node('div', 'document-tag-list');
+  if (!currentTags.length) chips.append(node('span', 'document-tags-empty', '暂无标签'));
+  currentTags.forEach((tag) => {
+    const chip = node('span', 'document-tag-chip');
+    chip.append(node('span', '', tag));
+    const remove = node('button', 'document-tag-remove', '×');
+    remove.type = 'button';
+    remove.setAttribute('aria-label', `从“${document.title}”删除标签“${tag}”`);
+    remove.addEventListener('click', async () => {
+      remove.disabled = true;
+      try {
+        if (await saveDocumentTags(document.id, currentTags.filter((item) => item !== tag), collection, revision)) {
+          await refreshDocuments();
+          showCollectionFeedback(`已从“${document.title}”删除标签“${tag}”。`);
+        }
+      } catch (error) {
+        showCollectionFeedback(error.message, 'error');
+        remove.disabled = false;
+      }
+    });
+    chip.append(remove);
+    chips.append(chip);
+  });
+  const addForm = node('form', 'document-tag-add-form');
+  const input = node('input', 'document-tag-input');
+  input.type = 'text';
+  input.maxLength = 420;
+  input.placeholder = '添加标签，可用逗号分隔';
+  input.setAttribute('aria-label', `为“${document.title}”添加标签`);
+  const add = node('button', 'button button-outline document-tag-add', '添加');
+  add.type = 'submit';
+  addForm.append(input, add);
+  addForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const additions = parseDocumentTags(input.value);
+    if (!additions.length) return;
+    const tags = parseDocumentTags([...currentTags, ...additions].join(','));
+    add.disabled = true;
+    try {
+      if (await saveDocumentTags(document.id, tags, collection, revision)) {
+        await refreshDocuments();
+        showCollectionFeedback(`已更新“${document.title}”的标签。`);
+      }
+    } catch (error) {
+      showCollectionFeedback(error.message, 'error');
+      add.disabled = false;
+    }
+  });
+  controls.append(chips, addForm);
+  return controls;
+}
+
 function renderDocumentList(documents) {
   const query = elements.documentCatalogSearch.value.trim().toLocaleLowerCase();
   const matchingDocuments = documents.filter((document) =>
@@ -1303,6 +1384,9 @@ function renderDocumentList(documents) {
   elements.exportDocumentCatalogButton.disabled = documents.length === 0;
   elements.offlineBundlePreviewButton.disabled = documents.length === 0;
   elements.offlineBundleExportButton.disabled = documents.length === 0;
+  const availableIds = new Set(documents.map((document) => String(document.id)));
+  selectedDocumentIdsForTags.forEach((id) => { if (!availableIds.has(id)) selectedDocumentIdsForTags.delete(id); });
+  updateSelectedDocumentCount();
   if (!documents.length) {
     showEmpty(elements.documentList, '此知识库空间暂无资料', '选择文件或输入本机路径，将资料导入此空间后即可搜索和提问。');
     updateVersionCompareSelectionUI();
@@ -1313,13 +1397,27 @@ function renderDocumentList(documents) {
     updateVersionCompareSelectionUI();
     return;
   }
+  const documentCollection = currentCollection;
+  const documentRevision = collectionRevision;
   elements.documentList.replaceChildren(...matchingDocuments.map((document) => {
     const row = node('div', 'document-row');
     row.dataset.documentId = String(document.id);
-    const detail = node('span', 'document-detail');
-    const titleRow = node('span', 'document-title-row');
-    titleRow.append(node('span', 'document-title', document.title), node('span', 'version-role-markers'));
+    const detail = node('div', 'document-detail');
+    const titleRow = node('div', 'document-title-row');
+    const selectLabel = node('label', 'document-select-label');
+    const select = node('input', 'document-select');
+    select.type = 'checkbox';
+    select.checked = selectedDocumentIdsForTags.has(String(document.id));
+    select.setAttribute('aria-label', `选择“${document.title}”用于批量设置标签`);
+    select.addEventListener('change', () => {
+      if (select.checked) selectedDocumentIdsForTags.add(String(document.id));
+      else selectedDocumentIdsForTags.delete(String(document.id));
+      updateSelectedDocumentCount();
+    });
+    selectLabel.append(select);
+    titleRow.append(selectLabel, node('span', 'document-title', document.title), node('span', 'version-role-markers'));
     detail.append(titleRow);
+    detail.append(renderDocumentTags(document, documentCollection, documentRevision));
     if (document.summary) detail.append(node('span', 'document-summary', document.summary));
     const metadata = document.metadata || {};
     if (metadata.obsidian) {
@@ -1357,8 +1455,6 @@ function renderDocumentList(documents) {
       roleActions.append(choose);
     });
     actions.append(roleActions);
-    const documentCollection = currentCollection;
-    const documentRevision = collectionRevision;
     const destinations = availableCollections.filter((item) => item.name !== documentCollection);
     if (destinations.length) {
       const moveControls = node('span', 'document-move-controls');
@@ -1438,6 +1534,33 @@ function renderDocumentList(documents) {
 }
 
 elements.documentCatalogSearch.addEventListener('input', () => renderDocumentList(loadedDocuments));
+elements.applyBatchDocumentTags.addEventListener('click', async () => {
+  const ids = [...selectedDocumentIdsForTags].filter((id) => loadedDocuments.some((document) => String(document.id) === id));
+  if (!ids.length) return;
+  const tags = parseDocumentTags(elements.batchDocumentTags.value);
+  const collection = currentCollection;
+  const revision = collectionRevision;
+  elements.applyBatchDocumentTags.disabled = true;
+  try {
+    await request(`/api/documents/tags/batch?collection=${encodeURIComponent(collection)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ document_ids: ids.map(Number), tags }),
+    });
+    if (collection !== currentCollection || revision !== collectionRevision) return;
+    selectedDocumentIdsForTags.clear();
+    elements.batchDocumentTags.value = '';
+    await refreshDocuments();
+    showCollectionFeedback(`已为 ${ids.length} 份资料设置标签。`);
+  } catch (error) {
+    if (collection === currentCollection && revision === collectionRevision) {
+      await refreshDocuments();
+      showCollectionFeedback(error.message, 'error');
+    }
+  } finally {
+    updateSelectedDocumentCount();
+  }
+});
 elements.exportDocumentCatalogButton.addEventListener('click', () => {
   if (!loadedDocuments.length) return;
   const link = node('a');
@@ -1759,9 +1882,13 @@ async function refreshDocuments() {
     [...elements.compareSourcePicker.querySelectorAll('input[type="checkbox"]:checked')]
       .map((input) => input.value),
   );
-  const payload = await request(`/api/documents?collection=${encodeURIComponent(collection)}`);
+  const [payload, tagPayload] = await Promise.all([
+    request(`/api/documents?collection=${encodeURIComponent(collection)}`),
+    request(`/api/document-tags?collection=${encodeURIComponent(collection)}`).catch(() => ({ tags: [] })),
+  ]);
   if (collection !== currentCollection || revision !== collectionRevision || requestVersion !== documentRequestVersion) return;
   const documents = payload.documents || [];
+  renderDocumentTagFilters(tagPayload.tags || []);
   loadedDocuments = documents;
   const availableIds = new Set(documents.map((document) => String(document.id)));
   if (!availableIds.has(String(versionOldDocumentId))) versionOldDocumentId = null;
@@ -1818,7 +1945,31 @@ function answerFilters(collection = currentCollection) {
     file_type: elements.filterType.value || null,
     modified_after: elements.filterAfter.value || null,
     modified_before: elements.filterBefore.value || null,
+    document_tags: [...elements.filterDocumentTags.querySelectorAll('input[name="document-tag"]:checked')]
+      .map((input) => input.value),
   };
+}
+
+function renderDocumentTagFilters(tags) {
+  const selected = new Set(
+    [...elements.filterDocumentTags.querySelectorAll('input[name="document-tag"]:checked')]
+      .map((input) => input.value),
+  );
+  const options = [...new Set(tags.map((tag) => String(tag).trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+  if (!options.length) {
+    elements.filterDocumentTags.replaceChildren(node('span', 'evidence-tag-empty', '当前知识库还没有文档标签'));
+    return;
+  }
+  elements.filterDocumentTags.replaceChildren(...options.map((tag) => {
+    const label = node('label', 'evidence-tag-option');
+    const checkbox = node('input');
+    checkbox.type = 'checkbox';
+    checkbox.name = 'document-tag';
+    checkbox.value = tag;
+    checkbox.checked = selected.has(tag);
+    label.append(checkbox, node('span', '', tag));
+    return label;
+  }));
 }
 
 elements.collectionSelect.addEventListener('change', async () => {
@@ -2247,7 +2398,9 @@ elements.searchForm.addEventListener('submit', async (event) => {
   setButtonBusy(elements.searchButton, true, '正在搜索…');
   elements.searchResults.replaceChildren(node('div', 'loading-state', '正在搜索已索引的原文片段…'));
   try {
-    const payload = await request(`/api/search?q=${encodeURIComponent(query)}&collection=${encodeURIComponent(collection)}`);
+    const searchParams = new URLSearchParams({ q: query, collection });
+    answerFilters(collection).document_tags.forEach((tag) => searchParams.append('document_tags', tag));
+    const payload = await request(`/api/search?${searchParams}`);
     if (collection !== currentCollection || revision !== collectionRevision || requestVersion !== searchRequestVersion) return;
     const results = payload.results || [];
     if (!results.length) {

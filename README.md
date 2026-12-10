@@ -201,6 +201,24 @@ uv run local-rag ask "饮水点在哪里？"
 rag-workbench ask demo "退款规则是什么？" --file refund-policy.md --type md --after 2025-01-01 --before 2025-12-31 --format json
 ```
 
+## 文档标签与限定问答
+
+同一知识库中的资料可以使用自定义标签分类，例如“合同”“产品”或“会议”，无需为每个主题另建知识库。标签保存在本机数据库中，刷新工作台或重启后仍会保留。
+
+先导入要整理的资料并启动工作台：
+
+```sh
+uv run rag-workbench collection create tag-demo
+uv run rag-workbench collection add tag-demo examples/docs/refund-policy.md
+uv run rag-workbench collection add tag-demo examples/comparison_matrices/澄海检索.md
+uv run rag-workbench collection add tag-demo examples/comparison_matrices/星舟知识库.md
+uv run rag-workbench serve
+```
+
+在浏览器切换到 `tag-demo`，在文档列表中为每份资料输入一个或多个标签并点击“添加”；已有标签旁的“×”可删除单个标签。批量整理时，勾选多份资料，在“批量覆盖标签”中输入以逗号分隔的标签，再点“应用到选中资料”。批量操作会用输入的标签整体替换所选资料当前的标签。
+
+提问前，在“筛选证据”的“文档标签（可多选）”中选择一个或多个标签。选择“合同”后，检索范围仅包含带有“合同”标签的资料；同时选择“合同”和“产品”时，任一标签匹配的资料都可参与检索。未选择标签时不按标签限制。当前检索结果及回答引用只会来自筛选命中的资料；清除标签选择即可恢复在整个知识库中检索。此筛选用于当前知识库的普通问答，知识库对比模式不显示文档标签筛选。
+
 ### 导出引用资料包
 
 在回答页勾选要分享或归档的引用，再点击“导出引用资料包”。下载的 Markdown 文件包含当前问题和回答、所选来源标题、检索到的原文片段，以及返回知识库原文位置的链接。链接会打开导出时工作台中的对应资料位置；查看完整原文时，工作台和资料需要可访问。
