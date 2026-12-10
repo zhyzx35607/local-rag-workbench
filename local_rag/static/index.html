@@ -48,6 +48,7 @@
 
       <nav class="workspace-nav" aria-label="工作台视图">
         <button id="show-workspace-view" class="workspace-nav-button is-active" type="button" aria-pressed="true">文档工作台</button>
+        <button id="show-knowledge-base-compare-view" class="workspace-nav-button" type="button" aria-pressed="false">知识库对比</button>
         <button id="show-tables-view" class="workspace-nav-button" type="button" aria-pressed="false">表格</button>
         <button id="show-faq-view" class="workspace-nav-button" type="button" aria-pressed="false">FAQ 构建器</button>
         <button id="show-faq-books-view" class="workspace-nav-button" type="button" aria-pressed="false">常见问题手册</button>
@@ -646,7 +647,16 @@
           <form id="ask-form" class="ask-form">
             <label class="visually-hidden" for="question">问题</label>
             <textarea id="question" name="question" rows="3" placeholder="你想了解什么？" required></textarea>
-            <fieldset class="evidence-filters">
+            <label class="knowledge-base-compare-toggle" for="knowledge-base-compare-enabled">
+              <input id="knowledge-base-compare-enabled" type="checkbox" aria-controls="knowledge-base-compare-picker">
+              <span>比较多个知识库</span>
+            </label>
+            <fieldset id="knowledge-base-compare-picker" class="knowledge-base-compare-picker" hidden>
+              <legend>选择知识库</legend>
+              <p class="knowledge-base-compare-hint">至少选择两个知识库，各库将分别回答同一个问题。</p>
+              <div id="knowledge-base-compare-options" class="knowledge-base-compare-options"></div>
+            </fieldset>
+            <fieldset id="ask-evidence-filters" class="evidence-filters">
               <legend>筛选证据</legend>
               <label>文件
                 <select id="filter-file"><option value="">所有文件</option></select>

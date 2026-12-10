@@ -30,6 +30,7 @@ uv run rag-workbench serve
 - 按集合管理文档，导入 PDF、Markdown 和文本，并查看索引进度。
 - 从当前资料集生成可筛选的资料目录，查看标题、摘要和来源信息，并导出可独立打开的 HTML 文件。
 - 通过检索和问答查找资料，回答中的引用可直接打开对应原文段落、页码或页面区域。
+- 多选知识库后提交同一个问题，并排查看各库独立检索的回答、原文摘录和可点击的引用位置。
 - 在原文中选中文字添加个人批注，随时编辑、删除和搜索，或从问答来源卡片与批注列表返回对应原文。
 - 将单条回答下载为 Markdown 阅读稿，保留问题、回答、原文摘录、当前资料集和可返回原文位置的链接。
 - 从选定资料整理可编辑术语表，保留别名、释义、原文摘句和来源位置，支持搜索、合并、来源跳转及 Markdown／CSV 导出。
@@ -184,6 +185,30 @@ uv run rag-workbench ask "签收后多久可以退款？退款何时到账？" -
 回答项目甲问题时应引用 `退款规则.md` 中的 30 天和 5 个工作日；项目乙应引用同名资料中的 7 天和 2 个工作日。可用 `uv run rag-workbench collection list` 查看各空间的文档数量。CLI 问答通过 `--collection` 指定空间，不指定时沿用 `default`。
 
 网页工作台通过“当前知识库空间”下拉框切换空间，旁边显示空间内的文档数和原文片段数。可以在管理区新建、重命名或删除当前空间，在下方导入区把本机文件或文件夹加入当前空间，也可在资料列表将文档移动到其他空间或从当前空间移除。空间没有文档时，资料列表会提示导入资料。切换后直接在“提出问题”区域提问，点击答案中的来源即可查看对应原文位置。空间及其文档保存在本地数据库中，重启工作台后仍可切换使用。`default` 是兼容原有单知识库用法的默认空间，仍可用 `local-rag import`、`local-rag search` 和未指定 `--collection` 的命令继续操作。
+
+## 同一问题比较多个知识库
+
+先将仓库中的两套退款规则分别导入知识库并启动工作台。
+
+```sh
+uv sync
+uv run rag-workbench collection add 项目甲 examples/collections/项目甲
+uv run rag-workbench collection add 项目乙 examples/collections/项目乙
+uv run rag-workbench serve
+```
+
+打开 `http://127.0.0.1:8000`，点击导航中的“知识库对比”，或在“提出问题”区域启用“比较多个知识库”。勾选“项目甲”和“项目乙”，输入“签收后多久可以退款？退款何时到账？”，点击“比较回答”。也可以在网页中创建知识库、分别导入这两个目录，再进行比较。
+
+结果按知识库分列展示，每列包含该库的回答、来源摘录和引用链接。项目甲应给出签收后 30 天内可退款、审核后 5 个工作日内到账，项目乙应给出 7 天和 2 个工作日。资料覆盖不足的知识库会显示未找到相关内容，便于判断哪些库需要补充资料。未配置模型服务时，工作台会直接摘录检索到的原文，仍可比较资料并核对出处。
+
+点击任一列中的“打开引用原文”，阅读器会打开该引用所属知识库的资料，并定位到对应段落或 PDF 页码。即使两个库中的文件同名，引用也会保留各自所属空间。可继续更换问题或勾选其他知识库，提交后查看新一轮结果。
+
+安装 Chromium 后，可以运行真实浏览器冒烟流程，验证网页创建知识库、导入样例、同问比较、空库结果和逐条引用跳转。
+
+```sh
+uv run playwright install chromium
+uv run python scripts/smoke_knowledge_base_compare.py
+```
 
 ## 表格浏览与精确计算
 
@@ -343,6 +368,7 @@ uv run python scripts/faq_workflow.py
 uv run python scripts/compare_walkthrough.py
 uv run python scripts/smoke_document_compare.py
 uv run python scripts/smoke_library_catalog.py
+uv run python scripts/smoke_knowledge_base_compare.py
 uv run python scripts/smoke_source_compare.py
 uv run python scripts/smoke_comparison_matrices.py --retrieval-only
 uv run python scripts/smoke-study-cards.py

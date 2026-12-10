@@ -10,7 +10,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 
-from .storage import _QUERY_STOP_WORDS, Collection, Passage, passage_json
+from .storage import Collection, Passage, _query_terms, passage_json
 
 GENERATION_USER_AGENT = "local-rag-workbench/1.0.0"
 
@@ -47,19 +47,18 @@ def generation_config() -> GenerationConfig | None:
 
 
 def _extractive_answer(question: str, passages: list[Passage]) -> str:
-    question_terms = {
-        term for term in re.findall(r"[^\W_]+", question.lower(), flags=re.UNICODE)
-        if term not in _QUERY_STOP_WORDS
-    }
+    question_terms = set(_query_terms(question.lower()))
     chosen: list[str] = []
     for passage in passages[:4]:
-        sentences = re.split(r"(?<=[.!?])\s+|\n+", passage.content.strip())
+        sentences = re.split(r"(?<=[。！？])|(?<=[.!?])\s+|\n+", passage.content.strip())
         scored = []
         for index, sentence in enumerate(sentences):
-            terms = set(re.findall(r"[^\W_]+", sentence.lower(), flags=re.UNICODE))
+            sentence = sentence.strip()
+            if not sentence or re.match(r"^#{1,6}(?:\s|$)", sentence):
+                continue
+            terms = set(_query_terms(sentence.lower()))
             overlap = len(question_terms & terms)
-            if sentence.strip():
-                scored.append((overlap, index, sentence.strip()))
+            scored.append((overlap, index, sentence))
         best = sorted(scored, key=lambda item: (-item[0], item[1]))[:2]
         chosen.extend(sentence for overlap, _, sentence in best if overlap > 0)
         if not chosen and best:
