@@ -156,8 +156,27 @@ let currentComparisonMatrix = null;
 let currentAnswerForExport = null;
 const inlineAskParameters = new URLSearchParams(window.location.search);
 let inlineSelection = (() => {
-  const text = inlineAskParameters.get('selected_text') || '';
-  const passageId = Number(inlineAskParameters.get('selected_passage_id'));
+  const token = inlineAskParameters.get('inline_ask') || '';
+  let handoff = null;
+  if (/^[\w-]{20,80}$/.test(token)) {
+    try {
+      const key = `inline-ask:${token}`;
+      handoff = JSON.parse(sessionStorage.getItem(key) || 'null');
+      sessionStorage.removeItem(key);
+    } catch { /* Ignore an expired or invalid handoff token. */ }
+  }
+  const text = typeof handoff?.text === 'string' ? handoff.text : '';
+  const passageId = Number(handoff?.passage_id);
+  const hadHandoff = inlineAskParameters.has('inline_ask');
+  inlineAskParameters.delete('inline_ask');
+  const query = inlineAskParameters.toString();
+  if (hadHandoff) {
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`,
+    );
+  }
   return text && Number.isInteger(passageId) && passageId > 0
     ? { text, passage_id: passageId }
     : null;
@@ -207,10 +226,16 @@ function setButtonBusy(button, busy, label) {
   if (label) text.textContent = label;
 }
 
+function askButtonLabel() {
+  if (inlineSelection) return '针对这段提问';
+  return elements.knowledgeBaseCompareEnabled.checked ? '比较回答' : '提问';
+}
+
 function renderInlineSelection() {
   const existing = document.querySelector('#inline-ask-selection');
   if (!inlineSelection) {
     existing?.remove();
+    if (!elements.askButton.disabled) setButtonBusy(elements.askButton, false, askButtonLabel());
     return;
   }
   const panel = existing || node('section', 'inline-ask-selection');
@@ -233,6 +258,7 @@ function renderInlineSelection() {
   });
   panel.append(clear);
   elements.askForm.prepend(panel);
+  if (!elements.askButton.disabled) setButtonBusy(elements.askButton, false, askButtonLabel());
 }
 
 function renderAnswerSelection(selection) {
@@ -296,7 +322,7 @@ function updateKnowledgeBaseCompareMode() {
   askRequestVersion += 1;
   currentAnswerForExport = null;
   elements.answerArea.replaceChildren();
-  setButtonBusy(elements.askButton, false, enabled ? '比较回答' : '提问');
+  setButtonBusy(elements.askButton, false, askButtonLabel());
 }
 
 function renderKnowledgeBaseComparison(comparison) {
@@ -792,7 +818,7 @@ function collectionChanged() {
   refreshComparisonMatrices().catch((error) => showComparisonFeedback(error.message, 'error'));
   elements.answerArea.replaceChildren();
   setButtonBusy(elements.searchButton, false, '搜索');
-  setButtonBusy(elements.askButton, false, elements.knowledgeBaseCompareEnabled.checked ? '比较回答' : '提问');
+  setButtonBusy(elements.askButton, false, askButtonLabel());
   showEmpty(elements.searchResults, '搜索已导入的原文片段', '结果会显示原始文档中的位置。');
   const answerPlaceholder = node('div', 'answer-placeholder');
   answerPlaceholder.append(
@@ -2100,7 +2126,7 @@ elements.askForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const question = elements.question.value.trim();
   if (!question) return;
-  const compareKnowledgeBases = elements.knowledgeBaseCompareEnabled.checked;
+  const compareKnowledgeBases = !inlineSelection && elements.knowledgeBaseCompareEnabled.checked;
   const collections = [...selectedKnowledgeBases];
   if (compareKnowledgeBases && collections.length < 2) {
     elements.answerArea.replaceChildren(node('p', 'answer-error', '请选择至少两个知识库。'));
@@ -2257,7 +2283,7 @@ elements.askForm.addEventListener('submit', async (event) => {
       elements.answerArea.replaceChildren(message);
     }
   } finally {
-    if (requestVersion === askRequestVersion) setButtonBusy(elements.askButton, false, compareKnowledgeBases ? '比较回答' : '提问');
+    if (requestVersion === askRequestVersion) setButtonBusy(elements.askButton, false, askButtonLabel());
   }
 });
 

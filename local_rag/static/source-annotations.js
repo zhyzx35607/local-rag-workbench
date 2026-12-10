@@ -2,6 +2,7 @@
   const browser = document.querySelector('#annotation-browser');
   const sourceText = document.querySelector('#annotation-source-text');
   const collectionKey = 'local-rag-current-collection';
+  const maxInlineAskLength = 8000;
 
   let currentCollection = sourceText?.dataset.collection
     || new URLSearchParams(window.location.search).get('collection')
@@ -401,10 +402,13 @@
     });
     document.addEventListener('selectionchange', () => {
       const selected = selectedOffsets();
-      ask.disabled = !selected;
-      askHint.textContent = selected
-        ? `已选中 ${selected.quote.length} 个字符，可以开始提问。`
-        : '先在上方原文中选中一段文字，再针对它提问。';
+      const length = selected ? Array.from(selected.quote).length : 0;
+      ask.disabled = !selected || length > maxInlineAskLength;
+      askHint.textContent = !selected
+        ? '先在上方原文中选中一段文字，再针对它提问。'
+        : length > maxInlineAskLength
+          ? `已选中 ${length} 个字符，最多选择 ${maxInlineAskLength} 个字符后提问。`
+          : `已选中 ${length} 个字符，可以开始提问。`;
     });
     ask.addEventListener('mousedown', (event) => event.preventDefault());
     ask.addEventListener('click', () => {
@@ -413,15 +417,18 @@
         feedback(readerFeedback, '请先在原文摘录中选择要提问的文字。', 'error');
         return;
       }
+      if (Array.from(selected.quote).length > maxInlineAskLength) {
+        feedback(readerFeedback, `选中内容不能超过 ${maxInlineAskLength} 个字符，请缩小选区。`, 'error');
+        return;
+      }
       const passageId = sourceText.dataset.passageId;
       const collection = sourceText.dataset.collection || currentCollection;
-      const sourceUrl = `/source/${encodeURIComponent(passageId)}?collection=${encodeURIComponent(collection)}`;
-      const parameters = new URLSearchParams({
-        collection,
-        selected_text: selected.quote,
-        selected_passage_id: passageId,
-        source_url: sourceUrl,
-      });
+      const token = crypto.randomUUID();
+      sessionStorage.setItem(`inline-ask:${token}`, JSON.stringify({
+        text: selected.quote,
+        passage_id: Number(passageId),
+      }));
+      const parameters = new URLSearchParams({ collection, inline_ask: token });
       window.location.assign(`/?${parameters}`);
     });
     editor.addEventListener('submit', async (event) => {

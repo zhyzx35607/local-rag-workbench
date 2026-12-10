@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 from urllib.error import URLError
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 from urllib.request import urlopen
 
 from playwright.sync_api import Page, sync_playwright
@@ -33,6 +33,7 @@ CASES = (
         "selection": "因质量问题退货，由商家承担退货运费；其他退货由购买人承担运费。",
         "question": "因质量问题退货时，退货运费由谁承担？",
         "expected": "商家承担退货运费",
+        "compare_enabled": True,
     },
 )
 
@@ -134,12 +135,22 @@ def ask_about_selection(page: Page, base_url: str, case: dict[str, str]) -> None
     passage_id = source_text.get_attribute("data-passage-id")
     assert passage_id
 
+    handoff_urls: list[str] = []
+    reader.on("request", lambda request: handoff_urls.append(request.url) if urlparse(request.url).path == "/" and "inline_ask=" in request.url else None)
     choose_text(reader, case["selection"])
     reader.locator("#source-inline-ask").click()
     reader.wait_for_function("window.location.pathname === '/'", timeout=10_000)
+    assert handoff_urls, "原文没有通过一次性令牌发起提问跳转"
+    handoff_query = parse_qs(urlparse(handoff_urls[-1]).query)
+    assert "inline_ask" in handoff_query and "selected_text" not in handoff_query
+    assert case["selection"] not in handoff_urls[-1], "选中文本不应直接暴露在跳转 URL 中"
     inline_quote = reader.locator(".inline-ask-quote")
     inline_quote.wait_for(state="visible")
     assert inline_quote.inner_text() == case["selection"]
+    if case.get("compare_enabled"):
+        reader.locator("#knowledge-base-compare-enabled").check()
+        reader.locator("#ask-button").locator("span").filter(has_text="针对这段提问").wait_for(state="visible")
+        assert reader.locator("#ask-button").inner_text().startswith("针对这段提问")
     reader.locator("#question").fill(case["question"])
     reader.locator("#ask-button").click()
 
