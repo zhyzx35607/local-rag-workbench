@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""通过真实浏览器验证回答收藏、原文回看和笔记 Markdown 导出。"""
+"""通过真实浏览器验证问答收藏、重启后搜索、原文回看和删除。"""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 from urllib.error import URLError
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 from urllib.request import urlopen
 
 from playwright.sync_api import sync_playwright
@@ -49,6 +49,28 @@ def wait_for_server(server: subprocess.Popen[bytes], base_url: str, log_path: Pa
     raise RuntimeError(f"等待工作台启动超时；服务日志：{log[-4000:] or '无输出'}")
 
 
+def start_server(port: int, environment: dict[str, str], log) -> subprocess.Popen[bytes]:
+    return subprocess.Popen(
+        [
+            sys.executable, "-m", "uvicorn", "local_rag.web:create_app",
+            "--factory", "--host", "127.0.0.1", "--port", str(port),
+        ],
+        cwd=ROOT,
+        env=environment,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+    )
+
+
+def stop_server(server: subprocess.Popen[bytes]) -> None:
+    server.terminate()
+    try:
+        server.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        server.kill()
+        server.wait(timeout=5)
+
+
 def main() -> int:
     if not SAMPLE.is_file():
         raise FileNotFoundError(f"找不到样例资料：{SAMPLE}")
@@ -67,16 +89,7 @@ def main() -> int:
         environment.pop(name, None)
 
     with log_path.open("w", encoding="utf-8") as log:
-        server = subprocess.Popen(
-            [
-                sys.executable, "-m", "uvicorn", "local_rag.web:create_app",
-                "--factory", "--host", "127.0.0.1", "--port", str(port),
-            ],
-            cwd=ROOT,
-            env=environment,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-        )
+        server = start_server(port, environment, log)
         try:
             wait_for_server(server, base_url, log_path)
             with sync_playwright() as playwright:
@@ -105,10 +118,10 @@ def main() -> int:
                 page.locator(".answer-text").wait_for(state="visible", timeout=30_000)
                 answer = page.locator(".answer-text").inner_text()
                 assert "30 天内可申请退款" in answer, f"问答未使用预期原文：{answer}"
-                page.locator(".answer-bookmark-add-button").click()
-                page.get_by_text("已收藏，可在“问答收藏”中整理主题和笔记。", exact=True).wait_for()
+                page.get_by_role("button", name="收藏为笔记", exact=True).click()
+                page.get_by_text("已收藏为笔记", exact=True).wait_for()
 
-                # 在收藏页编辑主题和个人笔记，并从收藏记录打开引用原文。
+                # 在收藏页整理主题和个人笔记，记录收藏时的完整回答。
                 page.locator("#show-answer-bookmarks-view").click()
                 card = page.locator(".answer-bookmark-card").filter(has_text=QUESTION)
                 card.wait_for(state="visible")
@@ -117,50 +130,77 @@ def main() -> int:
                 source_url = source_link.get_attribute("href")
                 assert source_url
                 assert parse_qs(urlparse(source_url).query).get("collection") == [COLLECTION]
+                card.get_by_role("button", name="编辑", exact=True).click()
                 topic_input = card.locator('input[type="text"]')
                 topic_input.fill(TOPIC)
                 card.locator("textarea").fill(NOTE)
-                card.get_by_role("button", name="保存编辑").click()
+                card.get_by_role("button", name="保存修改").click()
+                page.get_by_text("笔记已更新", exact=True).wait_for()
                 page.locator("#answer-bookmarks-topic-filter").select_option(TOPIC)
                 card = page.locator(".answer-bookmark-card").filter(has_text=QUESTION)
                 card.wait_for(state="visible")
                 assert card.locator("textarea").input_value() == NOTE
                 assert card.locator(".answer-bookmark-answer").inner_text() == answer
 
-                with page.expect_popup() as popup_info:
-                    card.locator(".answer-bookmark-sources a").first.click()
-                source_page = popup_info.value
-                source_page.wait_for_load_state("domcontentloaded")
-                assert SAMPLE.name in source_page.title()
-                assert source_page.locator(".source-transcript pre").inner_text() == EXPECTED_EXCERPT
-                assert source_page.locator(".source-location").is_visible()
+                metadata = card.locator(".answer-bookmark-meta").inner_text()
+                assert COLLECTION in metadata and "收藏时间：" in metadata
 
-                # 仅导出选中的收藏，并检查生成文件及其中可打开的出处链接。
-                card.locator('input[type="checkbox"]').check()
+                # 停止进程并用同一数据库重新启动，使用新浏览器会话核对持久化。
+                context.close()
+                stop_server(server)
+                server = start_server(port, environment, log)
+                wait_for_server(server, base_url, log_path)
+                context = browser.new_context(accept_downloads=True)
+                page = context.new_page()
+                page.goto(f"{base_url}/?collection={quote(COLLECTION)}", wait_until="domcontentloaded")
+                page.locator("#show-answer-bookmarks-view").click()
+                search = page.locator("#answer-bookmarks-search")
+                search.fill("不存在的收藏关键词")
+                page.get_by_text("没有找到匹配的问答笔记", exact=True).wait_for()
+                search.fill("退款")
+                card = page.locator(".answer-bookmark-card").filter(has_text=QUESTION)
+                card.wait_for(state="visible")
+                assert card.locator(".answer-bookmark-answer").inner_text() == answer
+                assert card.locator(".answer-bookmark-note").inner_text() == NOTE
+                assert card.locator(".answer-bookmark-meta").inner_text() == metadata
+
+                # 搜索结果中的引用仍能打开真实资料的对应段落。
+                card.locator(".answer-bookmark-sources a").first.click()
+                page.wait_for_url("**/source/**")
+                assert SAMPLE.name in page.title()
+                assert page.locator(".source-transcript pre").inner_text() == EXPECTED_EXCERPT
+                assert page.locator(".source-location").is_visible()
+                assert parse_qs(urlparse(page.url).query).get("collection") == [COLLECTION]
+                page.go_back(wait_until="domcontentloaded")
+                page.locator("#show-answer-bookmarks-view").click()
+                page.locator("#answer-bookmarks-search").fill("退款")
+                card = page.locator(".answer-bookmark-card").filter(has_text=QUESTION)
+                card.wait_for(state="visible")
+
+                # 导出保存的回答，确认笔记内容和可返回原文的链接。
                 with page.expect_download(timeout=15_000) as download_info:
-                    page.locator("#answer-bookmarks-export").click()
+                    card.get_by_role("button", name="导出 Markdown", exact=True).click()
                 downloaded = WORK / "收藏笔记.md"
                 download = download_info.value
-                assert download.suggested_filename == "answer-bookmarks.md"
                 download.save_as(downloaded)
                 markdown = downloaded.read_text(encoding="utf-8")
-                assert f"## {TOPIC} · {QUESTION}" in markdown
+                assert f"**主题：** {TOPIC}" in markdown
                 assert QUESTION in markdown and answer in markdown
                 assert NOTE in markdown and SAMPLE.name in markdown
                 assert EXPECTED_EXCERPT in markdown
                 assert source_url in markdown, "Markdown 中没有可打开的知识库原文链接"
                 assert COLLECTION in markdown
 
+                card.get_by_role("button", name="删除", exact=True).click()
+                page.get_by_text("笔记已删除", exact=True).wait_for()
+                page.get_by_text("没有找到匹配的问答笔记", exact=True).wait_for()
+                assert page.locator(".answer-bookmark-card").count() == 0
+
                 browser.close()
         finally:
-            server.terminate()
-            try:
-                server.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                server.kill()
-                server.wait(timeout=5)
+            stop_server(server)
 
-    print(f"已通过真实页面完成问答、收藏、主题笔记和 Markdown 导出：{downloaded}")
+    print(f"已通过真实页面完成提问、收藏、重启后搜索、笔记导出和删除：{downloaded}")
     print(f"已从收藏打开原文出处：{source_url}")
     return 0
 

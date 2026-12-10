@@ -1,7 +1,9 @@
 const bookmarkElements = {
   feedback: document.querySelector('#answer-bookmarks-feedback'),
   list: document.querySelector('#answer-bookmarks-list'),
+  search: document.querySelector('#answer-bookmarks-search'),
   topicFilter: document.querySelector('#answer-bookmarks-topic-filter'),
+  refresh: document.querySelector('#answer-bookmarks-refresh'),
 };
 
 let bookmarkCollection = new URLSearchParams(window.location.search).get('collection')
@@ -64,6 +66,13 @@ function renderBookmarkCard(bookmark) {
   const topic = bookmarkNode('span', 'answer-bookmark-topic', bookmark.topic || '未分类');
   heading.append(title, topic);
   card.append(heading, bookmarkNode('p', 'answer-bookmark-answer', bookmark.answer));
+
+  const timestamp = bookmark.created_at;
+  if (timestamp) {
+    const date = new Date(timestamp);
+    const label = Number.isNaN(date.getTime()) ? timestamp : date.toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
+    card.append(bookmarkNode('p', 'answer-bookmark-meta', `知识库：${bookmark.collection || bookmarkCollection} · 收藏时间：${label}`));
+  }
 
   if (bookmark.note) {
     card.append(bookmarkNode('div', 'answer-bookmark-note', bookmark.note));
@@ -176,6 +185,8 @@ async function refreshBookmarks() {
   const requestVersion = ++bookmarkRequestVersion;
   const topic = bookmarkElements.topicFilter.value;
   const params = new URLSearchParams({ collection: bookmarkCollection });
+  const query = bookmarkElements.search?.value.trim() || '';
+  if (query) params.set('query', query);
   if (topic) params.set('topic', topic);
   bookmarkElements.list.replaceChildren(bookmarkNode('p', 'faq-muted', '正在加载问答笔记…'));
   try {
@@ -191,8 +202,16 @@ async function refreshBookmarks() {
     if (!bookmarks.length) {
       bookmarkElements.list.replaceChildren(bookmarkNode('div', 'faq-empty-state'));
       const empty = bookmarkElements.list.firstElementChild;
-      empty.append(bookmarkNode('strong', '', topic ? '此主题下还没有笔记' : '还没有收藏的问答'));
-      empty.append(bookmarkNode('span', '', '在问答结果中选择“收藏为笔记”。'));
+      empty.append(bookmarkNode(
+        'strong',
+        '',
+        query ? '没有找到匹配的问答笔记' : topic ? '此主题下还没有笔记' : '还没有收藏的问答',
+      ));
+      empty.append(bookmarkNode(
+        'span',
+        '',
+        query ? '试试其他关键词，或清空搜索框。' : '在问答结果中选择“收藏为笔记”。',
+      ));
       return;
     }
     bookmarkElements.list.replaceChildren(...bookmarks.map(renderBookmarkCard));
@@ -224,6 +243,11 @@ window.addEventListener('answerbookmarkadd', async (event) => {
 });
 
 bookmarkElements.topicFilter.addEventListener('change', refreshBookmarks);
+bookmarkElements.search?.addEventListener('input', () => {
+  window.clearTimeout(bookmarkElements.search._refreshTimer);
+  bookmarkElements.search._refreshTimer = window.setTimeout(refreshBookmarks, 220);
+});
+bookmarkElements.refresh?.addEventListener('click', refreshBookmarks);
 window.addEventListener('answerbookmarksopen', refreshBookmarks);
 window.addEventListener('collectionchange', (event) => {
   bookmarkCollection = event.detail?.collection || bookmarkCollection;

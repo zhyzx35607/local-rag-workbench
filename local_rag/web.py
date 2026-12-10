@@ -41,6 +41,7 @@ from rag_workbench.answer_bookmarks import (
     render_bookmark_markdown,
     update_bookmark,
 )
+from rag_workbench.answer_notebook import search_bookmarks
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -1392,6 +1393,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def answer_bookmarks(
         name: str = Query(default="default", alias="collection"),
         topic: str | None = Query(default=None, max_length=200),
+        query: str | None = Query(default=None, max_length=500),
     ) -> dict[str, object]:
         selected = get_collection(name)
         all_bookmarks = list_bookmarks(selected)
@@ -1399,11 +1401,14 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             {str(bookmark["topic"]) for bookmark in all_bookmarks if bookmark["topic"]},
             key=str.casefold,
         )
+        matching_bookmarks = search_bookmarks(
+            selected, query or "", bookmarks=all_bookmarks
+        )
         selected_topic = topic.strip() if topic is not None else ""
         bookmarks = (
-            [bookmark for bookmark in all_bookmarks if bookmark["topic"] == selected_topic]
+            [bookmark for bookmark in matching_bookmarks if bookmark["topic"] == selected_topic]
             if selected_topic
-            else all_bookmarks
+            else matching_bookmarks
         )
         return {
             "collection": selected.collection_name,

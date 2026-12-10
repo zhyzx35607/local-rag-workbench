@@ -43,6 +43,19 @@ def test_answer_bookmark_keeps_source_and_exports_editable_markdown(tmp_path, mo
         bookmark = created.json()["bookmark"]
         bookmark_id = bookmark["id"]
         assert bookmark["sources"][0]["excerpt"] == excerpt
+        for query in ("柠檬树", "积水"):
+            searched = client.get(
+                "/api/answer-bookmarks",
+                params={"collection": "default", "query": query},
+            )
+            searched.raise_for_status()
+            assert [item["id"] for item in searched.json()["bookmarks"]] == [bookmark_id]
+        unmatched = client.get(
+            "/api/answer-bookmarks",
+            params={"collection": "default", "query": "完全无关"},
+        )
+        unmatched.raise_for_status()
+        assert unmatched.json()["bookmarks"] == []
 
         source_url = bookmark["sources"][0]["url"]
         source = client.get(source_url)
@@ -58,8 +71,8 @@ def test_answer_bookmark_keeps_source_and_exports_editable_markdown(tmp_path, mo
         assert edited.json()["bookmark"]["note"] == "确认排水通畅。"
         assert client.get("/api/answer-bookmarks?collection=default").json()["bookmarks"]
 
-        exported = client.post(
-            "/api/answer-bookmarks/export?collection=default", json={"ids": [bookmark_id]}
+        exported = client.get(
+            f"/api/answer-bookmarks/{bookmark_id}/export?collection=default"
         )
         exported.raise_for_status()
         markdown = exported.content.decode("utf-8")
@@ -73,7 +86,7 @@ def test_answer_bookmark_keeps_source_and_exports_editable_markdown(tmp_path, mo
         )
         parsed_source = urlsplit(exported_source_url)
         assert parsed_source.path == urlsplit(source_url).path
-        assert parse_qs(parsed_source.query) == {"collection": ["default"]}
+        assert parse_qs(parsed_source.query) == parse_qs(urlsplit(source_url).query)
         assert client.get(exported_source_url).status_code == 200
 
         deleted = client.delete(f"/api/answer-bookmarks/{bookmark_id}?collection=default")

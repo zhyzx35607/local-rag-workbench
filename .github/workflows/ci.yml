@@ -63,8 +63,8 @@ jobs:
         run: uv run --no-sync python scripts/smoke-answer-export.py
       - name: 验收带引用的 Word 回答导出
         run: uv run --no-sync python scripts/smoke-answer-doc-export.py
-      - name: 验收问答收藏、来源跳转和 Markdown 导出
-        run: uv run --no-sync python scripts/smoke-answer-bookmarks.py
+      - name: 验收问答笔记、重启搜索和来源跳转
+        run: uv run --no-sync python scripts/smoke_answer_bookmarks.py
       - name: 检查学习卡创建帮助
         run: uv run --no-sync rag-workbench study create --help
       - name: 检查多来源比较帮助

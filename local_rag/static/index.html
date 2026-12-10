@@ -58,23 +58,24 @@
         <button id="show-answer-bookmarks-view" class="workspace-nav-button" type="button" aria-pressed="false">问答笔记</button>
         <button id="show-batch-answers-view" class="workspace-nav-button" type="button" aria-pressed="false">批量问答</button>
         <button id="show-study-cards-view" class="workspace-nav-button" type="button" aria-pressed="false">学习卡片</button>
-        <button id="show-answer-bookmarks-view" class="workspace-nav-button" type="button" aria-pressed="false">问答收藏</button>
       </nav>
 
       <section class="panel answer-bookmarks-panel" id="answer-bookmarks-view" aria-labelledby="answer-bookmarks-title" hidden>
         <div class="panel-heading answer-bookmarks-heading">
           <div>
-            <p class="eyebrow">按主题整理问答</p>
-            <h2 id="answer-bookmarks-title">问答收藏</h2>
-            <p class="answer-bookmarks-copy">收藏内容按知识库空间保存，引用可打开对应原文。</p>
+            <p class="eyebrow">保留回答和原文出处</p>
+            <h2 id="answer-bookmarks-title">问答笔记</h2>
+            <p class="answer-bookmarks-copy">搜索已收藏的问题或回答，打开保存的完整回答，并从引用继续阅读原文。</p>
           </div>
-          <button id="answer-bookmarks-refresh" class="button button-outline" type="button">刷新</button>
         </div>
         <div class="answer-bookmarks-toolbar">
+          <label for="answer-bookmarks-search">搜索问题或关键词
+            <input id="answer-bookmarks-search" type="search" placeholder="搜索问题、回答、笔记或引用…" autocomplete="off">
+          </label>
           <label for="answer-bookmarks-topic-filter">主题
             <select id="answer-bookmarks-topic-filter"><option value="">全部主题</option></select>
           </label>
-          <button id="answer-bookmarks-export" class="button button-green" type="button" disabled>导出所选 Markdown</button>
+          <button id="answer-bookmarks-refresh" class="button button-outline" type="button">刷新</button>
         </div>
         <p id="answer-bookmarks-feedback" class="answer-bookmarks-feedback" role="status" hidden></p>
         <div id="answer-bookmarks-list" class="answer-bookmarks-list" aria-live="polite">
@@ -83,23 +84,6 @@
       </section>
 
       <section class="panel annotation-browser-panel" id="annotation-browser" aria-label="我的批注" hidden></section>
-
-      <section class="panel answer-bookmarks-panel" id="answer-bookmarks-view" aria-labelledby="answer-bookmarks-title" hidden>
-        <div class="panel-heading answer-bookmarks-heading">
-          <div>
-            <p class="eyebrow">保留回答和原文出处</p>
-            <h2 id="answer-bookmarks-title">我的问答笔记</h2>
-            <p class="answer-bookmarks-copy">从问答结果收藏内容，按主题整理笔记，并从引用继续阅读原文。</p>
-          </div>
-          <label for="answer-bookmarks-topic-filter">按主题筛选
-            <select id="answer-bookmarks-topic-filter"><option value="">全部主题</option></select>
-          </label>
-        </div>
-        <p id="answer-bookmarks-feedback" class="answer-bookmarks-feedback" role="status" aria-live="polite"></p>
-        <div id="answer-bookmarks-list" class="answer-bookmarks-list" aria-live="polite">
-          <div class="faq-empty-state"><strong>还没有收藏的问答</strong><span>在问答结果中选择“收藏为笔记”。</span></div>
-        </div>
-      </section>
 
       <section class="panel glossaries-panel" id="glossaries-view" aria-labelledby="glossaries-title" hidden>
         <div class="panel-heading glossary-heading">
