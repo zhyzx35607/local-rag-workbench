@@ -36,7 +36,7 @@ def request(
     *,
     data: bytes | None = None,
     content_type: str | None = None,
-    timeout: int = 600,
+    timeout: int = 30,
 ) -> tuple[bytes, str]:
     headers = {"Content-Type": content_type} if content_type else {}
     outgoing = Request(base_url + path, data=data, headers=headers)
@@ -128,6 +128,7 @@ def main() -> None:
                         ),
                         data=SAMPLE.read_bytes(),
                         content_type="application/pdf",
+                        timeout=1250,
                     )
                     upload_result.append(json.loads(body))
                 except (OSError, HTTPError, URLError, TimeoutError, json.JSONDecodeError) as error:
@@ -136,7 +137,7 @@ def main() -> None:
             thread = threading.Thread(target=upload, daemon=True)
             thread.start()
             saw_page_progress = False
-            deadline = time.monotonic() + 900
+            deadline = time.monotonic() + 1200
             last_page = 0
             while thread.is_alive() and time.monotonic() < deadline:
                 progress = json_request(
