@@ -61,6 +61,11 @@ class ImportRequest(BaseModel):
     ocr: bool = False
 
 
+class ObsidianImportRequest(BaseModel):
+    path: str
+    collection: str = "default"
+
+
 class AudioImportRequest(BaseModel):
     path: str
     collection: str = "default"
@@ -655,6 +660,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     "summary": _catalog_summary(document),
                     "source_id": document.get("source_id"),
                     "source_location": document.get("source_location"),
+                    "metadata": document.get("metadata", {}),
                     "source_url": (
                         f"/source/{document['source_id']}?collection={quote(name, safe='')}"
                         if document.get("source_id") is not None else None
@@ -882,6 +888,53 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 on_page_progress=update_page_progress,
             )
             result = imported_pdf_documents(selected, request.collection, request.path, result)
+            with progress_lock:
+                nonlocal last_import
+                last_import = result
+            return result
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        finally:
+            with progress_lock:
+                progress["active"] = False
+
+    @app.get("/api/obsidian/preview")
+    def preview_obsidian_vault(
+        path: str = Query(..., min_length=1),
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, object]:
+        """预览 Obsidian 笔记库的文件夹、标签及目标知识库状态。"""
+        from rag_workbench.obsidian_import import preview_vault
+
+        try:
+            return preview_vault(path, get_collection(name))
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        except OSError as error:
+            raise HTTPException(status_code=400, detail=f"无法读取笔记库：{error}") from error
+
+    @app.post("/api/obsidian/import")
+    def import_obsidian_vault(request: ObsidianImportRequest) -> dict[str, object]:
+        """将预览过的 Obsidian Markdown 笔记导入当前知识库。"""
+        from rag_workbench.obsidian_import import import_vault
+
+        selected = get_collection(request.collection)
+        with progress_lock:
+            if progress["active"]:
+                raise HTTPException(status_code=409, detail="已有导入任务正在进行。")
+            progress.update(
+                active=True, current="", completed=0, total=0,
+                collection=request.collection, page=0, page_total=0,
+                searchable_pages=0, ocr_pages=0,
+            )
+
+        def update_progress(current: str, completed: int, total: int) -> None:
+            with progress_lock:
+                progress.update(current=current, completed=completed, total=total)
+
+        try:
+            result = import_vault(selected, request.path, update_progress)
+            result["collection"] = request.collection
             with progress_lock:
                 nonlocal last_import
                 last_import = result
@@ -2049,6 +2102,24 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "<section class='source-transcript' id='source-text-view'><h2>引用片段</h2>"
             f"<pre {source_text_attributes}>{body}</pre></section>"
         )
+        original_note_view = ""
+        original_note_link = ""
+        if (
+            passage.file_type in {"md", "markdown"}
+            and passage.metadata
+            and passage.metadata.get("obsidian")
+        ):
+            original_path = Path(passage.path)
+            if original_path.is_file():
+                original_text = html.escape(
+                    original_path.read_text(encoding="utf-8", errors="replace")
+                )
+                original_note_link = " · <a href='#source-original'>打开完整原文</a>"
+                original_note_view = (
+                    "<section class='source-original-note' id='source-original'>"
+                    "<h2>原始 Markdown 笔记</h2>"
+                    f"<pre>{original_text}</pre></section>"
+                )
         if passage.file_type == "pdf" and passage.page:
             page = int(passage.page)
             page_url = f"/source/{passage.id}/pdf?collection={quote(passage.collection)}#page={page}&toolbar=0&view=FitH"
@@ -2102,7 +2173,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "<body class='source-page-body'><main class='source-page-workspace'>"
             f"<p><a href='/?collection={quote(passage.collection, safe='')}'>← 返回资料工作台</a></p><h1>{title}</h1>"
             f"<p>知识库空间：{html.escape(passage.collection)}</p>"
-            f"<small class='source-location'>{location}</small>"
+            f"<small class='source-location'>{location}</small>{original_note_link}"
             + (
                 "<nav class='source-view-tabs' aria-label='来源显示方式'>"
                 "<button type='button' data-source-view='page' aria-pressed='true'>扫描页预览</button>"
@@ -2118,6 +2189,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "</script>"
                 if passage.file_type == "pdf" and passage.page else transcript_view
             )
+            + original_note_view
             + f"<script>window.sourceAnnotationContext={annotation_context};</script>"
             + "<script src='/static/source-annotations.js' defer></script>"
             + "</main></body></html>"

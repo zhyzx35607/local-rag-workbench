@@ -62,6 +62,7 @@ class Passage:
     collection: str = "default"
     page: int | None = None
     region: dict[str, float] | None = None
+    metadata: dict[str, Any] | None = None
 
 
 class Collection:
@@ -127,6 +128,7 @@ class Collection:
                     mtime_ns INTEGER NOT NULL,
                     size INTEGER NOT NULL,
                     checksum TEXT NOT NULL,
+                    metadata_json TEXT NOT NULL DEFAULT '{}',
                     page_count INTEGER,
                     searchable_pages INTEGER NOT NULL DEFAULT 0,
                     ocr_pages INTEGER NOT NULL DEFAULT 0,
@@ -174,6 +176,8 @@ class Collection:
                 connection.execute("ALTER TABLE documents ADD COLUMN searchable_pages INTEGER NOT NULL DEFAULT 0")
             if "ocr_pages" not in document_columns:
                 connection.execute("ALTER TABLE documents ADD COLUMN ocr_pages INTEGER NOT NULL DEFAULT 0")
+            if "metadata_json" not in document_columns:
+                connection.execute("ALTER TABLE documents ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}'")
             token_version = connection.execute(
                 "SELECT value FROM search_metadata WHERE key='fts_tokens'"
             ).fetchone()
@@ -360,18 +364,31 @@ class Collection:
                 "SELECT * FROM documents WHERE collection_id = ? AND path = ?",
                 (collection_id, canonical),
             ).fetchone()
-        return dict(row) if row else None
+        return {**dict(row), "metadata": json.loads(row["metadata_json"])} if row else None
 
     def update_document_metadata(
-        self, path: str, modified_at: str, mtime_ns: int, size: int
+        self,
+        path: str,
+        modified_at: str,
+        mtime_ns: int,
+        size: int,
+        *,
+        metadata: dict[str, Any] | None = None,
     ) -> None:
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
-            connection.execute(
-                """UPDATE documents SET modified_at=?,mtime_ns=?,size=?
-                   WHERE collection_id=? AND path=?""",
-                (modified_at, mtime_ns, size, collection_id, path),
-            )
+            if metadata is None:
+                connection.execute(
+                    """UPDATE documents SET modified_at=?,mtime_ns=?,size=?
+                       WHERE collection_id=? AND path=?""",
+                    (modified_at, mtime_ns, size, collection_id, path),
+                )
+            else:
+                connection.execute(
+                    """UPDATE documents SET modified_at=?,mtime_ns=?,size=?,metadata_json=?
+                       WHERE collection_id=? AND path=?""",
+                    (modified_at, mtime_ns, size, json.dumps(metadata, ensure_ascii=False), collection_id, path),
+                )
 
     def add_document(
         self,
@@ -389,7 +406,9 @@ class Collection:
         page_count: int | None = None,
         searchable_pages: int = 0,
         ocr_pages: int = 0,
+        metadata: dict[str, Any] | None = None,
     ) -> None:
+        metadata_json = json.dumps(metadata, ensure_ascii=False) if metadata is not None else None
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
             existing = connection.execute(
@@ -411,13 +430,18 @@ class Collection:
                     (title, file_type, modified_at, mtime_ns, size, checksum, page_count,
                      searchable_pages, ocr_pages, document_id),
                 )
+                if metadata_json is not None:
+                    connection.execute(
+                        "UPDATE documents SET metadata_json=? WHERE id=?",
+                        (metadata_json, document_id),
+                    )
                 connection.execute("DELETE FROM passages WHERE document_id = ?", (document_id,))
             else:
                 cursor = connection.execute(
                     """INSERT INTO documents(collection_id,path,title,file_type,modified_at,mtime_ns,size,checksum,
-                       page_count,searchable_pages,ocr_pages) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                       metadata_json,page_count,searchable_pages,ocr_pages) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (collection_id, path, title, file_type, modified_at, mtime_ns, size, checksum,
-                     page_count, searchable_pages, ocr_pages),
+                     metadata_json or "{}", page_count, searchable_pages, ocr_pages),
                 )
                 document_id = cursor.lastrowid
 
@@ -475,18 +499,18 @@ class Collection:
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
             rows = connection.execute(
-                "SELECT id, path, title, file_type, page_count, searchable_pages, ocr_pages FROM documents "
+                "SELECT id, path, title, file_type, page_count, searchable_pages, ocr_pages, metadata_json FROM documents "
                 "WHERE collection_id = ? ORDER BY title, id",
                 (collection_id,),
             ).fetchall()
-        return [dict(row) for row in rows]
+        return [{**dict(row), "metadata": json.loads(row["metadata_json"])} for row in rows]
 
     def document_catalog(self) -> list[dict[str, object]]:
         """Return documents with one indexed passage for catalog summaries and links."""
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
             rows = connection.execute(
-                """SELECT d.id, d.path, d.title, d.file_type, d.page_count,
+                """SELECT d.id, d.path, d.title, d.file_type, d.page_count, d.metadata_json,
                           d.searchable_pages, d.ocr_pages, p.id AS source_id,
                           p.content AS summary, p.location AS source_location
                    FROM documents d
@@ -496,7 +520,7 @@ class Collection:
                    WHERE d.collection_id = ? ORDER BY d.title, d.id""",
                 (collection_id,),
             ).fetchall()
-        return [dict(row) for row in rows]
+        return [{**dict(row), "metadata": json.loads(row["metadata_json"])} for row in rows]
 
     def add_table(
         self,
@@ -596,18 +620,18 @@ class Collection:
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
             row = connection.execute(
-                "SELECT id, path, title, file_type, page_count, searchable_pages, ocr_pages FROM documents "
+                "SELECT id, path, title, file_type, page_count, searchable_pages, ocr_pages, metadata_json FROM documents "
                 "WHERE id = ? AND collection_id = ?",
                 (document_id, collection_id),
             ).fetchone()
-        return dict(row) if row is not None else None
+        return {**dict(row), "metadata": json.loads(row["metadata_json"])} if row is not None else None
 
     def document_passages(self, document_id: int) -> list[Passage]:
         """Return all extracted passages for one document in their original order."""
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
             rows = connection.execute(
-                """SELECT p.id,d.title,p.content,p.location,p.page_number,p.region_json,
+                """SELECT p.id,d.title,p.content,p.location,p.page_number,p.region_json,d.metadata_json,
                           d.path,d.file_type,d.modified_at,c.name
                    FROM passages p JOIN documents d ON d.id=p.document_id
                    JOIN collections c ON c.id=d.collection_id
@@ -620,6 +644,7 @@ class Collection:
                 location=row["location"], path=row["path"], file_type=row["file_type"],
                 modified_at=row["modified_at"], collection=row["name"],
                 page=row["page_number"], region=json.loads(row["region_json"]) if row["region_json"] else None,
+                metadata=json.loads(row["metadata_json"]),
             )
             for row in rows
         ]
@@ -693,7 +718,7 @@ class Collection:
             rows = connection.execute(
                 f"""
                 SELECT p.id, d.title, d.path, d.file_type, d.modified_at, c.name AS collection,
-                       p.content, p.location, p.page_number, p.region_json,
+                       p.content, p.location, p.page_number, p.region_json, d.metadata_json,
                        bm25(passages_fts) AS rank
                 FROM passages_fts
                 JOIN passages p ON p.id = passages_fts.rowid
@@ -719,6 +744,7 @@ class Collection:
                 collection=row["collection"],
                 page=row["page_number"],
                 region=json.loads(row["region_json"]) if row["region_json"] else None,
+                metadata=json.loads(row["metadata_json"]),
             )
             for row in rows
         ]
@@ -727,7 +753,7 @@ class Collection:
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
             row = connection.execute(
-                """SELECT p.id,d.title,p.content,p.location,p.page_number,p.region_json,
+                """SELECT p.id,d.title,p.content,p.location,p.page_number,p.region_json,d.metadata_json,
                           d.path,d.file_type,d.modified_at,c.name
                    FROM passages p JOIN documents d ON d.id=p.document_id
                    JOIN collections c ON c.id=d.collection_id
@@ -742,6 +768,7 @@ class Collection:
             modified_at=row["modified_at"], collection=row["name"],
             page=row["page_number"],
             region=json.loads(row["region_json"]) if row["region_json"] else None,
+            metadata=json.loads(row["metadata_json"]),
         )
 
     def page_passages(self, path: str | Path, page: int) -> list[Passage]:
@@ -750,7 +777,7 @@ class Collection:
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
             rows = connection.execute(
-                """SELECT p.id,d.title,p.content,p.location,p.page_number,p.region_json,
+                """SELECT p.id,d.title,p.content,p.location,p.page_number,p.region_json,d.metadata_json,
                           d.path,d.file_type,d.modified_at,c.name
                    FROM passages p JOIN documents d ON d.id=p.document_id
                    JOIN collections c ON c.id=d.collection_id
@@ -764,6 +791,7 @@ class Collection:
                 location=row["location"], path=row["path"], file_type=row["file_type"],
                 modified_at=row["modified_at"], collection=row["name"],
                 page=row["page_number"], region=json.loads(row["region_json"]) if row["region_json"] else None,
+                metadata=json.loads(row["metadata_json"]),
             )
             for row in rows
         ]

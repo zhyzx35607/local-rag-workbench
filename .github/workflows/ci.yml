@@ -43,6 +43,8 @@ jobs:
         run: uv run --no-sync python scripts/smoke_comparison_matrices.py --retrieval-only
       - name: 验收命令行和浏览器流程
         run: uv run --no-sync python scripts/smoke_workflow.py
+      - name: 验收 Obsidian 笔记库导入、检索和原文跳转
+        run: uv run --no-sync python scripts/smoke_obsidian_import.py
       - name: 验收带证据链接的常见问题流程
         run: uv run --no-sync python scripts/faq_workflow.py
       - name: 验收可编辑常见问题书籍

@@ -26,6 +26,12 @@ const elements = {
   progressMessage: document.querySelector('#progress-message'),
   importPageProgress: document.querySelector('#import-page-progress'),
   importFeedback: document.querySelector('#import-feedback'),
+  obsidianVaultPath: document.querySelector('#obsidian-vault-path'),
+  obsidianPreviewButton: document.querySelector('#obsidian-preview-button'),
+  obsidianImportButton: document.querySelector('#obsidian-import-button'),
+  obsidianFeedback: document.querySelector('#obsidian-feedback'),
+  obsidianImportErrors: document.querySelector('#obsidian-import-errors'),
+  obsidianPreview: document.querySelector('#obsidian-preview'),
   pdfImportPreview: document.querySelector('#pdf-import-preview'),
   pdfPreviewDocument: document.querySelector('#pdf-preview-document'),
   pdfPreviewPage: document.querySelector('#pdf-preview-page'),
@@ -201,6 +207,8 @@ let currentVersionComparison = null;
 let currentVersionComparisonMarkdown = '';
 let pdfPreviewCollection = currentCollection;
 let pdfPreviewRequestVersion = 0;
+let obsidianPreviewState = null;
+let obsidianRequestVersion = 0;
 
 const TABLE_PAGE_SIZE = 50;
 
@@ -773,6 +781,14 @@ function collectionChanged() {
   searchRequestVersion += 1;
   askRequestVersion += 1;
   showPdfImportPreview([], currentCollection);
+  obsidianRequestVersion += 1;
+  obsidianPreviewState = null;
+  elements.obsidianPreview.replaceChildren();
+  elements.obsidianPreview.hidden = true;
+  elements.obsidianImportButton.disabled = true;
+  elements.obsidianFeedback.hidden = true;
+  elements.obsidianImportErrors.replaceChildren();
+  elements.obsidianImportErrors.hidden = true;
   localStorage.setItem('local-rag-current-collection', currentCollection);
   const workspaceUrl = new URL(window.location.href);
   workspaceUrl.searchParams.set('collection', currentCollection);
@@ -1305,6 +1321,13 @@ function renderDocumentList(documents) {
     titleRow.append(node('span', 'document-title', document.title), node('span', 'version-role-markers'));
     detail.append(titleRow);
     if (document.summary) detail.append(node('span', 'document-summary', document.summary));
+    const metadata = document.metadata || {};
+    if (metadata.obsidian) {
+      const mapping = [];
+      if (metadata.folder) mapping.push(`文件夹：${metadata.folder}`);
+      if (metadata.tags?.length) mapping.push(`标签：${metadata.tags.map((tag) => `#${tag}`).join(' ')}`);
+      if (mapping.length) detail.append(node('span', 'document-metadata obsidian-document-metadata', mapping.join(' · ')));
+    }
     if (document.source_url) {
       const source = node('a', 'document-source-link', `来源：${document.source_location || '查看原文'}`);
       source.href = document.source_url;
@@ -1974,6 +1997,125 @@ elements.importForm.addEventListener('submit', async (event) => {
     elements.importProgress.hidden = true;
     elements.importPageProgress.hidden = true;
     setButtonBusy(elements.importButton, false, importAudio ? '导入录音' : '导入文件');
+  }
+});
+
+function invalidateObsidianPreview() {
+  obsidianRequestVersion += 1;
+  obsidianPreviewState = null;
+  elements.obsidianImportButton.disabled = true;
+  elements.obsidianPreview.hidden = true;
+  elements.obsidianFeedback.hidden = true;
+  elements.obsidianImportErrors.replaceChildren();
+  elements.obsidianImportErrors.hidden = true;
+}
+
+function renderObsidianPreview(preview) {
+  const summary = node('p', 'obsidian-preview-summary',
+    `${preview.vault_name} · ${preview.counts.files} 篇笔记 · ${preview.counts.folders} 个文件夹 · ${preview.counts.tags} 个标签`);
+  const table = node('table', 'obsidian-preview-table');
+  const head = node('thead');
+  const header = node('tr');
+  ['笔记', '文件夹', '标签', '导入状态'].forEach((label) => header.append(node('th', '', label)));
+  head.append(header);
+  const body = node('tbody');
+  (preview.files || []).forEach((file) => {
+    const row = node('tr');
+    row.append(
+      node('td', '', file.title || file.path),
+      node('td', '', file.folder || '根目录'),
+      node('td', 'obsidian-tags', file.tags?.length ? file.tags.map((tag) => `#${tag}`).join(' ') : '—'),
+      node('td', `obsidian-status obsidian-status-${file.status}`, ({ new: '待导入', unchanged: '无需更新', update: '将更新' })[file.status] || file.status),
+    );
+    row.title = file.path;
+    body.append(row);
+  });
+  table.append(head, body);
+  elements.obsidianPreview.replaceChildren(summary, table);
+  elements.obsidianPreview.hidden = false;
+}
+
+elements.obsidianVaultPath.addEventListener('input', invalidateObsidianPreview);
+
+elements.obsidianPreviewButton.addEventListener('click', async () => {
+  const path = elements.obsidianVaultPath.value.trim();
+  const collection = currentCollection;
+  const requestVersion = ++obsidianRequestVersion;
+  if (!path) {
+    elements.obsidianFeedback.textContent = '请输入工作台所在电脑上的 Obsidian 笔记库文件夹路径。';
+    elements.obsidianFeedback.dataset.kind = 'error';
+    elements.obsidianFeedback.hidden = false;
+    return;
+  }
+  setButtonBusy(elements.obsidianPreviewButton, true, '正在扫描…');
+  elements.obsidianImportButton.disabled = true;
+  elements.obsidianFeedback.hidden = true;
+  elements.obsidianImportErrors.replaceChildren();
+  elements.obsidianImportErrors.hidden = true;
+  try {
+    const preview = await request(`/api/obsidian/preview?path=${encodeURIComponent(path)}&collection=${encodeURIComponent(collection)}`);
+    if (requestVersion !== obsidianRequestVersion || collection !== currentCollection || path !== elements.obsidianVaultPath.value.trim()) return;
+    obsidianPreviewState = { path, collection };
+    renderObsidianPreview(preview);
+    elements.obsidianImportButton.disabled = !preview.counts.files;
+    elements.obsidianFeedback.textContent = preview.counts.files
+      ? '预览完成。确认导入后，笔记将出现在当前知识库并可立即搜索。'
+      : '此笔记库没有可导入的 Markdown 笔记。';
+    elements.obsidianFeedback.dataset.kind = preview.counts.files ? 'success' : 'error';
+    elements.obsidianFeedback.hidden = false;
+  } catch (error) {
+    if (requestVersion !== obsidianRequestVersion || collection !== currentCollection) return;
+    invalidateObsidianPreview();
+    elements.obsidianFeedback.textContent = error.message;
+    elements.obsidianFeedback.dataset.kind = 'error';
+    elements.obsidianFeedback.hidden = false;
+  } finally {
+    setButtonBusy(elements.obsidianPreviewButton, false, '预览笔记库');
+  }
+});
+
+elements.obsidianImportButton.addEventListener('click', async () => {
+  const preview = obsidianPreviewState;
+  if (!preview || preview.collection !== currentCollection || preview.path !== elements.obsidianVaultPath.value.trim()) return;
+  if (!window.confirm(`将“${preview.path}”中的 Markdown 笔记导入知识库“${currentCollection}”？`)) return;
+  const requestVersion = obsidianRequestVersion;
+  setButtonBusy(elements.obsidianImportButton, true, '正在导入…');
+  elements.obsidianPreviewButton.disabled = true;
+  elements.obsidianFeedback.textContent = '正在索引笔记…';
+  elements.obsidianFeedback.dataset.kind = 'success';
+  elements.obsidianFeedback.hidden = false;
+  try {
+    const result = await request('/api/obsidian/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: preview.path, collection: preview.collection }),
+    });
+    await refreshStatus(preview.collection);
+    if (requestVersion !== obsidianRequestVersion || preview.collection !== currentCollection) return;
+    await refreshDocuments();
+    if (requestVersion !== obsidianRequestVersion || preview.collection !== currentCollection) return;
+    const errorCount = result.errors?.length || 0;
+    elements.obsidianFeedback.textContent = `导入完成：新增 ${result.imported} 篇，保持不变 ${result.unchanged} 篇，索引 ${result.passages} 个片段${errorCount ? `，${errorCount} 篇未能导入` : ''}。可在文档列表、搜索结果及问答引用中查看原文。`;
+    elements.obsidianFeedback.dataset.kind = errorCount ? 'error' : 'success';
+    if (errorCount) {
+      elements.obsidianImportErrors.replaceChildren(...result.errors.map((item) =>
+        node('li', '', `${item.path}：${item.error}`),
+      ));
+      elements.obsidianImportErrors.hidden = false;
+    }
+    obsidianPreviewState = null;
+    elements.obsidianImportButton.disabled = true;
+  } catch (error) {
+    if (requestVersion !== obsidianRequestVersion || preview.collection !== currentCollection) return;
+    elements.obsidianFeedback.textContent = error.message;
+    elements.obsidianFeedback.dataset.kind = 'error';
+  } finally {
+    elements.obsidianPreviewButton.disabled = false;
+    setButtonBusy(elements.obsidianImportButton, false, '确认并导入');
+    const previewIsCurrent = obsidianPreviewState
+      && obsidianPreviewState.collection === currentCollection
+      && obsidianPreviewState.path === elements.obsidianVaultPath.value.trim();
+    elements.obsidianImportButton.disabled = !previewIsCurrent;
   }
 });
 

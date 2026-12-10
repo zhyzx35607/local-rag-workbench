@@ -811,15 +811,15 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
 .source-view-tabs button { padding: 8px 13px; border: 1px solid #dfe6df; border-radius: 6px; color: #52675a; background: #fff; font: 600 11px system-ui, sans-serif; cursor: pointer; }
 .source-view-tabs button[aria-pressed="true"] { border-color: #9ab4a0; color: #315b3b; background: #eef5ef; }
 .source-page-section[hidden], .source-transcript[hidden] { display: none; }
-.source-page-section, .source-transcript { margin-top: 26px; }
-.source-page-section h2, .source-transcript h2 { margin: 0 0 12px; font-size: 15px; }
+.source-page-section, .source-transcript, .source-original-note { margin-top: 26px; }
+.source-page-section h2, .source-transcript h2, .source-original-note h2 { margin: 0 0 12px; font-size: 15px; }
 .source-page-image-wrap { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; overflow: hidden; border: 1px solid #dce2dc; background: #f4f6f3; box-shadow: 0 5px 20px rgb(20 35 25 / 9%); line-height: 0; }
 .source-page-image { display: block; width: auto; max-width: 100%; max-height: 78vh; object-fit: contain; }
 .page-region-highlight { position: absolute; border: 2px solid #e88128; background: rgb(255 179 71 / 25%); box-shadow: 0 0 0 1px rgb(255 255 255 / 70%); pointer-events: none; }
 .source-page-caption { margin: 8px 0 7px; color: #77817b; font-size: 10px; }
 .source-pdf-link { display: inline-block; font-size: 11px; font-weight: 700; }
 .source-page-pdf { display: block; width: 100%; height: 75vh; border: 1px solid #dce2dc; background: #f4f6f3; }
-.source-transcript pre { margin: 0; padding: 22px; border-radius: 8px; background: #f0f5f2; color: #26382d; font: 15px/1.7 system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; }
+.source-transcript pre, .source-original-note pre { margin: 0; padding: 22px; border-radius: 8px; background: #f0f5f2; color: #26382d; font: 15px/1.7 system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .audio-reader-body { min-height: 100vh; background: var(--canvas); }
 .audio-reader { width: min(980px, 92vw); margin: 5vh auto; padding: 30px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 4px 18px rgb(30 47 37 / 3%); }
@@ -976,4 +976,32 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
   .version-section-sidebar { position: static; max-height: 170px; }
   .version-section-toc { display: grid; grid-template-columns: 1fr 1fr; }
   .version-originals, .version-change-pieces { grid-template-columns: 1fr; }
+}
+
+.obsidian-import-panel { display: grid; gap: 12px; }
+.obsidian-import-panel .panel-heading { margin-bottom: 0; }
+.obsidian-import-panel .panel-heading p:last-child { max-width: 720px; margin-bottom: 0; color: #758178; font-size: 11px; line-height: 1.55; }
+.obsidian-import-controls { display: grid; grid-template-columns: minmax(240px, 1fr) auto auto; align-items: end; gap: 8px; }
+.obsidian-import-controls label { display: grid; gap: 5px; color: #68756c; font-size: 10px; }
+.obsidian-import-controls input { min-height: 38px; padding: 7px 10px; border: 1px solid #dce4dc; border-radius: 6px; color: #34443a; background: #fff; font: inherit; }
+.obsidian-import-controls input:focus { border-color: #779b84; outline: none; box-shadow: 0 0 0 3px rgb(57 112 78 / 9%); }
+.obsidian-preview { max-width: 100%; overflow-x: auto; padding-top: 10px; border-top: 1px solid #e5ebe5; }
+.obsidian-preview[hidden] { display: none; }
+.obsidian-preview-summary { margin: 0 0 8px; color: #526259; font-size: 10px; font-weight: 700; }
+.obsidian-preview-table { width: 100%; border-collapse: collapse; color: #58665c; font-size: 10px; text-align: left; }
+.obsidian-preview-table th, .obsidian-preview-table td { padding: 8px 10px; border-bottom: 1px solid #edf0ed; vertical-align: top; }
+.obsidian-preview-table th { color: #829087; background: #f8faf8; font-size: 9px; font-weight: 700; }
+.obsidian-preview-table tr:last-child td { border-bottom: 0; }
+.obsidian-tags { color: #55785e; }
+.obsidian-status { white-space: nowrap; font-weight: 700; }
+.obsidian-status-new { color: #39724e; }
+.obsidian-status-unchanged { color: #818d84; }
+.obsidian-status-update { color: #a36d32; }
+.obsidian-document-metadata { color: #6c806f; }
+.obsidian-import-errors { display: grid; gap: 4px; margin: -5px 0 0; padding: 9px 12px 9px 28px; border-radius: 6px; color: #8f5145; background: #fff8f6; font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
+.obsidian-import-errors[hidden] { display: none; }
+@media (max-width: 680px) {
+  .obsidian-import-controls { grid-template-columns: 1fr; }
+  .obsidian-import-controls .button { width: 100%; }
+  .obsidian-preview-table { min-width: 560px; }
 }

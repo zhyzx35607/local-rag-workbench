@@ -479,6 +479,26 @@
         </section>
       </section>
 
+      <section class="panel obsidian-import-panel" aria-labelledby="obsidian-import-title">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">批量导入 Markdown</p>
+            <h2 id="obsidian-import-title">导入 Obsidian 笔记库</h2>
+            <p>输入工作台所在电脑上的笔记库文件夹路径。预览文件夹与标签对应关系后，再确认导入。</p>
+          </div>
+        </div>
+        <div class="obsidian-import-controls">
+          <label for="obsidian-vault-path">笔记库文件夹路径
+            <input id="obsidian-vault-path" type="text" placeholder="笔记库文件夹的完整路径" autocomplete="off">
+          </label>
+          <button id="obsidian-preview-button" class="button button-outline" type="button">预览笔记库</button>
+          <button id="obsidian-import-button" class="button button-green" type="button" disabled>确认并导入</button>
+        </div>
+        <p id="obsidian-feedback" class="feedback" role="status" aria-live="polite" hidden></p>
+        <ul id="obsidian-import-errors" class="obsidian-import-errors" aria-live="polite" hidden></ul>
+        <div id="obsidian-preview" class="obsidian-preview" hidden></div>
+      </section>
+
       <section class="panel table-explorer-panel" id="tables-view" aria-labelledby="tables-title" hidden>
         <div class="panel-heading table-panel-heading">
           <div>
