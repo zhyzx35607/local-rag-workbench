@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import shutil
@@ -17,6 +16,8 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+
+from rag_workbench.cli_i18n import ChineseArgumentParser
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = ROOT / "examples/scanned_pdf/双语扫描样例.pdf"
@@ -67,7 +68,9 @@ def check_sample_has_no_text_layer() -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="验收扫描版 PDF 的本地 OCR、中文检索和原页引用。")
+    parser = ChineseArgumentParser(
+        description="启动工作台，验收扫描 PDF 的本地 OCR、中文检索、问答引用和原页定位。",
+    )
     parser.add_argument(
         "--require-llm",
         action="store_true",
@@ -162,6 +165,20 @@ def main() -> None:
             imported = upload_result[0]
             if imported.get("imported") != 1 or imported.get("errors"):
                 raise RuntimeError(f"扫描样例导入失败：{imported}")
+            preview_documents = imported.get("preview_documents", [])
+            preview_document = next(
+                (
+                    document
+                    for document in preview_documents
+                    if document.get("title") == SAMPLE.name
+                ),
+                None,
+            )
+            if not preview_document or (
+                preview_document.get("page_count"), preview_document.get("ocr_pages")
+            ) != (2, 2):
+                raise RuntimeError(f"导入结果没有提供完整的扫描 PDF 预览信息：{preview_documents}")
+            document_id = int(preview_document["document_id"])
 
             status = json_request(
                 base_url,
@@ -193,6 +210,33 @@ def main() -> None:
                 raise RuntimeError(f"中文短语没有检索到第二页 OCR 原文：{search}")
             print(f"中文检索通过：第 {citation['page']} 页，{citation['excerpt']}")
 
+            preview_page = json_request(
+                base_url,
+                f"/api/documents/{document_id}/pages/2?"
+                + urlencode({"collection": collection}),
+            )
+            if (
+                preview_page.get("document_id") != document_id
+                or preview_page.get("page") != 2
+                or "青竹仓库" not in preview_page.get("text", "")
+            ):
+                raise RuntimeError(f"导入页面预览没有显示第二页 OCR 文字：{preview_page}")
+            preview_image, preview_image_type = request(
+                base_url,
+                f"/api/documents/{document_id}/pages/2/image.png?"
+                + urlencode({"collection": collection}),
+            )
+            original_pdf, original_pdf_type = request(
+                base_url,
+                f"/api/documents/{document_id}/file.pdf?"
+                + urlencode({"collection": collection}),
+            )
+            if preview_image_type != "image/png" or not preview_image.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise RuntimeError("导入页面预览没有返回第二页扫描图。")
+            if "application/pdf" not in original_pdf_type or not original_pdf.startswith(b"%PDF-"):
+                raise RuntimeError("导入页面预览无法打开原始 PDF。")
+            print("导入预览通过：第二页识别文字、扫描图和原始 PDF 均可读取。")
+
             source, source_type = request(base_url, citation["url"])
             source_html = source.decode("utf-8")
             if "text/html" not in source_type or "扫描页 2" not in source_html or "识别文字" not in source_html:
@@ -217,18 +261,33 @@ def main() -> None:
                 {"question": "归航物资应该送到哪里？", "collection": collection},
             )
             answer_citation = next(
-                (source for source in answer.get("sources", []) if source.get("page") == 2),
+                (
+                    (index, source)
+                    for index, source in enumerate(answer.get("sources", []), start=1)
+                    if source.get("page") == 2 and "青竹仓库" in source.get("excerpt", "")
+                ),
                 None,
             )
             if not answer_citation:
                 raise RuntimeError(f"问答结果没有保留扫描页码引用：{answer}")
-            print(f"回答引用页码：{answer_citation['title']} · {answer_citation['location']}")
+            source_index, answer_source = answer_citation
+            if answer_source.get("url") != citation.get("url"):
+                raise RuntimeError("问答引用与检索命中的扫描页不是同一页来源。")
+            print(f"回答引用页码：{answer_source['title']} · {answer_source['location']}")
             if answer.get("mode") == "llm":
-                print(f"模型问答通过：{answer.get('answer')}")
+                answer_text = str(answer.get("answer", ""))
+                if "青竹仓库" not in answer_text or f"[{source_index}]" not in answer_text:
+                    raise RuntimeError(
+                        f"模型回答没有说明青竹仓库并引用对应的第 {answer_source['page']} 页来源：{answer_text}"
+                    )
+                print(f"模型问答通过：回答包含青竹仓库及第 {answer_source['page']} 页引用。")
             else:
-                print("模型问答验收未完成：真实问答已执行，但配置的模型没有生成回答；检索式引用与页码定位已通过。")
+                if answer.get("notice"):
+                    print("模型问答验收未完成：模型服务已配置，但本次未能生成模型回答。")
+                else:
+                    print("模型问答验收未完成：没有配置可用模型，本次仅验证检索式回答与页码引用。")
                 if arguments.require_llm:
-                    raise RuntimeError("已要求真实模型问答，但本次没有获得模型生成的回答。")
+                    raise RuntimeError("已要求真实模型问答，但本次没有获得带正确页码引用的模型回答。")
         finally:
             server.terminate()
             try:
