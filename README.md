@@ -337,6 +337,8 @@ uv run playwright install chromium
 uv run python scripts/smoke_knowledge_base_compare.py
 ```
 
+2026-12-10 的真实浏览器运行结果记录在 [多知识库比较冒烟记录](examples/knowledge_base_compare/冒烟记录.md)。
+
 ## 表格浏览与精确计算
 
 在工作台打开“表格”，将 CSV 或 XLSX 文件导入当前集合。可以选择工作表、浏览行、筛选记录，并计算数量、总和、平均值或分组汇总。结果会引用来源行和相关单元格，也可下载当前结果为 CSV。
