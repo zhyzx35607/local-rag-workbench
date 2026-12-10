@@ -2318,8 +2318,81 @@ elements.askForm.addEventListener('submit', async (event) => {
     if (sources.length) {
       content.append(node('h3', 'sources-heading', '文档中的依据'));
       const sourceList = node('div', 'source-list');
-      sourceList.append(...sources.map((source, index) => makeSourceCard(source, true, index + 1, collection, true)));
+      const sourcePackCheckboxes = [];
+      sources.forEach((source, index) => {
+        const citationNumber = index + 1;
+        const row = node('div', 'source-pack-source-row');
+        const checkboxLabel = node('label', 'source-pack-source-select');
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.className = 'source-pack-source-checkbox';
+        checkbox.setAttribute('aria-label', `选择引用 [${citationNumber}] ${source.title || source.document || '未命名文档'}`);
+        checkboxLabel.append(checkbox, node('span', '', `选择 [${citationNumber}]`));
+        row.append(checkboxLabel, makeSourceCard(source, true, citationNumber, collection, true));
+        sourceList.append(row);
+        sourcePackCheckboxes.push(checkbox);
+      });
       content.append(sourceList);
+
+      const sourcePackRow = node('div', 'answer-export-row source-pack-export-row');
+      const sourcePackButton = node('button', 'button button-outline source-pack-export-button', '导出引用资料包');
+      sourcePackButton.type = 'button';
+      sourcePackButton.disabled = true;
+      const sourcePackFeedback = node('span', 'answer-export-feedback source-pack-selection-status');
+      sourcePackFeedback.setAttribute('role', 'status');
+      sourcePackFeedback.textContent = '已选择 0 条引用';
+      sourcePackCheckboxes.forEach((checkbox) => {
+        checkbox.addEventListener('change', () => {
+          const selectedCount = sourcePackCheckboxes.filter((item) => item.checked).length;
+          sourcePackButton.disabled = selectedCount === 0;
+          sourcePackFeedback.textContent = `已选择 ${selectedCount} 条引用`;
+          delete sourcePackFeedback.dataset.kind;
+        });
+      });
+      sourcePackButton.addEventListener('click', async () => {
+        if (currentAnswerForExport !== answerForExport || currentCollection !== collection || sourcePackButton.disabled) return;
+        const selectedSources = sources.flatMap((source, index) => sourcePackCheckboxes[index].checked
+          ? [{ ...source, citation_number: index + 1 }]
+          : []);
+        if (!selectedSources.length) return;
+        sourcePackButton.disabled = true;
+        sourcePackCheckboxes.forEach((checkbox) => { checkbox.disabled = true; });
+        sourcePackButton.textContent = '正在生成资料包…';
+        sourcePackFeedback.textContent = '';
+        delete sourcePackFeedback.dataset.kind;
+        try {
+          const response = await fetch('/api/source-pack-export', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...answerForExport, sources: selectedSources }),
+          });
+          if (!response.ok) {
+            const payload = await response.json();
+            throw new Error(payload.detail || `导出失败（${response.status}）`);
+          }
+          const blob = await response.blob();
+          if (currentAnswerForExport !== answerForExport || currentCollection !== collection || revision !== collectionRevision) return;
+          const downloadUrl = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          const disposition = response.headers.get('Content-Disposition') || '';
+          link.href = downloadUrl;
+          link.download = disposition.match(/filename="?([^";]+)"?/i)?.[1] || 'source-pack.md';
+          document.body.append(link);
+          link.click();
+          link.remove();
+          window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+          sourcePackFeedback.textContent = '已下载引用资料包。';
+        } catch (error) {
+          sourcePackFeedback.textContent = error.message;
+          sourcePackFeedback.dataset.kind = 'error';
+        } finally {
+          sourcePackButton.textContent = '导出引用资料包';
+          sourcePackCheckboxes.forEach((checkbox) => { checkbox.disabled = false; });
+          sourcePackButton.disabled = !sourcePackCheckboxes.some((checkbox) => checkbox.checked);
+        }
+      });
+      sourcePackRow.append(sourcePackButton, sourcePackFeedback);
+      content.append(sourcePackRow);
     }
 
     const answerForExport = {

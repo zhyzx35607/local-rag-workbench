@@ -27,6 +27,7 @@ from rag_workbench.document_compare import compare_document_versions
 from .ingest import import_path, ocr_status
 from .storage import Collection, passage_json
 from rag_workbench.answer_export import render_answer_markdown
+from rag_workbench.source_pack import render_source_pack_markdown
 from rag_workbench.library_catalog import render_catalog_html
 from rag_workbench.knowledge_base_compare import compare_knowledge_bases
 from rag_workbench.source_annotations import (
@@ -1408,6 +1409,15 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             if passage is None:
                 raise HTTPException(status_code=400, detail="回答出处不属于当前知识库空间，请重新提问后导出。")
             verified_source = passage_json(passage)
+            citation_number = source.get("citation_number")
+            if citation_number is not None:
+                if (
+                    isinstance(citation_number, bool)
+                    or not isinstance(citation_number, int)
+                    or citation_number < 1
+                ):
+                    raise HTTPException(status_code=400, detail="回答引用编号无效，请重新提问后导出。")
+                verified_source["citation_number"] = citation_number
             content_sha256 = source.get("content_sha256")
             if content_sha256 is not None:
                 current_hash = hashlib.sha256(passage.content.encode("utf-8")).hexdigest()
@@ -1444,6 +1454,21 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             content=markdown,
             media_type="text/markdown",
             headers={"Content-Disposition": 'attachment; filename="answer-note.md"'},
+        )
+
+    @app.post("/api/source-pack-export")
+    def export_source_pack(payload: AnswerExportRequest, http_request: Request) -> Response:
+        if not payload.sources:
+            raise HTTPException(status_code=400, detail="请至少选择一条引用后再导出资料包。")
+        _selected, session, base_url = verified_answer_export(payload, http_request)
+        try:
+            markdown = render_source_pack_markdown(session, base_url=base_url)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return Response(
+            content=markdown,
+            media_type="text/markdown",
+            headers={"Content-Disposition": 'attachment; filename="source-pack.md"'},
         )
 
     @app.post("/api/answer-export.docx")
