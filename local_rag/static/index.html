@@ -451,20 +451,23 @@
           </svg>
         </div>
         <div class="import-copy">
-          <h2 id="import-title">添加文档或录音</h2>
-          <p id="import-description">上传 PDF、Markdown 或纯文本文件，也可填写工作台所在电脑上的路径；扫描页可用中文、英文离线识别。</p>
+          <h2 id="import-title">添加资料</h2>
+          <p id="import-description">上传 PDF、Markdown 或纯文本文件，也可选择文件夹批量导入。扫描页支持中文、英文离线识别。</p>
           <p class="import-destination">导入到：<strong id="import-target">正在加载…</strong></p>
         </div>
         <form id="import-form" class="import-form">
           <label class="visually-hidden" for="import-kind">导入类型</label>
           <select id="import-kind" name="kind" aria-label="导入类型">
             <option value="documents">文档</option>
+            <option value="folder">文件夹</option>
             <option value="audio">录音</option>
           </select>
           <label class="visually-hidden" id="folder-path-label" for="folder-path">文件夹或文件路径</label>
           <input id="folder-path" name="path" type="text" placeholder="也可输入服务器本机路径" autocomplete="off">
           <label class="import-file-label" id="upload-file-label" for="upload-file">选择资料文件</label>
           <input id="upload-file" name="file" type="file" accept=".pdf,.md,.markdown,.txt,application/pdf,text/markdown,text/plain">
+          <label class="import-file-label" id="folder-upload-label" for="folder-upload" hidden>选择本地文件夹</label>
+          <input id="folder-upload" name="folder" type="file" webkitdirectory directory multiple hidden>
           <button class="button button-dark" id="import-button" type="submit">
             <span>导入文件</span>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11m-4-4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -481,6 +484,22 @@
           <progress id="import-page-progress" max="1" value="0" aria-label="PDF 页面处理进度" hidden></progress>
         </div>
         <p class="feedback" id="import-feedback" role="status" hidden></p>
+        <section class="folder-import-preview" id="folder-import-preview" aria-labelledby="folder-import-title" hidden>
+          <div class="folder-import-heading">
+            <div>
+              <h3 id="folder-import-title">文件夹导入预览</h3>
+              <p id="folder-import-summary" role="status"></p>
+            </div>
+            <button id="folder-import-confirm" class="button button-green" type="button" disabled>确认并建立索引</button>
+            <button id="folder-import-ask" class="button button-outline" type="button" hidden>进入知识库问答</button>
+          </div>
+          <div class="folder-import-table-wrap">
+            <table class="folder-import-table">
+              <thead><tr><th scope="col">文件</th><th scope="col">格式</th><th scope="col">大小</th><th scope="col">状态</th><th scope="col">说明</th></tr></thead>
+              <tbody id="folder-import-files"></tbody>
+            </table>
+          </div>
+        </section>
         <section class="pdf-import-preview" id="pdf-import-preview" aria-labelledby="pdf-import-preview-title" hidden>
           <div class="pdf-import-preview-heading">
             <div>

@@ -23,6 +23,13 @@ const elements = {
   folderPathLabel: document.querySelector('#folder-path-label'),
   uploadFile: document.querySelector('#upload-file'),
   uploadFileLabel: document.querySelector('#upload-file-label'),
+  folderUpload: document.querySelector('#folder-upload'),
+  folderUploadLabel: document.querySelector('#folder-upload-label'),
+  folderImportPreview: document.querySelector('#folder-import-preview'),
+  folderImportSummary: document.querySelector('#folder-import-summary'),
+  folderImportFiles: document.querySelector('#folder-import-files'),
+  folderImportConfirm: document.querySelector('#folder-import-confirm'),
+  folderImportAsk: document.querySelector('#folder-import-ask'),
   ocrControls: document.querySelector('#ocr-controls'),
   ocrEnabled: document.querySelector('#ocr-enabled'),
   ocrNote: document.querySelector('#ocr-note'),
@@ -240,6 +247,9 @@ let pdfPreviewCollection = currentCollection;
 let pdfPreviewRequestVersion = 0;
 let obsidianPreviewState = null;
 let obsidianRequestVersion = 0;
+let folderImportPreviewState = null;
+let folderImportRequestVersion = 0;
+let folderImportBusy = false;
 
 const TABLE_PAGE_SIZE = 50;
 
@@ -263,6 +273,280 @@ function setButtonBusy(button, busy, label) {
   button.disabled = busy;
   const text = button.querySelector('span') || button;
   if (label) text.textContent = label;
+}
+
+const folderImportSupportedSuffixes = new Set(['.pdf', '.md', '.markdown', '.txt']);
+
+function folderImportStatusLabel(status) {
+  return ({
+    new: '待导入',
+    update: '待更新',
+    unchanged: '将跳过',
+    unsupported: '不支持',
+    failed: '失败',
+    success: '已索引',
+    skipped: '已跳过',
+  })[status] || status || '待导入';
+}
+
+function folderImportSize(size) {
+  if (!Number.isFinite(size) || size < 0) return '—';
+  if (size < 1024) return `${size} B`;
+  const units = ['KB', 'MB', 'GB'];
+  let value = size / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[unit]}`;
+}
+
+function renderFolderImportPreview(preview) {
+  const files = preview.files || [];
+  const pending = files.filter((file) => file.status === 'new' || file.status === 'update').length;
+  const skipped = files.filter((file) => file.status === 'unchanged' || file.status === 'unsupported').length;
+  const failed = files.filter((file) => file.status === 'failed').length;
+  elements.folderImportSummary.textContent = preview.summary
+    || `${preview.folder_name || '所选文件夹'} · ${files.length} 个文件 · ${preview.supported ?? files.filter((file) => folderImportSupportedSuffixes.has(file.suffix)).length} 个支持格式 · ${pending} 个待导入 · ${skipped} 个将跳过${failed ? ` · ${failed} 个扫描失败` : ''}`;
+  elements.folderImportFiles.replaceChildren();
+  if (!files.length) {
+    const row = node('tr', 'folder-import-empty');
+    const cell = node('td', '', preview.emptyMessage || '文件夹中没有可显示的文件。');
+    cell.colSpan = 5;
+    row.append(cell);
+    elements.folderImportFiles.append(row);
+  } else {
+    for (const file of files) {
+      const row = node('tr', '');
+      const status = node('span', `folder-import-status is-${file.status || 'new'}`, folderImportStatusLabel(file.status));
+      row.append(
+        node('td', 'folder-import-path', file.relative_path || file.path || file.name || ''),
+        node('td', '', (file.file_type || file.suffix || '—').replace(/^\./, '').toUpperCase()),
+        node('td', '', folderImportSize(Number(file.size))),
+      );
+      const statusCell = node('td', '');
+      statusCell.append(status);
+      row.append(statusCell, node('td', '', file.reason || ''));
+      elements.folderImportFiles.append(row);
+    }
+  }
+  elements.folderImportPreview.hidden = false;
+  elements.folderImportConfirm.disabled = folderImportBusy || pending === 0;
+}
+
+function invalidateFolderImportPreview() {
+  folderImportRequestVersion += 1;
+  folderImportPreviewState = null;
+  elements.folderImportPreview.hidden = true;
+  elements.folderImportFiles.replaceChildren();
+  elements.folderImportSummary.textContent = '';
+  elements.folderImportConfirm.disabled = true;
+  elements.folderImportAsk.hidden = true;
+}
+
+async function previewServerFolder(path) {
+  invalidateFolderImportPreview();
+  const version = folderImportRequestVersion;
+  const collection = currentCollection;
+  const ocr = elements.ocrEnabled.checked;
+  elements.folderImportPreview.hidden = false;
+  delete elements.folderImportSummary.dataset.kind;
+  elements.folderImportSummary.textContent = '正在扫描文件夹…';
+  setButtonBusy(elements.importButton, true, '正在扫描…');
+  try {
+    const preview = await request('/api/folder-import/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, collection, ocr }),
+    });
+    if (version !== folderImportRequestVersion || collection !== currentCollection) return;
+    folderImportPreviewState = { source: 'server', collection, path: preview.path || path, ocr, preview };
+    renderFolderImportPreview(preview);
+  } catch (error) {
+    if (version !== folderImportRequestVersion) return;
+    renderFolderImportPreview({ files: [], folder_name: path, summary: error.message, emptyMessage: '扫描未完成。' });
+    elements.folderImportSummary.dataset.kind = 'error';
+  } finally {
+    if (version === folderImportRequestVersion) {
+      setButtonBusy(elements.importButton, false, '扫描文件夹');
+      if (folderImportPreviewState) renderFolderImportPreview(folderImportPreviewState.preview);
+    }
+  }
+}
+
+function previewBrowserFolder(fileList) {
+  invalidateFolderImportPreview();
+  const files = [...fileList];
+  if (!files.length) return;
+  const firstPath = files[0].webkitRelativePath || files[0].name;
+  const folderName = firstPath.split('/')[0] || '本地文件夹';
+  const rows = files.map((file) => {
+    const browserPath = file.webkitRelativePath || `${folderName}/${file.name}`;
+    const parts = browserPath.split('/');
+    const relativePath = parts.length > 1 && parts[0] === folderName
+      ? parts.slice(1).join('/')
+      : browserPath;
+    const suffix = `.${file.name.split('.').pop().toLowerCase()}`;
+    const supported = folderImportSupportedSuffixes.has(suffix);
+    return {
+      name: file.name,
+      path: relativePath,
+      relative_path: relativePath,
+      suffix: file.name.includes('.') ? suffix : '',
+      file_type: file.name.includes('.') ? suffix.slice(1) : '',
+      size: file.size,
+      status: supported ? 'new' : 'unsupported',
+      reason: supported ? '待导入' : '不支持的文件格式',
+      file,
+    };
+  }).sort((left, right) => left.relative_path.localeCompare(right.relative_path, 'zh-CN'));
+  const supported = rows.filter((file) => file.status === 'new').length;
+  const preview = {
+    folder_name: folderName,
+    files: rows,
+    total: rows.length,
+    supported,
+    skipped: rows.length - supported,
+    failed: 0,
+    pending: supported,
+  };
+  folderImportPreviewState = {
+    source: 'browser',
+    collection: currentCollection,
+    folderName,
+    ocr: elements.ocrEnabled.checked,
+    files: rows,
+    preview,
+  };
+  delete elements.folderImportSummary.dataset.kind;
+  renderFolderImportPreview(preview);
+}
+
+async function importFolderPreview() {
+  const state = folderImportPreviewState;
+  if (!state || state.collection !== currentCollection || folderImportBusy) return;
+  folderImportBusy = true;
+  const version = folderImportRequestVersion;
+  const filesToImport = state.preview.files.filter((file) => file.status !== 'failed');
+  const progressMessage = '正在为文件建立索引…';
+  elements.importProgress.hidden = false;
+  elements.importPageProgress.hidden = true;
+  elements.importPageProgress.value = 0;
+  elements.progressMessage.textContent = progressMessage;
+  elements.importFeedback.hidden = true;
+  elements.folderImportAsk.hidden = true;
+  elements.folderImportConfirm.disabled = true;
+  setButtonBusy(elements.folderImportConfirm, true, '正在建立索引…');
+  elements.importKind.disabled = true;
+  elements.folderPath.disabled = true;
+  elements.folderUpload.disabled = true;
+  elements.ocrEnabled.disabled = true;
+  elements.importButton.disabled = true;
+
+  let finished = false;
+  const progressTimer = window.setInterval(async () => {
+    if (finished || version !== folderImportRequestVersion) return;
+    try {
+      const status = await refreshStatus();
+      const progress = status.progress;
+      if (progress && typeof progress === 'object' && progress.active) {
+        const current = progress.current ? ` · ${progress.current}` : '';
+        const completed = progress.total ? ` (${progress.completed || 0}/${progress.total})` : '';
+        elements.progressMessage.textContent = `正在为文件建立索引${current}${completed}…`;
+        if (progress.page_total) {
+          elements.importPageProgress.max = progress.page_total;
+          elements.importPageProgress.value = progress.page;
+          elements.importPageProgress.hidden = false;
+        }
+      }
+    } catch {
+      // Keep the import request in control of the visible result.
+    }
+  }, 900);
+
+  try {
+    let result;
+    if (state.source === 'server') {
+      result = await request('/api/folder-import/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: state.path,
+          files: filesToImport.map((file) => file.relative_path || file.path),
+          collection: state.collection,
+          ocr: state.ocr,
+        }),
+      });
+    } else {
+      const data = new FormData();
+      data.set('collection', state.collection);
+      data.set('folder_name', state.folderName);
+      data.set('ocr', String(state.ocr));
+      for (const file of state.files) {
+        if (file.status === 'new') data.append('files', file.file, file.file.webkitRelativePath || `${state.folderName}/${file.file.name}`);
+      }
+      result = await request('/api/folder-import/upload', { method: 'POST', body: data });
+    }
+    finished = true;
+    window.clearInterval(progressTimer);
+    if (version !== folderImportRequestVersion || state.collection !== currentCollection) return;
+    await refreshStatus();
+    await refreshDocuments();
+    if (currentCollection === state.collection) {
+      showPdfImportPreview(result.preview_documents, result.collection || state.collection);
+    }
+    const resultsByPath = new Map((result.results || []).map((item) => [item.path, item]));
+    const completedFiles = state.preview.files.map((file) => {
+      if (file.status === 'unsupported') return { ...file, status: 'skipped', reason: '不支持的文件格式' };
+      if (file.status === 'failed') return file;
+      const item = resultsByPath.get(file.relative_path || file.path);
+      return item ? { ...file, status: item.status, reason: item.reason || '' } : file;
+    });
+    const counts = {
+      success: completedFiles.filter((file) => file.status === 'success').length,
+      skipped: completedFiles.filter((file) => file.status === 'skipped').length,
+      failed: completedFiles.filter((file) => file.status === 'failed').length,
+    };
+    const preview = {
+      ...state.preview,
+      files: completedFiles,
+      pending: 0,
+      skipped: counts.skipped,
+      failed: counts.failed,
+      summary: `导入完成 · 成功 ${counts.success} 个 · 跳过 ${counts.skipped} 个 · 失败 ${counts.failed} 个`,
+    };
+    state.preview = preview;
+    state.files = completedFiles;
+    state.imported = true;
+    renderFolderImportPreview(preview);
+    elements.folderImportAsk.hidden = counts.success === 0;
+    elements.importFeedback.textContent = `已导入 ${counts.success} 个文件，跳过 ${counts.skipped} 个，失败 ${counts.failed} 个。`;
+    elements.importFeedback.dataset.kind = counts.failed ? 'error' : 'success';
+    elements.importFeedback.hidden = false;
+  } catch (error) {
+    finished = true;
+    window.clearInterval(progressTimer);
+    if (version !== folderImportRequestVersion) return;
+    elements.importFeedback.textContent = error.message;
+    elements.importFeedback.dataset.kind = 'error';
+    elements.importFeedback.hidden = false;
+  } finally {
+    folderImportBusy = false;
+    finished = true;
+    window.clearInterval(progressTimer);
+    elements.importProgress.hidden = true;
+    elements.importPageProgress.hidden = true;
+    elements.importKind.disabled = false;
+    elements.folderPath.disabled = false;
+    elements.folderUpload.disabled = false;
+    elements.ocrEnabled.disabled = false;
+    elements.importButton.disabled = false;
+    if (version === folderImportRequestVersion) {
+      setButtonBusy(elements.folderImportConfirm, false, '确认并建立索引');
+      renderFolderImportPreview(folderImportPreviewState?.preview || { files: [] });
+    }
+  }
 }
 
 function askButtonLabel() {
@@ -1117,6 +1401,7 @@ elements.pdfPreviewPage.addEventListener('change', () => {
 });
 
 function collectionChanged({ restore = false } = {}) {
+  invalidateFolderImportPreview();
   collectionRevision += 1;
   documentRequestVersion += 1;
   searchRequestVersion += 1;
@@ -2548,6 +2833,19 @@ elements.refreshDocumentsButton.addEventListener('click', async () => {
 elements.importForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const path = elements.folderPath.value.trim();
+  if (elements.importKind.value === 'folder') {
+    if (folderImportBusy) return;
+    if (elements.folderUpload.files?.length) {
+      previewBrowserFolder(elements.folderUpload.files);
+    } else if (path) {
+      await previewServerFolder(path);
+    } else {
+      elements.importFeedback.textContent = '请选择本地文件夹，或输入工作台所在电脑上的文件夹路径。';
+      elements.importFeedback.dataset.kind = 'error';
+      elements.importFeedback.hidden = false;
+    }
+    return;
+  }
   const file = elements.uploadFile.files?.[0];
   const importAudio = elements.importKind.value === 'audio';
   const importCollection = currentCollection;
@@ -2763,20 +3061,54 @@ elements.uploadFile.addEventListener('change', () => {
   if (elements.uploadFile.files?.[0]) elements.folderPath.value = '';
 });
 
+elements.folderUpload.addEventListener('change', () => {
+  elements.importFeedback.hidden = true;
+  elements.folderPath.value = '';
+  elements.folderUploadLabel.textContent = elements.folderUpload.files?.[0]?.webkitRelativePath?.split('/')[0] || '选择本地文件夹';
+  previewBrowserFolder(elements.folderUpload.files || []);
+});
+
+elements.folderPath.addEventListener('input', () => {
+  if (elements.importKind.value !== 'folder') return;
+  elements.folderUpload.value = '';
+  elements.folderUploadLabel.textContent = '选择本地文件夹';
+  invalidateFolderImportPreview();
+});
+
+elements.ocrEnabled.addEventListener('change', () => {
+  if (elements.importKind.value !== 'folder') return;
+  if (elements.folderUpload.files?.length) previewBrowserFolder(elements.folderUpload.files);
+  else invalidateFolderImportPreview();
+});
+
+elements.folderImportConfirm.addEventListener('click', importFolderPreview);
+elements.folderImportAsk.addEventListener('click', () => {
+  setWorkspaceView('workspace');
+  elements.question.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  elements.question.focus({ preventScroll: true });
+});
+
 elements.importKind.addEventListener('change', () => {
+  invalidateFolderImportPreview();
   const importAudio = elements.importKind.value === 'audio';
-  elements.importTitle.textContent = importAudio ? '添加录音' : '添加文档或录音';
+  const importFolder = elements.importKind.value === 'folder';
+  elements.importTitle.textContent = importAudio ? '添加录音' : importFolder ? '导入整个资料文件夹' : '添加资料';
   elements.importDescription.textContent = importAudio
     ? '将本机的 WAV、MP3、M4A、FLAC 或 OGG 录音转录并导入此资料集。'
-    : '导入文件夹或单个文件。支持 PDF、Markdown 和纯文本。';
-  elements.folderPathLabel.textContent = importAudio ? '录音文件路径' : '文件夹或文件路径';
-  elements.folderPath.placeholder = importAudio ? '/录音/路径.wav' : '/资料/路径';
-  elements.uploadFileLabel.hidden = importAudio;
-  elements.uploadFile.hidden = importAudio;
+    : importFolder
+      ? '选择本地文件夹或输入服务器本机文件夹路径，预览 PDF、Markdown 和纯文本清单后统一建立索引。'
+      : '上传 PDF、Markdown 或纯文本文件，也可选择文件夹批量导入。';
+  elements.folderPathLabel.textContent = importAudio ? '录音文件路径' : importFolder ? '本机文件夹路径' : '文件夹或文件路径';
+  elements.folderPath.placeholder = importAudio ? '/录音/路径.wav' : importFolder ? '也可输入服务器本机文件夹路径' : '也可输入服务器本机路径';
+  elements.uploadFileLabel.hidden = importAudio || importFolder;
+  elements.uploadFile.hidden = importAudio || importFolder;
+  elements.folderUploadLabel.hidden = !importFolder;
   elements.folderPath.hidden = false;
   elements.ocrControls.hidden = importAudio;
   elements.ocrNote.hidden = importAudio;
-  elements.importButton.querySelector('span').textContent = importAudio ? '导入录音' : '导入文件';
+  elements.importButton.querySelector('span').textContent = importAudio ? '导入录音' : importFolder ? '扫描文件夹' : '导入文件';
+  elements.importFeedback.hidden = true;
+  if (importFolder && elements.folderUpload.files?.length) previewBrowserFolder(elements.folderUpload.files);
 });
 
 elements.tableUploadForm.addEventListener('submit', async (event) => {

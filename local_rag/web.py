@@ -12,10 +12,11 @@ import threading
 import zipfile
 from io import BytesIO
 from pathlib import Path
+from pathlib import PurePosixPath
 from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from starlette.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
@@ -28,6 +29,7 @@ from .document_compare import compare_documents
 from rag_workbench.document_compare import compare_document_versions
 from .ingest import import_path, ocr_status
 from .storage import Collection, passage_json
+from rag_workbench.folder_import import import_folder, preview_folder
 from rag_workbench.answer_export import render_answer_markdown
 from rag_workbench.source_pack import render_source_pack_markdown
 from rag_workbench.library_catalog import render_catalog_html
@@ -64,6 +66,16 @@ class ImportRequest(BaseModel):
     path: str
     collection: str = "default"
     ocr: bool = False
+
+
+class FolderPreviewRequest(BaseModel):
+    path: str = Field(min_length=1)
+    collection: str = "default"
+    ocr: bool = False
+
+
+class FolderImportRequest(FolderPreviewRequest):
+    files: list[str] = Field(min_length=1)
 
 
 class ObsidianImportRequest(BaseModel):
@@ -1133,6 +1145,218 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
         finally:
+            with progress_lock:
+                progress["active"] = False
+
+    @app.post("/api/folder-import/preview")
+    def preview_document_folder(request: FolderPreviewRequest) -> dict[str, object]:
+        """扫描本机文件夹并返回可导入文件及现有索引状态。"""
+        selected = get_collection(request.collection)
+        try:
+            return {
+                **preview_folder(request.path, selected, ocr=request.ocr),
+                "collection": request.collection,
+            }
+        except (OSError, ValueError) as error:
+            raise HTTPException(status_code=400, detail=f"无法扫描文件夹：{error}") from error
+
+    def import_document_folder(
+        selected: Collection,
+        path: str | Path,
+        relative_files: list[str],
+        collection_name: str,
+        ocr: bool,
+    ) -> dict[str, object]:
+        def update_progress(current: str, completed: int, total: int) -> None:
+            with progress_lock:
+                progress.update(current=current, completed=completed, total=total)
+
+        def update_page_progress(
+            current: str, page: int, total: int, searchable: int, ocr_pages: int
+        ) -> None:
+            with progress_lock:
+                progress.update(
+                    current=current,
+                    page=page,
+                    page_total=total,
+                    searchable_pages=searchable,
+                    ocr_pages=ocr_pages,
+                )
+
+        result = import_folder(
+            selected,
+            path,
+            files=relative_files,
+            on_progress=update_progress,
+            ocr=ocr,
+            on_page_progress=update_page_progress,
+        )
+        result = imported_pdf_documents(selected, collection_name, path, result)
+        result["collection"] = collection_name
+        nonlocal last_import
+        with progress_lock:
+            last_import = result
+        return result
+
+    @app.post("/api/folder-import/import")
+    async def import_document_folder_endpoint(
+        request: FolderImportRequest,
+    ) -> dict[str, object]:
+        with progress_lock:
+            if progress["active"]:
+                raise HTTPException(status_code=409, detail="已有导入任务正在进行。")
+            progress.update(
+                active=True,
+                current="",
+                completed=0,
+                total=len(request.files),
+                collection=request.collection,
+                page=0,
+                page_total=0,
+                searchable_pages=0,
+                ocr_pages=0,
+            )
+        try:
+            selected = get_collection(request.collection)
+            return await run_in_threadpool(
+                import_document_folder,
+                selected,
+                request.path,
+                request.files,
+                request.collection,
+                request.ocr,
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        finally:
+            with progress_lock:
+                progress["active"] = False
+
+    def browser_folder_relative_path(filename: str, folder_name: str) -> str:
+        normalized = filename.replace("\\", "/")
+        relative = PurePosixPath(normalized)
+        parts = list(relative.parts)
+        if (
+            not normalized
+            or relative.is_absolute()
+            or not parts
+            or any(part in {"", ".", ".."} for part in parts)
+        ):
+            raise HTTPException(status_code=400, detail="上传文件路径无效。")
+        if parts[0] == folder_name:
+            parts.pop(0)
+        if not parts:
+            raise HTTPException(status_code=400, detail="上传文件路径无效。")
+        return PurePosixPath(*parts).as_posix()
+
+    @app.post("/api/folder-import/upload")
+    async def upload_document_folder(
+        files: list[UploadFile] = File(...),
+        collection_name: str = Form(default="default", alias="collection"),
+        folder_name: str = Form(..., min_length=1),
+        ocr: bool = Form(default=False),
+    ) -> dict[str, object]:
+        """保存浏览器选择的文件夹资料，并对本次清单统一建立索引。"""
+        folder_name = folder_name.replace("\\", "/")
+        if "/" in folder_name or folder_name in {"", ".", ".."}:
+            raise HTTPException(status_code=400, detail="文件夹名称无效。")
+        selected = get_collection(collection_name)
+        incoming: list[tuple[UploadFile, str]] = []
+        for upload in files:
+            if not upload.filename:
+                raise HTTPException(status_code=400, detail="上传文件缺少文件名。")
+            relative_path = browser_folder_relative_path(upload.filename, folder_name)
+            incoming.append((upload, relative_path))
+        relative_files = [relative_path for _, relative_path in incoming]
+        if len(set(relative_files)) != len(relative_files):
+            raise HTTPException(status_code=400, detail="上传清单中包含重复文件路径。")
+
+        with progress_lock:
+            if progress["active"]:
+                raise HTTPException(status_code=409, detail="已有导入任务正在进行。")
+            progress.update(
+                active=True,
+                current="",
+                completed=0,
+                total=len(incoming),
+                collection=collection_name,
+                page=0,
+                page_total=0,
+                searchable_pages=0,
+                ocr_pages=0,
+            )
+
+        collection_key = hashlib.sha256(collection_name.encode("utf-8")).hexdigest()[:12]
+        folder_key = hashlib.sha256(folder_name.encode("utf-8")).hexdigest()[:12]
+        upload_root = (
+            database_file.parent
+            / f"{database_file.name}.folder-imports"
+            / collection_key
+            / f"{folder_name[:80]}-{folder_key}"
+        )
+        backups: dict[str, Path | None] = {}
+        try:
+            try:
+                for upload, relative_path in incoming:
+                    destination = upload_root.joinpath(*PurePosixPath(relative_path).parts)
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    backup: Path | None = None
+                    if destination.exists():
+                        backup = destination.with_name(f".folder-import-{uuid4().hex}.bak")
+                        os.replace(destination, backup)
+                    backups[relative_path] = backup
+                    temporary = destination.with_name(f".folder-import-{uuid4().hex}.tmp")
+                    try:
+                        with temporary.open("wb") as output:
+                            shutil.copyfileobj(upload.file, output)
+                        os.replace(temporary, destination)
+                    finally:
+                        temporary.unlink(missing_ok=True)
+            except OSError as error:
+                for relative_path, backup in backups.items():
+                    destination = upload_root.joinpath(*PurePosixPath(relative_path).parts)
+                    if backup is not None and backup.exists():
+                        os.replace(backup, destination)
+                    elif backup is None:
+                        destination.unlink(missing_ok=True)
+                raise HTTPException(status_code=500, detail="无法保存上传文件。") from error
+
+            try:
+                result = await run_in_threadpool(
+                    import_document_folder,
+                    selected,
+                    upload_root,
+                    relative_files,
+                    collection_name,
+                    ocr,
+                )
+            except Exception:
+                for relative_path, backup in backups.items():
+                    destination = upload_root.joinpath(*PurePosixPath(relative_path).parts)
+                    if backup is not None and backup.exists():
+                        os.replace(backup, destination)
+                    elif backup is None:
+                        destination.unlink(missing_ok=True)
+                raise
+
+            failed_paths = {
+                str(item.get("path"))
+                for item in result.get("results", [])
+                if isinstance(item, dict) and item.get("status") == "failed"
+            }
+            for relative_path, backup in backups.items():
+                destination = upload_root.joinpath(*PurePosixPath(relative_path).parts)
+                if relative_path in failed_paths:
+                    if backup is not None and backup.exists():
+                        os.replace(backup, destination)
+                    else:
+                        destination.unlink(missing_ok=True)
+                elif backup is not None:
+                    backup.unlink(missing_ok=True)
+            return result
+        finally:
+            for upload, _ in incoming:
+                await upload.close()
             with progress_lock:
                 progress["active"] = False
 

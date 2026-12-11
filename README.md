@@ -25,6 +25,22 @@ uv run rag-workbench serve
 
 浏览器工作台默认位于 `http://127.0.0.1:8000`。默认数据库保存在 `~/.local/share/local-rag/`。设置 `LOCAL_RAG_DB` 可指定其他 SQLite 文件，适合临时验收或隔离不同工作区。
 
+### 文件夹批量导入
+
+在资料导入区域选择“文件夹”，可一次加入整个资料目录。支持 PDF（`.pdf`）、Markdown（`.md`、`.markdown`）和纯文本（`.txt`），会递归扫描子文件夹。启动工作台后，按以下步骤操作。
+
+```sh
+uv run rag-workbench serve
+```
+
+1. 在浏览器打开 `http://127.0.0.1:8000`，选择目标知识库空间，也可先新建一个空间。
+2. 在“导入类型”中选择“文件夹”，点击“选择本地文件夹”选择电脑上的资料目录。也可在路径输入框填写工作台所在电脑上的目录路径。
+3. 点击“扫描并预览”，检查文件清单中的相对路径、格式、大小和状态，确认将要加入的资料。
+4. 点击“确认并建立索引”，等待批量处理完成。结果会逐文件显示成功、跳过或失败及对应原因，单个文件解析失败后会继续处理其余文件。
+5. 点击“进入知识库问答”，围绕新资料中的内容提问，并从回答引用打开原文核对。
+
+相同路径且内容未变的已索引资料会跳过，内容发生变化的资料会重新建立索引。不支持的文件格式会列为跳过项目。扫描版 PDF 可使用导入区域的本地 OCR 选项，安装方式见下方“扫描 PDF 与 OCR”。
+
 ### 导入 Obsidian 笔记库
 
 启动工作台后，在“Obsidian 导入”区域选择目标知识库空间，并填写本机 Obsidian 笔记库目录路径。先查看预览中的 Markdown 笔记、相对文件夹路径与标签，确认映射后再开始导入。导入结果会列出已处理的笔记；之后可在该知识库中搜索或提问，答案引用可以打开对应笔记原文。
@@ -44,6 +60,7 @@ LOCAL_RAG_DB=./obsidian-demo.sqlite uv run rag-workbench serve
 ## 功能亮点
 
 - 按集合管理文档，导入 PDF、Markdown 和文本，并查看索引进度。
+- 选择本地文件夹或填写目录路径，先预览文件清单，再批量建立索引，逐文件查看成功、跳过和失败结果并进入问答。
 - 将知识库中的原始资料及标题、来源地址、导入时间等信息导出为 ZIP 资料档案，并可导入到另一知识库继续检索和查看来源。
 - 从工作台预览并批量导入 Obsidian Markdown 笔记库，保留文件夹层级与标签；导入后可搜索笔记，并从问答引用打开原文。
 - 从当前资料集生成可筛选的资料目录，查看标题、摘要和来源信息，并导出可独立打开的 HTML 文件。
@@ -622,6 +639,7 @@ uv run python scripts/compare_walkthrough.py
 uv run python scripts/smoke_document_compare.py
 uv run python scripts/smoke_library_catalog.py
 uv run python scripts/smoke_knowledge_archive.py
+uv run python scripts/smoke_folder_import.py
 uv run python scripts/smoke_knowledge_base_compare.py
 uv run python scripts/smoke_source_compare.py
 uv run python scripts/smoke_comparison_matrices.py --retrieval-only
