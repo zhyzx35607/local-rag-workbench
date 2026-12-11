@@ -123,7 +123,13 @@ def main() -> int:
                     and response.request.method == "POST"
                 ) as save_response:
                     page.locator(".answer-bookmark-button").click()
-                bookmark_id = save_response.value.json()["bookmark"]["id"]
+                saved_bookmark = save_response.value.json()["bookmark"]
+                bookmark_id = saved_bookmark["id"]
+                assert saved_bookmark["question"] == QUESTION
+                assert saved_bookmark["answer"] == answer
+                assert saved_bookmark["collection"] == COLLECTION
+                assert saved_bookmark["sources"][0]["excerpt"] == EXPECTED_EXCERPT
+                assert saved_bookmark["created_at"]
                 saved_button = page.locator(".answer-bookmark-button").filter(has_text="已收藏为笔记")
                 saved_button.wait_for()
                 assert saved_button.is_disabled(), "已收藏的回答仍可重复点击收藏"
@@ -164,6 +170,18 @@ def main() -> int:
                 page = context.new_page()
                 page.goto(f"{base_url}/?collection={quote(COLLECTION)}", wait_until="domcontentloaded")
                 page.locator("#show-answer-bookmarks-view").click()
+                restored_response = page.request.get(
+                    f"{base_url}/api/answer-bookmarks/{bookmark_id}",
+                    params={"collection": COLLECTION},
+                )
+                assert restored_response.ok, (
+                    f"重启后无法读取收藏笔记：HTTP {restored_response.status}"
+                )
+                restored_bookmark = restored_response.json()["bookmark"]
+                for field in ("question", "answer", "sources", "collection", "created_at"):
+                    assert restored_bookmark[field] == saved_bookmark[field], (
+                        f"重启后问答笔记字段未保留：{field}"
+                    )
                 search = page.locator("#answer-bookmarks-search")
                 search.fill("不存在的收藏关键词")
                 page.get_by_text("没有找到匹配的问答笔记", exact=True).wait_for()

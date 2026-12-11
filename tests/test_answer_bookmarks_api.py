@@ -85,8 +85,13 @@ def test_answer_bookmark_survives_restart_and_keeps_openable_sources(tmp_path, m
             json={"topic": "果树", "note": "确认排水通畅。"},
         )
         edited.raise_for_status()
-        assert edited.json()["bookmark"]["topic"] == "果树"
-        assert edited.json()["bookmark"]["note"] == "确认排水通畅。"
+        edited_bookmark = edited.json()["bookmark"]
+        assert edited_bookmark == {
+            **bookmark,
+            "topic": "果树",
+            "note": "确认排水通畅。",
+            "updated_at": edited_bookmark["updated_at"],
+        }
         assert client.get(
             "/api/answer-bookmarks", params={"collection": collection}
         ).json()["bookmarks"]
@@ -114,3 +119,14 @@ def test_answer_bookmark_survives_restart_and_keeps_openable_sources(tmp_path, m
         assert client.get(
             "/api/answer-bookmarks", params={"collection": collection}
         ).json()["bookmarks"] == []
+
+    with TestClient(create_app(database)) as client:
+        assert client.get(
+            "/api/answer-bookmarks", params={"collection": collection, "query": question}
+        ).json()["bookmarks"] == []
+        assert client.get(
+            f"/api/answer-bookmarks/{bookmark_id}", params={"collection": collection}
+        ).status_code == 404
+        source = client.get(source_url)
+        source.raise_for_status()
+        assert excerpt in source.text
