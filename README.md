@@ -658,3 +658,24 @@ uv build
 `smoke_inline_document_ask.py` 使用真实浏览器在临时数据库中导入 `examples/answer_export/退款须知.md`，验证选中原文提问、结合文档上下文追问、点击来源引用，以及返回并恢复原文选区。
 
 2026-12-11 验证记录：选段提问相关测试 3 项通过；真实浏览器端到端冒烟通过两种选段问题，覆盖原文展示、上下文追问、来源点击及原选区恢复；Ruff 检查通过。脱敏与密钥扫描检查 Git 提交历史及工作区资料与代码均通过，未发现当前环境密钥原值。
+
+### 本地文件夹导入验证
+
+2026-12-11 使用真实浏览器与应用入口完成文件夹导入冒烟。命令 `uv run --no-sync python scripts/smoke_folder_import.py` 退出码为 0。脚本通过 Chromium 的本地文件夹选择器导入混合资料目录，扫描预览列出 Markdown、TXT、PDF 和不支持的 CSV。嵌套扫描版 PDF 通过 OCR 解析。批量索引结果为成功 3 份、跳过 1 份、失败 1 份。不支持的 CSV 被跳过，损坏 PDF 单独失败，其他三份资料均已索引。
+
+导入后在真实问答页面提出三道问题，并打开引用核验原文。退款问题回答“未拆封商品自购买之日起 30 天内可申请退款”，引用 `退款须知.md` 第 4 行；徒步问题回答每人每天至少携带两升水，引用 `trail-guide.txt` 第 1 行；滤芯问题回答更换件编号为 `RF-2084`，引用嵌套扫描 PDF 第 2 页 OCR。三问均由本地离线 `extractive` 模式回答。
+
+相关回归与代码检查均通过：
+
+```text
+uv run --no-sync pytest -q tests/test_folder_import.py tests/test_local_workflow.py tests/test_collections.py tests/test_ocr_web.py
+退出码 0，14 passed in 36.79s
+
+uv run --no-sync ruff check .
+退出码 0，All checks passed!
+
+uv run --no-sync python scripts/check_secrets.py
+退出码 0，Git 提交历史与工作区检查通过，未发现当前环境密钥原值。
+```
+
+本 README 正文使用简体中文。
