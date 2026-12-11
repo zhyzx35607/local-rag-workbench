@@ -630,10 +630,13 @@ uv run python scripts/smoke-table-explorer.py
 uv run python scripts/smoke_scanned_pdf.py
 uv run python scripts/smoke_chat_pins.py
 uv run python scripts/smoke_answer_bookmarks.py
+uv run python scripts/smoke_inline_document_ask.py
 uv run python scripts/check_secrets.py
 uv build
 ```
 
 `smoke_workflow.py` 会创建临时目录和数据库，导入资料、按集合与来源筛选提问、更新并重新索引资料、移除资料，并检查返回的引用。对照冒烟脚本会单独报告模型是否完成真实调用验收。
 
-2026-12-09 脱敏与密钥扫描：运行 `scripts/check_secrets.py` 检查 Git 提交历史和工作区资料与代码，均通过，未发现当前环境密钥原值。
+`smoke_inline_document_ask.py` 使用真实浏览器在临时数据库中导入 `examples/answer_export/退款须知.md`，验证选中原文提问、结合文档上下文追问、点击来源引用，以及返回并恢复原文选区。
+
+2026-12-11 验证记录：选段提问相关测试 3 项通过；真实浏览器端到端冒烟通过两种选段问题，覆盖原文展示、上下文追问、来源点击及原选区恢复；Ruff 检查通过。脱敏与密钥扫描检查 Git 提交历史及工作区资料与代码均通过，未发现当前环境密钥原值。

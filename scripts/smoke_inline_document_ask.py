@@ -183,6 +183,14 @@ def ask_about_selection(page: Page, base_url: str, case: dict[str, str]) -> None
     citation.wait_for(state="visible")
     citation_href = citation.get_attribute("href") or ""
     assert f"/source/{passage_id}" in citation_href, f"回答引用没有优先指向选中段落：{citation_href}"
+    with reader.expect_popup() as citation_popup_info:
+        citation.click()
+    citation_reader = citation_popup_info.value
+    citation_reader.wait_for_load_state("domcontentloaded")
+    assert urlparse(citation_reader.url).path.startswith(f"/source/{passage_id}"), citation_reader.url
+    citation_reader.locator("#annotation-source-text").wait_for(state="visible")
+    assert case["selection"] in citation_reader.locator("#annotation-source-text").inner_text()
+    citation_reader.close()
 
     back = reader.locator("#answer-area .answer-selection-back")
     assert back.is_visible(), "回答没有显示返回原文链接"
