@@ -421,6 +421,8 @@ rag-workbench study export DECK_ID --collection demo --format markdown --out ref
 
 重复传入 `--source` 可选择多份资料。Anki TSV 使用 UTF-8，包含问题和答案列，答案附带原文链接。已删除卡片不会出现在导出结果中。`examples/study_cards/water_cycle.md` 是一份小型示例资料。运行 `uv run python scripts/smoke-study-cards.py` 可验证资料导入、卡组保存、编辑、练习、来源跳转和导出。
 
+CI 使用 `uv run python scripts/smoke-study-cards.py --fixture-model` 验收完整来源链接流程，无需配置外部模型；本地默认运行仍要求在环境中配置真实模型端点。
+
 ## 扫描 PDF 与 OCR
 
 扫描 PDF 会沿用 PDF 文字提取，只对没有文字层的页面运行本机 Tesseract OCR。导入面板勾选“使用本地 OCR 识别扫描版 PDF 页面”即可识别中文和英文。处理提示会显示正在识别的页码、可搜索页数和已识别页数，资料列表会显示总页数、可搜索页数与 OCR 页数。识别结果按原始页码写入同一全文索引；搜索结果和问答引用可打开对应扫描页，并在“扫描页预览”和“识别文字”之间切换核对。OCR 在本机运行，无需云端或付费 OCR 服务。中英混排资料需要安装 `eng` 与 `chi_sim` 语言数据。

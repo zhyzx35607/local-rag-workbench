@@ -12,7 +12,10 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import urlencode, urljoin
@@ -25,6 +28,7 @@ from local_rag.answer import generation_config  # noqa: E402 — 直接运行脚
 from local_rag.storage import Collection  # noqa: E402 — 同上
 
 SAMPLE = ROOT / "examples" / "study_cards" / "water_cycle.md"
+FIXTURE_MODEL = "study-card-smoke-fixture"
 
 
 def cli_command() -> list[str]:
@@ -56,6 +60,48 @@ def available_port() -> int:
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         return int(listener.getsockname()[1])
+
+
+@contextmanager
+def fixture_model_server():
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            if self.path != "/v1/chat/completions":
+                self.send_error(404)
+                return
+            request_body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            user_prompt = next(
+                (message.get("content", "") for message in request_body.get("messages", [])
+                 if message.get("role") == "user"),
+                "",
+            )
+            if "powered by the Sun" not in user_prompt:
+                self.send_error(400, "Expected the imported source evidence in the prompt")
+                return
+            content = json.dumps({"cards": [{
+                "question": "What powers the repeating water cycle?",
+                "answer": "The Sun powers the repeating cycle.",
+                "sources": [1],
+            }]})
+            response = json.dumps({"choices": [{"message": {"content": content}}]}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response)))
+            self.end_headers()
+            self.wfile.write(response)
+
+        def log_message(self, _format: str, *_args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}/v1"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
 
 
 def request(
@@ -168,15 +214,7 @@ def verify_browser(base_url: str, collection: str, source_title: str) -> dict[st
             browser.close()
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="使用真实模型端点验证学习卡片生成、出处与复习流程")
-    parser.parse_args()
-    configured_model = generation_config()
-    if configured_model is None:
-        parser.error(
-            "请先配置可用的 LOCAL_RAG_BASE_URL 和 LOCAL_RAG_MODEL（或 OPENAI_BASE_URL 和 OPENAI_MODEL）；本冒烟验证不使用固定响应代替模型生成。"
-        )
-    environment = os.environ.copy()
+def run_smoke(environment: dict[str, str], model_name: str, *, generation_fixture: bool) -> None:
     with tempfile.TemporaryDirectory(prefix="study-cards-smoke-", dir=ROOT) as temporary:
         temporary_path = Path(temporary)
         database = temporary_path / "study-cards.sqlite3"
@@ -260,15 +298,42 @@ def main() -> None:
                 server.wait(timeout=5)
     print(json.dumps({
         "result": "passed",
-        "model": configured_model.model,
+        "model": model_name,
         "source_document": SAMPLE.name,
         "deck_id": deck_id,
         "cards": card_count,
         "browser": browser_results,
         "source_links_checked": card_count,
         "exports": ["UTF-8 Anki TSV", "Markdown"],
-        "mock_generation": False,
+        "generation_fixture": generation_fixture,
     }, ensure_ascii=False, indent=2))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="验证学习卡片生成、出处与复习流程")
+    parser.add_argument(
+        "--fixture-model",
+        action="store_true",
+        help="通过本地 OpenAI-compatible fixture 验收端到端流程，不调用外部模型",
+    )
+    args = parser.parse_args()
+    environment = os.environ.copy()
+    if args.fixture_model:
+        with fixture_model_server() as base_url:
+            environment["LOCAL_RAG_BASE_URL"] = base_url
+            environment["LOCAL_RAG_MODEL"] = FIXTURE_MODEL
+            environment["LOCAL_RAG_API_KEY"] = ""
+            environment["OPENAI_API_KEY"] = ""
+            run_smoke(environment, FIXTURE_MODEL, generation_fixture=True)
+        return
+
+    configured_model = generation_config()
+    if configured_model is None:
+        parser.error(
+            "请先配置可用的 LOCAL_RAG_BASE_URL 和 LOCAL_RAG_MODEL（或 OPENAI_BASE_URL 和 OPENAI_MODEL）；"
+            "CI 可使用 --fixture-model 验收来源链接流程。"
+        )
+    run_smoke(environment, configured_model.model, generation_fixture=False)
 
 
 if __name__ == "__main__":

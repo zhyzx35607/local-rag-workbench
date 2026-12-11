@@ -62,7 +62,7 @@ jobs:
       - name: 验收多来源比较
         run: uv run --no-sync python scripts/smoke_source_compare.py
       - name: 验收来源链接学习卡
-        run: uv run --no-sync python scripts/smoke-study-cards.py
+        run: uv run --no-sync python scripts/smoke-study-cards.py --fixture-model
       - name: 验收带引用的答案导出
         run: uv run --no-sync python scripts/smoke-answer-export.py
       - name: 验收所选引用资料包导出与原文回跳
