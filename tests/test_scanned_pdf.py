@@ -1,5 +1,7 @@
+import shutil
 from pathlib import Path
 
+import pytest
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
@@ -94,6 +96,7 @@ def test_image_only_pdf_is_registered_before_local_ocr(tmp_path):
 
 def test_chinese_search_handles_ocr_spaces_and_single_character_errors(tmp_path):
     assert _normalize_ocr_text("青 警 归 航 742") == "青警归航742"
+    assert _normalize_ocr_text("LANTERN-QUARTZ- 742") == "LANTERN-QUARTZ-742"
     collection = Collection(tmp_path / "collection.sqlite3")
     collection.add_document(
         str(tmp_path / "scan.pdf"),
@@ -106,3 +109,28 @@ def test_chinese_search_handles_ocr_spaces_and_single_character_errors(tmp_path)
 
     assert hit.page == 2
     assert hit.content == "独特校验短语：青警归航742"
+
+
+@pytest.mark.skipif(shutil.which("tesseract") is None, reason="requires local Tesseract")
+def test_tesseract_timeout_is_reported_with_page_number(monkeypatch):
+    pytesseract = pytest.importorskip("pytesseract")
+    pdfium = pytest.importorskip("pypdfium2")
+    from rag_workbench import scanned_pdf_import
+
+    try:
+        languages = set(pytesseract.get_languages(config=""))
+    except pytesseract.TesseractError as error:
+        pytest.skip(f"Tesseract language data is unavailable: {error}")
+    if "eng" not in languages:
+        pytest.skip("requires the Tesseract English language pack")
+
+    sample = Path(__file__).parents[1] / "examples/ocr_ingest/scanned-manual.pdf"
+    document = pdfium.PdfDocument(str(sample))
+    monkeypatch.setattr(scanned_pdf_import, "_OCR_TIMEOUT_SECONDS", 0.000001)
+    try:
+        with pytest.raises(ValueError, match="第 1 页本地 OCR 识别失败") as error:
+            scanned_pdf_import.recognize_pdf_page(document, 0, pytesseract, "eng")
+    finally:
+        document.close()
+
+    assert "timeout" in str(error.value).lower()

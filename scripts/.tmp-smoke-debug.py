@@ -135,8 +135,8 @@ def verify_browser(base_url: str, collection: str, source_title: str) -> dict[st
                 raise AssertionError("Revealed answer has no supporting source link")
             source_url = urljoin(base_url, source.get_attribute("href"))
             source_page = browser.new_page()
-        page.on("console", lambda message: print("BROWSER CONSOLE", message.type, message.text))
-        page.on("pageerror", lambda error: print("BROWSER PAGEERROR", error))
+            page.on("console", lambda message: print("BROWSER CONSOLE", message.type, message.text))
+            page.on("pageerror", lambda error: print("BROWSER PAGEERROR", error))
             source_page.goto(source_url, wait_until="domcontentloaded")
             if not source_page.locator(".source-transcript pre").inner_text().strip():
                 raise AssertionError("Source link opened without its supporting passage")

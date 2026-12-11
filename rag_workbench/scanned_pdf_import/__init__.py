@@ -3,19 +3,22 @@
 from __future__ import annotations
 
 import importlib
+import os
 import re
 import shutil
 
 _CJK = r"\u3400-\u9fff"
+_OCR_TIMEOUT_SECONDS = 120
 
 
 def normalize_ocr_text(text: str) -> str:
     """去除识别引擎在中文字符和中英标识之间插入的空白。"""
-    return re.sub(
+    text = re.sub(
         rf"(?<=[{_CJK}])\s+(?=[{_CJK}0-9A-Za-z])|(?<=[0-9A-Za-z])\s+(?=[{_CJK}])",
         "",
         text,
     )
+    return re.sub(r"(?<=[0-9A-Za-z]-)\s+(?=[0-9A-Za-z])", "", text)
 
 
 def load_ocr_modules():
@@ -74,18 +77,20 @@ def recognize_pdf_page(
     """识别一页并返回段落及相对于原页的归一化区域坐标。"""
     page = document[page_index]
     try:
-        bitmap = page.render(scale=300 / 72)
+        bitmap = page.render(scale=200 / 72)
         try:
             image = bitmap.to_pil()
             try:
                 image_width, image_height = image.size
+                os.environ.setdefault("OMP_THREAD_LIMIT", "1")
                 data = pytesseract.image_to_data(
                     image,
                     lang=language,
-                    config="--dpi 300",
+                    config="--dpi 200",
                     output_type=pytesseract.Output.DICT,
+                    timeout=_OCR_TIMEOUT_SECONDS,
                 )
-            except (OSError, pytesseract.TesseractError) as error:
+            except (OSError, RuntimeError, pytesseract.TesseractError) as error:
                 raise ValueError(f"第 {page_index + 1} 页本地 OCR 识别失败：{error}") from error
             finally:
                 image.close()
