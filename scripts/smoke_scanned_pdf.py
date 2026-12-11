@@ -22,6 +22,7 @@ from rag_workbench.cli_i18n import ChineseArgumentParser
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = ROOT / "examples/scanned_pdf/双语扫描样例.pdf"
 QUERY = "归航物资请送至青竹仓库"
+ENGLISH_QUERY = "LANTERN-QUARTZ-742"
 
 
 def available_port() -> int:
@@ -210,6 +211,22 @@ def main() -> None:
             if not citation:
                 raise RuntimeError(f"中文短语没有检索到第二页 OCR 原文：{search}")
             print(f"中文检索通过：第 {citation['page']} 页，{citation['excerpt']}")
+
+            english_search = json_request(
+                base_url,
+                "/api/search?" + urlencode({"q": ENGLISH_QUERY, "collection": collection}),
+            )
+            english_citation = next(
+                (
+                    hit
+                    for hit in english_search.get("results", [])
+                    if hit.get("page") == 2 and ENGLISH_QUERY in hit.get("excerpt", "")
+                ),
+                None,
+            )
+            if not english_citation:
+                raise RuntimeError(f"英文短语没有检索到第二页 OCR 原文：{english_search}")
+            print(f"英文检索通过：第 {english_citation['page']} 页，{english_citation['excerpt']}")
 
             preview_page = json_request(
                 base_url,
