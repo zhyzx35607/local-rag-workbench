@@ -1715,6 +1715,17 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(error)) from error
         return {"bookmark": bookmark}
 
+    @app.get("/api/answer-bookmarks/{bookmark_id}")
+    def answer_bookmark(
+        bookmark_id: int,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, object]:
+        selected = get_collection(name)
+        bookmark = get_bookmark(selected, bookmark_id)
+        if bookmark is None:
+            raise HTTPException(status_code=404, detail="找不到此问答笔记。")
+        return {"bookmark": bookmark}
+
     @app.patch("/api/answer-bookmarks/{bookmark_id}")
     def edit_answer_bookmark(
         bookmark_id: int,

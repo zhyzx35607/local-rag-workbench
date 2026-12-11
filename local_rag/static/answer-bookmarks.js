@@ -9,7 +9,7 @@ const bookmarkElements = {
 let bookmarkCollection = new URLSearchParams(window.location.search).get('collection')
   || localStorage.getItem('local-rag-current-collection') || 'default';
 let bookmarkRequestVersion = 0;
-let pendingOpenBookmarkId = null;
+let openedBookmarkId = null;
 
 function bookmarkNode(tag, className, text) {
   const element = document.createElement(tag);
@@ -22,7 +22,9 @@ function bookmarkRequest(url, options = {}) {
   return fetch(url, options).then(async (response) => {
     if (!response.ok) {
       const payload = await response.json();
-      throw new Error(payload.detail || `请求失败（${response.status}）`);
+      const error = new Error(payload.detail || `请求失败（${response.status}）`);
+      error.status = response.status;
+      throw error;
     }
     return response.status === 204 ? {} : response.json();
   });
@@ -38,19 +40,43 @@ function bookmarkSourceLink(source, collection) {
   const title = source.title || source.document || '未命名来源';
   const location = source.location ? ` · ${source.location}` : '';
   const link = bookmarkNode('a', 'answer-bookmark-source-link', `${title}${location}`);
-  if (source.url) {
-    const url = new URL(source.url, window.location.origin);
-    if (url.pathname.startsWith('/source/') || url.pathname.startsWith('/audio/')) {
-      url.searchParams.set('collection', collection);
-    }
-    link.href = `${url.pathname}${url.search}${url.hash}`;
-    link.target = '_blank';
-    link.rel = 'noopener';
-  } else {
-    link.href = '#';
+  const sourceUrl = window.localRagSourceUrl
+    ? window.localRagSourceUrl(source, collection)
+    : source.url;
+  if (!sourceUrl || (source.id == null && !source.url)) {
     link.setAttribute('aria-disabled', 'true');
+    return link;
   }
+  const url = new URL(sourceUrl, window.location.origin);
+  if (url.origin === window.location.origin && (url.pathname.startsWith('/source/') || url.pathname.startsWith('/audio/'))) {
+    url.searchParams.set('collection', collection);
+  }
+  link.href = url.origin === window.location.origin
+    ? `${url.pathname}${url.search}${url.hash}`
+    : url.href;
+  link.target = '_blank';
+  link.rel = 'noopener';
   return link;
+}
+
+function updateBookmarkUrl(historyMode = 'replace') {
+  const url = new URL(window.location.href);
+  if (url.searchParams.get('view') !== 'answer-bookmarks') return;
+  url.searchParams.set('collection', bookmarkCollection);
+  const query = bookmarkElements.search.value.trim();
+  const topic = bookmarkElements.topicFilter.value;
+  if (query) url.searchParams.set('query', query);
+  else url.searchParams.delete('query');
+  if (topic) url.searchParams.set('topic', topic);
+  else url.searchParams.delete('topic');
+  if (openedBookmarkId) url.searchParams.set('bookmark', openedBookmarkId);
+  else url.searchParams.delete('bookmark');
+  window.history[historyMode === 'push' ? 'pushState' : 'replaceState'](null, '', url);
+}
+
+function bookmarkCard(bookmarkId) {
+  return [...bookmarkElements.list.querySelectorAll('.answer-bookmark-card')]
+    .find((card) => card.dataset.bookmarkId === String(bookmarkId));
 }
 
 function updateBookmarkTopics(topics) {
@@ -61,7 +87,7 @@ function updateBookmarkTopics(topics) {
   if (availableTopics.includes(selectedTopic)) bookmarkElements.topicFilter.value = selectedTopic;
 }
 
-function renderBookmarkCard(bookmark) {
+function renderBookmarkCard(bookmark, expanded = false) {
   const card = bookmarkNode('article', 'answer-bookmark-card');
   card.dataset.bookmarkId = String(bookmark.id);
   const heading = bookmarkNode('div', 'answer-bookmark-card-heading');
@@ -78,7 +104,7 @@ function renderBookmarkCard(bookmark) {
   }
 
   const detail = bookmarkNode('div', 'answer-bookmark-detail');
-  detail.hidden = true;
+  detail.hidden = !expanded;
   detail.append(bookmarkNode('p', 'answer-bookmark-answer', bookmark.answer));
   if (bookmark.note) detail.append(bookmarkNode('div', 'answer-bookmark-note', bookmark.note));
   if (bookmark.sources?.length) {
@@ -99,11 +125,30 @@ function renderBookmarkCard(bookmark) {
   const actions = bookmarkNode('div', 'answer-bookmark-actions');
   const openButton = bookmarkNode('button', 'button button-outline answer-bookmark-open-button', '打开回答');
   openButton.type = 'button';
-  openButton.setAttribute('aria-expanded', 'false');
-  openButton.addEventListener('click', () => {
-    detail.hidden = !detail.hidden;
-    openButton.textContent = detail.hidden ? '打开回答' : '收起回答';
-    openButton.setAttribute('aria-expanded', String(!detail.hidden));
+  openButton.textContent = expanded ? '收起回答' : '打开回答';
+  openButton.setAttribute('aria-expanded', String(expanded));
+  openButton.addEventListener('click', async () => {
+    const bookmarkId = String(bookmark.id);
+    if (openedBookmarkId === bookmarkId && !detail.hidden) {
+      openedBookmarkId = null;
+      detail.hidden = true;
+      openButton.textContent = '打开回答';
+      openButton.setAttribute('aria-expanded', 'false');
+      updateBookmarkUrl('push');
+      return;
+    }
+    const previous = bookmarkCard(openedBookmarkId);
+    if (previous) {
+      const previousDetail = previous.querySelector('.answer-bookmark-detail');
+      const previousButton = previous.querySelector('.answer-bookmark-open-button');
+      if (previousDetail) previousDetail.hidden = true;
+      if (previousButton) {
+        previousButton.textContent = '打开回答';
+        previousButton.setAttribute('aria-expanded', 'false');
+      }
+    }
+    openedBookmarkId = bookmarkId;
+    await loadBookmarkDetail(bookmarkId, 'push');
   });
   const editButton = bookmarkNode('button', 'text-button answer-bookmark-edit-button', '编辑');
   editButton.type = 'button';
@@ -182,6 +227,10 @@ function renderBookmarkCard(bookmark) {
     try {
       await bookmarkRequest(`/api/answer-bookmarks/${bookmark.id}?collection=${encodeURIComponent(bookmarkCollection)}`, { method: 'DELETE' });
       showBookmarkFeedback('笔记已删除');
+      if (openedBookmarkId === String(bookmark.id)) {
+        openedBookmarkId = null;
+        updateBookmarkUrl();
+      }
       await refreshBookmarks();
     } catch (error) {
       showBookmarkFeedback(error.message, 'error');
@@ -191,6 +240,33 @@ function renderBookmarkCard(bookmark) {
   });
   card.append(actions, editor);
   return card;
+}
+
+async function loadBookmarkDetail(bookmarkId, historyMode = 'replace') {
+  const collection = bookmarkCollection;
+  const requestVersion = bookmarkRequestVersion;
+  try {
+    const payload = await bookmarkRequest(
+      `/api/answer-bookmarks/${encodeURIComponent(bookmarkId)}?collection=${encodeURIComponent(collection)}`,
+    );
+    if (requestVersion !== bookmarkRequestVersion || collection !== bookmarkCollection || openedBookmarkId !== String(bookmarkId)) return;
+    const card = renderBookmarkCard(payload.bookmark, true);
+    const existing = bookmarkCard(bookmarkId);
+    if (existing) existing.replaceWith(card);
+    else bookmarkElements.list.append(card);
+    updateBookmarkUrl(historyMode);
+    if (historyMode === 'push') card.scrollIntoView({ block: 'nearest' });
+  } catch (error) {
+    if (requestVersion !== bookmarkRequestVersion || collection !== bookmarkCollection || openedBookmarkId !== String(bookmarkId)) return;
+    if (error.status === 404 || error.message.includes('不存在') || error.message.includes('找不到此问答笔记')) {
+      bookmarkCard(bookmarkId)?.remove();
+      openedBookmarkId = null;
+      updateBookmarkUrl();
+      showBookmarkFeedback('这条问答笔记已不存在。', 'error');
+    } else {
+      showBookmarkFeedback(error.message, 'error');
+    }
+  }
 }
 
 async function refreshBookmarks() {
@@ -208,6 +284,7 @@ async function refreshBookmarks() {
     updateBookmarkTopics(topics);
     if (topic && !topics.includes(topic)) {
       bookmarkElements.topicFilter.value = '';
+      updateBookmarkUrl();
       return refreshBookmarks();
     }
     const bookmarks = payload.bookmarks || [];
@@ -224,18 +301,10 @@ async function refreshBookmarks() {
         '',
         query ? '试试其他关键词，或清空搜索框。' : '在问答结果中选择“收藏为笔记”。',
       ));
-      return;
+    } else {
+      bookmarkElements.list.replaceChildren(...bookmarks.map((bookmark) => renderBookmarkCard(bookmark)));
     }
-    bookmarkElements.list.replaceChildren(...bookmarks.map(renderBookmarkCard));
-    if (pendingOpenBookmarkId !== null) {
-      const target = bookmarkElements.list.querySelector(`[data-bookmark-id="${pendingOpenBookmarkId}"]`);
-      pendingOpenBookmarkId = null;
-      if (target) {
-        const openButton = target.querySelector('.answer-bookmark-open-button');
-        openButton?.click();
-        target.scrollIntoView({ block: 'nearest' });
-      }
-    }
+    if (openedBookmarkId) await loadBookmarkDetail(openedBookmarkId);
   } catch (error) {
     if (requestVersion === bookmarkRequestVersion) bookmarkElements.list.replaceChildren(bookmarkNode('p', 'answer-bookmarks-error', error.message));
   }
@@ -276,22 +345,42 @@ window.addEventListener('answerbookmarkadd', async (event) => {
   }
 });
 
-bookmarkElements.topicFilter.addEventListener('change', refreshBookmarks);
+bookmarkElements.topicFilter.addEventListener('change', () => {
+  openedBookmarkId = null;
+  updateBookmarkUrl();
+  refreshBookmarks();
+});
 bookmarkElements.search?.addEventListener('input', () => {
+  openedBookmarkId = null;
+  updateBookmarkUrl();
   window.clearTimeout(bookmarkElements.search._refreshTimer);
   bookmarkElements.search._refreshTimer = window.setTimeout(refreshBookmarks, 220);
 });
 bookmarkElements.refresh?.addEventListener('click', refreshBookmarks);
 window.addEventListener('answerbookmarksopen', (event) => {
-  const bookmarkId = event.detail?.bookmarkId;
-  if (bookmarkId === undefined || bookmarkId === null) return refreshBookmarks();
-  pendingOpenBookmarkId = String(bookmarkId);
-  bookmarkElements.search.value = '';
-  bookmarkElements.topicFilter.value = '';
+  const params = new URLSearchParams(window.location.search);
+  const bookmarkId = event.detail?.bookmarkId ?? params.get('bookmark');
+  bookmarkElements.search.value = event.detail?.bookmarkId
+    ? ''
+    : (params.get('query') || '');
+  const topic = event.detail?.bookmarkId ? '' : (params.get('topic') || '');
+  const hasTopic = [...bookmarkElements.topicFilter.options].some((option) => option.value === topic);
+  if (topic && !hasTopic) bookmarkElements.topicFilter.add(new Option(topic, topic));
+  bookmarkElements.topicFilter.value = topic;
+  openedBookmarkId = bookmarkId ? String(bookmarkId) : null;
   refreshBookmarks();
 });
 window.addEventListener('collectionchange', (event) => {
-  bookmarkCollection = event.detail?.collection || bookmarkCollection;
+  const collection = event.detail?.collection || bookmarkCollection;
+  if (collection !== bookmarkCollection) {
+    bookmarkCollection = collection;
+    if (!event.detail?.restore) {
+      bookmarkElements.search.value = '';
+      bookmarkElements.topicFilter.value = '';
+      openedBookmarkId = null;
+      updateBookmarkUrl();
+    }
+  }
   showBookmarkFeedback('');
   refreshBookmarks();
 });

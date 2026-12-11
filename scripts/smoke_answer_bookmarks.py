@@ -118,7 +118,12 @@ def main() -> int:
                 page.locator(".answer-text").wait_for(state="visible", timeout=30_000)
                 answer = page.locator(".answer-text").inner_text()
                 assert "30 天内可申请退款" in answer, f"问答未使用预期原文：{answer}"
-                page.locator(".answer-bookmark-button").click()
+                with page.expect_response(
+                    lambda response: response.url.endswith("/api/answer-bookmarks")
+                    and response.request.method == "POST"
+                ) as save_response:
+                    page.locator(".answer-bookmark-button").click()
+                bookmark_id = save_response.value.json()["bookmark"]["id"]
                 saved_button = page.locator(".answer-bookmark-button").filter(has_text="已收藏为笔记")
                 saved_button.wait_for()
                 assert saved_button.is_disabled(), "已收藏的回答仍可重复点击收藏"
@@ -142,7 +147,8 @@ def main() -> int:
                 page.locator("#answer-bookmarks-topic-filter").select_option(TOPIC)
                 card = page.locator(".answer-bookmark-card").filter(has_text=QUESTION)
                 card.wait_for(state="visible")
-                card.get_by_role("button", name="打开回答", exact=True).click()
+                if not card.locator(".answer-bookmark-detail").is_visible():
+                    card.get_by_role("button", name="打开回答", exact=True).click()
                 assert card.locator("textarea").input_value() == NOTE
                 assert card.locator(".answer-bookmark-answer").inner_text() == answer
 
@@ -161,6 +167,12 @@ def main() -> int:
                 search = page.locator("#answer-bookmarks-search")
                 search.fill("不存在的收藏关键词")
                 page.get_by_text("没有找到匹配的问答笔记", exact=True).wait_for()
+                search.fill("多少天内可以申请")
+                card = page.locator(".answer-bookmark-card").filter(has_text=QUESTION)
+                card.wait_for(state="visible")
+                assert search.input_value() == "多少天内可以申请"
+                search.fill("不存在的收藏关键词")
+                page.get_by_text("没有找到匹配的问答笔记", exact=True).wait_for()
                 search.fill("退款")
                 card = page.locator(".answer-bookmark-card").filter(has_text=QUESTION)
                 card.wait_for(state="visible")
@@ -170,6 +182,23 @@ def main() -> int:
                 assert card.locator(".answer-bookmark-answer").inner_text() == answer
                 assert card.locator(".answer-bookmark-note").inner_text() == NOTE
                 assert card.locator(".answer-bookmark-meta").inner_text() == metadata
+
+                # 深链接可在新会话中定位并展开指定笔记。
+                context.close()
+                context = browser.new_context(accept_downloads=True)
+                page = context.new_page()
+                page.goto(
+                    f"{base_url}/?view=answer-bookmarks&collection={quote(COLLECTION)}"
+                    f"&query={quote('退款')}&bookmark={bookmark_id}",
+                    wait_until="domcontentloaded",
+                )
+                search = page.locator("#answer-bookmarks-search")
+                search.wait_for(state="visible")
+                assert search.input_value() == "退款"
+                card = page.locator(".answer-bookmark-card").filter(has_text=QUESTION)
+                card.wait_for(state="visible")
+                card.locator(".answer-bookmark-detail").wait_for(state="visible")
+                assert card.locator(".answer-bookmark-answer").inner_text() == answer
 
                 # 搜索结果中的引用仍能打开真实资料的对应段落。
                 with page.expect_popup() as source_popup:

@@ -965,7 +965,7 @@ elements.pdfPreviewPage.addEventListener('change', () => {
   void showPdfImportPage();
 });
 
-function collectionChanged() {
+function collectionChanged({ restore = false } = {}) {
   collectionRevision += 1;
   documentRequestVersion += 1;
   searchRequestVersion += 1;
@@ -1038,10 +1038,41 @@ function collectionChanged() {
   );
   elements.answerArea.append(answerPlaceholder);
   showEmpty(elements.searchResults, '搜索已导入的原文片段', '结果会显示原始文档中的位置。');
-  window.dispatchEvent(new CustomEvent('collectionchange', { detail: { collection: currentCollection } }));
+  window.dispatchEvent(new CustomEvent('collectionchange', { detail: { collection: currentCollection, restore } }));
+}
+
+const workspaceViews = new Set([
+  'workspace', 'faq', 'faq-books', 'batch', 'tables', 'study-cards',
+  'glossaries', 'annotations', 'answer-bookmarks', 'knowledge-base-compare',
+]);
+let workspaceRestoreVersion = 0;
+
+function updateWorkspaceUrl(view, detail = {}) {
+  const url = new URL(window.location.href);
+  const previousView = url.searchParams.get('view') || 'workspace';
+  url.searchParams.set('view', view);
+  url.searchParams.set('collection', currentCollection);
+  if (view !== 'answer-bookmarks') {
+    url.searchParams.delete('query');
+    url.searchParams.delete('topic');
+    url.searchParams.delete('bookmark');
+  } else if (detail.bookmarkId !== undefined && detail.bookmarkId !== null) {
+    url.searchParams.delete('query');
+    url.searchParams.delete('topic');
+    url.searchParams.set('bookmark', String(detail.bookmarkId));
+  } else if (!detail.restore && previousView !== 'answer-bookmarks') {
+    url.searchParams.delete('query');
+    url.searchParams.delete('topic');
+    url.searchParams.delete('bookmark');
+  }
+  const historyMethod = detail.restore || previousView === view && detail.bookmarkId == null
+    ? 'replaceState'
+    : 'pushState';
+  window.history[historyMethod](null, '', url);
 }
 
 function setWorkspaceView(view, detail = {}) {
+  updateWorkspaceUrl(view, detail);
   const showFaq = view === 'faq';
   const showFaqBooks = view === 'faq-books';
   const showBatch = view === 'batch';
@@ -1139,6 +1170,28 @@ function setWorkspaceView(view, detail = {}) {
     document.querySelector('.welcome-copy').textContent = '搜索资料集或直接提问，每个答案都会链接到对应来源。';
   }
 }
+
+async function restoreWorkspaceFromUrl() {
+  const restoreVersion = ++workspaceRestoreVersion;
+  const requestedUrl = window.location.href;
+  const params = new URL(requestedUrl).searchParams;
+  const requestedCollection = params.get('collection');
+  if (requestedCollection && availableCollections.some((item) => item.name === requestedCollection)
+      && requestedCollection !== currentCollection) {
+    currentCollection = requestedCollection;
+    elements.collectionSelect.value = currentCollection;
+    collectionChanged({ restore: true });
+    await Promise.all([refreshStatus(), refreshDocuments()]);
+  }
+  if (restoreVersion !== workspaceRestoreVersion || window.location.href !== requestedUrl) return;
+  const requestedView = params.get('view');
+  const view = workspaceViews.has(requestedView) ? requestedView : 'workspace';
+  setWorkspaceView(view, { restore: true });
+}
+
+window.addEventListener('popstate', () => {
+  if (availableCollections.length) restoreWorkspaceFromUrl();
+});
 
 function showBatchFeedback(message, kind = 'success') {
   elements.batchFeedback.textContent = message;
@@ -3207,8 +3260,9 @@ async function initializeWorkspace() {
   renderInlineSelection();
   ['价格', '部署方式', '服务期限'].forEach((dimension) => addComparisonDimension(dimension));
   await refreshCollections();
-  collectionChanged();
+  collectionChanged({ restore: true });
   await Promise.all([refreshStatus(), refreshDocuments()]);
+  await restoreWorkspaceFromUrl();
 }
 
 initializeWorkspace().catch((error) => {

@@ -121,7 +121,7 @@ def open_source_citations(
             if server.poll() is not None:
                 raise RuntimeError(f"浏览器工作台启动失败，退出码为 {server.returncode}")
             try:
-                with urlopen(urljoin(base_url, "api/status?collection=plans"), timeout=2) as response:
+                with urlopen(base_url, timeout=2) as response:
                     if response.status == 200:
                         break
             except (OSError, URLError, TimeoutError):

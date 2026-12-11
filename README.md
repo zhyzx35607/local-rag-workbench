@@ -304,7 +304,7 @@ rag-workbench answer-export answer.json --out answer.md
 
 在浏览器工作台切换到目标知识库并提出问题后，可直接在回答结果中收藏或取消收藏。知识库首页的收藏区会列出已收藏的问答；打开收藏项可查看完整回答和引用，点击引用可跳转到对应文档位置。
 
-取消收藏只会移除收藏区中的条目，不会删除原对话或当前回答。此快速收藏与“问答笔记”功能不同；如需编辑主题、添加个人笔记或导出 Markdown，请使用下方的“收藏问答并整理成知识笔记”。
+取消收藏后，收藏区不再显示该条目，原对话和当前回答仍可在原处查看。需要编辑主题、添加个人笔记或导出 Markdown 时，可将回答“收藏为笔记”，再前往“问答笔记”整理。
 
 可使用仓库附带的[退款须知](examples/answer_export/退款须知.md)体验：
 
@@ -330,7 +330,9 @@ uv run python scripts/smoke_chat_pins.py --db /path/to/collection.sqlite3 --coll
 
 打开导航中的“问答笔记”，查看当前知识库的收藏。搜索会匹配问题标题、回答、主题、个人笔记及引用来源；用空格分开多个关键词时，结果须同时包含这些关键词，也可按主题筛选。点击笔记卡片的“打开回答”可阅读完整回答和引用，点击“原文引用”中的来源链接会在新标签回到对应知识库的原文段落或 PDF 页码。
 
-点击笔记详情的“编辑”可填写主题和个人笔记，再点击“保存修改”。“导出 Markdown”会保留问题、回答、收藏信息、个人笔记和来源链接；“删除”只移除该笔记，不会删除知识库资料。
+笔记页面地址会保留当前知识库、搜索词、主题筛选和已打开的回答。刷新页面、重新打开该地址或使用浏览器后退时，会恢复对应的筛选结果和展开的回答。
+
+点击笔记详情的“编辑”可填写主题和个人笔记，再点击“保存修改”。“导出 Markdown”会保留问题、回答、收藏信息、个人笔记和来源链接。点击“删除”即可移除不再需要的笔记。
 
 可使用退款须知样例完成完整流程。先为本次体验指定数据库，再导入资料并启动工作台：
 
@@ -565,6 +567,7 @@ uv run rag-workbench faq build --collection faq-demo --questions examples/faq/qu
 
 ```sh
 uv run pytest -q
+uv run ruff check .
 uv run python scripts/smoke_workflow.py
 uv run python scripts/faq_workflow.py
 uv run python scripts/compare_walkthrough.py
@@ -577,6 +580,7 @@ uv run python scripts/smoke-study-cards.py
 uv run python scripts/smoke-table-explorer.py
 uv run python scripts/smoke_scanned_pdf.py
 uv run python scripts/smoke_chat_pins.py
+uv run python scripts/smoke_answer_bookmarks.py
 uv run python scripts/check_secrets.py
 uv build
 ```
