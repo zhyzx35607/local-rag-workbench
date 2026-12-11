@@ -192,6 +192,8 @@ let inlineSelection = (() => {
   }
   const text = typeof handoff?.text === 'string' ? handoff.text : '';
   const passageId = Number(handoff?.passage_id);
+  const startOffset = Number(handoff?.start_offset);
+  const endOffset = Number(handoff?.end_offset);
   const hadHandoff = inlineAskParameters.has('inline_ask');
   inlineAskParameters.delete('inline_ask');
   const query = inlineAskParameters.toString();
@@ -203,9 +205,16 @@ let inlineSelection = (() => {
     );
   }
   return text && Number.isInteger(passageId) && passageId > 0
-    ? { text, passage_id: passageId }
+    ? {
+      text,
+      passage_id: passageId,
+      ...(Number.isInteger(startOffset) && startOffset >= 0 && Number.isInteger(endOffset) && endOffset > startOffset
+        ? { start_offset: startOffset, end_offset: endOffset }
+        : {}),
+    }
     : null;
 })();
+let inlineHistory = [];
 let comparisonBusy = false;
 let comparisonMatrixOpenRequest = 0;
 let comparisonMatrixListRequest = 0;
@@ -257,7 +266,7 @@ function setButtonBusy(button, busy, label) {
 }
 
 function askButtonLabel() {
-  if (inlineSelection) return '针对这段提问';
+  if (inlineSelection) return '针对选中内容提问';
   return elements.knowledgeBaseCompareEnabled.checked ? '比较回答' : '提问';
 }
 
@@ -300,7 +309,7 @@ function renderAnswerSelection(selection) {
     node('blockquote', 'answer-selection-quote', selection.text),
   );
   if (typeof selection.source_url === 'string' && selection.source_url.startsWith('/source/')) {
-    const link = node('a', 'answer-selection-back', '返回原文');
+    const link = node('a', 'answer-selection-back', '返回原文选区继续阅读');
     link.href = selection.source_url;
     panel.append(link);
   }
@@ -2927,11 +2936,27 @@ elements.askForm.addEventListener('submit', async (event) => {
         ...(inlineSelection ? {
           selected_text: inlineSelection.text,
           selected_passage_id: inlineSelection.passage_id,
+          selected_start_offset: inlineSelection.start_offset,
+          selected_end_offset: inlineSelection.end_offset,
+          history: inlineHistory.slice(-8),
         } : {}),
       }),
     });
     if (collection !== currentCollection || revision !== collectionRevision || requestVersion !== askRequestVersion) return;
     const content = document.createElement('div');
+    const followUpHistory = inlineHistory.slice(-8);
+    if (inlineSelection && followUpHistory.length) {
+      const earlier = node('details', 'answer-follow-up-history');
+      earlier.append(node('summary', '', `已结合 ${followUpHistory.length} 轮先前问答`));
+      const turns = node('ol', 'answer-follow-up-turns');
+      followUpHistory.forEach((turn) => {
+        const item = node('li');
+        item.append(node('strong', '', turn.question), node('p', '', turn.answer));
+        turns.append(item);
+      });
+      earlier.append(turns);
+      content.append(earlier);
+    }
     const mode = answer.mode === 'llm' ? 'llm' : 'extractive';
     const modeLabel = mode === 'llm' ? '模型生成的答案' : '提取式答案 · 离线';
     const badge = node('span', 'answer-mode', modeLabel);
@@ -3153,6 +3178,16 @@ elements.askForm.addEventListener('submit', async (event) => {
     exportRow.append(markdownButton, docxButton, chatPinButton, bookmarkButton, addToFaqBookButton, chatPinFeedback, bookmarkFeedback, addToFaqBookFeedback, markdownFeedback, docxFeedback);
     content.append(exportRow);
     if (answer.answer?.trim()) content.append(createAnswerShareControls(answerForExport));
+    if (inlineSelection) {
+      const followUp = node('button', 'button button-outline answer-selection-follow-up', '继续追问');
+      followUp.type = 'button';
+      followUp.addEventListener('click', () => {
+        elements.question.focus({ preventScroll: true });
+        elements.question.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+      content.append(followUp);
+      inlineHistory = [...inlineHistory, { question, answer: answer.answer || '' }].slice(-8);
+    }
     elements.answerArea.replaceChildren(content);
     window.dispatchEvent(new CustomEvent('answerready', {
       detail: {

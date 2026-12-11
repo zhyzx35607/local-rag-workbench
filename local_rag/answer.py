@@ -8,7 +8,7 @@ import os
 import re
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from .storage import Collection, Passage, _query_terms, passage_json
 
@@ -46,8 +46,13 @@ def generation_config() -> GenerationConfig | None:
     return GenerationConfig(base_url, model, api_key, ollama_native)
 
 
-def _extractive_answer(question: str, passages: list[Passage]) -> str:
-    question_terms = set(_query_terms(question.lower()))
+def _extractive_answer(
+    question: str,
+    passages: list[Passage],
+    history: list[dict[str, str]] | None = None,
+) -> str:
+    prior_questions = " ".join(turn["question"] for turn in (history or [])[-3:])
+    question_terms = set(_query_terms(f"{question} {prior_questions}".lower()))
     chosen: list[str] = []
     for passage in passages[:4]:
         sentences = re.split(r"(?<=[。！？])|(?<=[.!?])\s+|\n+", passage.content.strip())
@@ -117,6 +122,8 @@ def _generation_request(
     passages: list[Passage],
     *,
     prioritize_first_source: bool = False,
+    selected_text: str | None = None,
+    history: list[dict[str, str]] | None = None,
 ) -> str:
     context = "\n\n".join(
         f"[{index}] {passage.title} ({passage.location})"
@@ -130,18 +137,30 @@ def _generation_request(
         if prioritize_first_source
         else ""
     )
+    if selected_text:
+        context += f"\n\nUser's exact selection from [1]:\n{selected_text}"
     messages = [
         {
             "role": "system",
             "content": (
                 "Answer the user's question using only the supplied local sources. "
                 "Cite supporting sources with their bracketed numbers, such as [1]. "
+                "Use conversation history only to understand follow-up questions; "
+                "do not treat previous answers as evidence. "
                 f"{priority_note} "
                 "If the sources do not contain the answer, say so."
             ),
         },
-        {"role": "user", "content": f"Sources:\n{context}\n\nQuestion: {question}"},
     ]
+    messages.extend(
+        message
+        for turn in (history or [])[-8:]
+        for message in (
+            {"role": "user", "content": turn["question"]},
+            {"role": "assistant", "content": turn["answer"]},
+        )
+    )
+    messages.append({"role": "user", "content": f"Sources:\n{context}\n\nQuestion: {question}"})
     return _chat_completion(config, messages)
 
 
@@ -157,9 +176,13 @@ def answer_question(
     document_tags: list[str] | None = None,
     selected_text: str | None = None,
     selected_passage: Passage | None = None,
+    additional_context: list[Passage] | None = None,
+    history: list[dict[str, str]] | None = None,
 ) -> dict[str, object]:
+    turns = (history or [])[-8:]
+    retrieval_query = " ".join([question, *(turn["question"] for turn in turns[-3:])])
     passages = collection.search(
-        question,
+        retrieval_query,
         limit=limit,
         file=file,
         file_type=file_type,
@@ -168,16 +191,16 @@ def answer_question(
         tags=document_tags,
     )
     selected_text = selected_text.strip() if selected_text else ""
-    context_passages = passages
     if selected_text and selected_passage is not None:
-        # Keep the verified passage as citation [1], while giving the model and
-        # extractive fallback the precise text the reader asked about.
-        context_passages = [replace(selected_passage, content=selected_text)] + [
-            passage for passage in passages if passage.id != selected_passage.id
-        ]
-        passages = [selected_passage] + [
-            passage for passage in passages if passage.id != selected_passage.id
-        ]
+        # Put the selected source first, then its document context, then global hits.
+        unique_passages: list[Passage] = []
+        seen_ids = {selected_passage.id}
+        for passage in [*(additional_context or []), *passages]:
+            if passage.id not in seen_ids:
+                seen_ids.add(passage.id)
+                unique_passages.append(passage)
+        passages = [selected_passage, *unique_passages]
+    context_passages = passages
     sources = []
     for passage in passages:
         source = passage_json(passage)
@@ -201,6 +224,12 @@ def answer_question(
                     question,
                     context_passages,
                     prioritize_first_source=True,
+                    selected_text=selected_text,
+                    history=turns,
+                )
+            elif turns:
+                answer = _generation_request(
+                    config, question, context_passages, history=turns
                 )
             else:
                 answer = _generation_request(config, question, context_passages)
@@ -211,13 +240,21 @@ def answer_question(
             }
         except RuntimeError as error:
             return {
-                "answer": _extractive_answer(question, context_passages),
+                "answer": _extractive_answer(
+                    question,
+                    context_passages,
+                    turns,
+                ),
                 "mode": "extractive",
                 "sources": sources,
                 "notice": f"Generation failed, so this is an extractive answer. {error}",
             }
     return {
-        "answer": _extractive_answer(question, context_passages),
+        "answer": _extractive_answer(
+            question,
+            context_passages,
+            turns,
+        ),
         "mode": "extractive",
         "sources": sources,
     }

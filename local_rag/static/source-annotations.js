@@ -271,7 +271,16 @@
     }
   }
 
-  function textWithHighlights(text, annotations, activeId) {
+  function textWithHighlights(text, annotations, activeId, selectionRange = null) {
+    const characters = Array.from(text);
+    const selected = selectionRange
+      && Number.isInteger(selectionRange.start)
+      && Number.isInteger(selectionRange.end)
+      && selectionRange.start >= 0
+      && selectionRange.end > selectionRange.start
+      && selectionRange.end <= characters.length
+      ? selectionRange
+      : null;
     const ranges = annotations
       .filter((annotation) => annotation.anchored !== false
         && Number.isInteger(annotation.start_offset)
@@ -284,9 +293,13 @@
         { offset: annotation.end_offset, id: String(annotation.id), active: String(annotation.id) === activeId, start: false },
       ]);
     const byId = new Map(annotations.map((annotation) => [String(annotation.id), annotation]));
-    const boundaries = [...new Set([0, Array.from(text).length, ...ranges.map((range) => range.offset)])]
+    const boundaries = [...new Set([
+      0,
+      characters.length,
+      ...ranges.map((range) => range.offset),
+      ...(selected ? [selected.start, selected.end] : []),
+    ])]
       .sort((left, right) => left - right);
-    const characters = Array.from(text);
     const fragment = document.createDocumentFragment();
     for (let index = 0; index < boundaries.length - 1; index += 1) {
       const start = boundaries[index];
@@ -297,18 +310,23 @@
         && annotation.start_offset <= start && annotation.end_offset >= end
         && annotation.end_offset > annotation.start_offset);
       const segment = characters.slice(start, end).join('');
-      if (!covering.length) fragment.append(document.createTextNode(segment));
+      const isSelected = Boolean(selected && start >= selected.start && end <= selected.end);
+      if (!covering.length && !isSelected) fragment.append(document.createTextNode(segment));
       else {
-        const mark = node('mark', 'annotation-highlight', segment);
-        mark.dataset.annotationIds = covering.map((annotation) => annotation.id).join(' ');
-        mark.id = covering.some((annotation) => String(annotation.id) === activeId)
-          ? `annotation-${activeId}`
-          : '';
-        mark.title = covering.map((annotation) => annotation.note || annotation.quote).join('；');
-        const target = byId.get(activeId);
-        if (target && covering.some((annotation) => String(annotation.id) === activeId)) {
-          mark.setAttribute('aria-label', `批注内容：${target.note || target.quote}`);
+        const classes = [covering.length ? 'annotation-highlight' : '', isSelected ? 'selection-return-highlight' : '']
+          .filter(Boolean)
+          .join(' ');
+        const mark = node('mark', classes, segment);
+        if (covering.length) {
+          mark.dataset.annotationIds = covering.map((annotation) => annotation.id).join(' ');
+          mark.title = covering.map((annotation) => annotation.note || annotation.quote).join('；');
+          const target = byId.get(activeId);
+          if (target && covering.some((annotation) => String(annotation.id) === activeId)) {
+            mark.setAttribute('aria-label', `批注内容：${target.note || target.quote}`);
+          }
         }
+        if (isSelected && start === selected.start) mark.id = 'selection-highlight';
+        else if (covering.some((annotation) => String(annotation.id) === activeId)) mark.id = `annotation-${activeId}`;
         fragment.append(mark);
       }
     }
@@ -321,7 +339,14 @@
       const payload = await loadAnnotations({ passage_id: sourceText.dataset.passageId });
       const annotations = payload.annotations || [];
       const activeId = new URLSearchParams(window.location.search).get('annotation') || '';
-      textWithHighlights(sourceText.textContent, annotations, activeId);
+      const parameters = new URLSearchParams(window.location.search);
+      const selectionStart = Number(parameters.get('selection_start'));
+      const selectionEnd = Number(parameters.get('selection_end'));
+      const selectedRange = Number.isInteger(selectionStart) && Number.isInteger(selectionEnd)
+        && selectionEnd > selectionStart
+        ? { start: selectionStart, end: selectionEnd }
+        : null;
+      textWithHighlights(sourceText.textContent, annotations, activeId, selectedRange);
       readerList.replaceChildren(...(annotations.length
         ? annotations.map((annotation) => renderAnnotation(annotation))
         : [node('p', 'faq-muted', '此原文还没有批注。') ]));
@@ -341,6 +366,52 @@
           active?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         });
       }
+      if (selectedRange) {
+        const transcript = sourceText.closest('#source-text-view');
+        if (transcript?.hidden) {
+          transcript.hidden = false;
+          const page = document.querySelector('#source-page-view');
+          if (page) page.hidden = true;
+          document.querySelectorAll('[data-source-view]').forEach((button) => {
+            const active = button.dataset.sourceView === 'text';
+            button.setAttribute('aria-pressed', String(active));
+          });
+        }
+        requestAnimationFrame(() => {
+          const target = sourceText.querySelector('#selection-highlight');
+          if (!target) return;
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          const walker = document.createTreeWalker(sourceText, NodeFilter.SHOW_TEXT);
+          let node;
+          let position = 0;
+          let startPoint = null;
+          let endPoint = null;
+          while ((node = walker.nextNode())) {
+            const length = Array.from(node.textContent).length;
+            if (!startPoint && selectionStart >= position && selectionStart <= position + length) {
+              startPoint = {
+                node,
+                offset: Array.from(node.textContent).slice(0, selectionStart - position).join('').length,
+              };
+            }
+            if (!endPoint && selectionEnd >= position && selectionEnd <= position + length) {
+              endPoint = {
+                node,
+                offset: Array.from(node.textContent).slice(0, selectionEnd - position).join('').length,
+              };
+            }
+            position += length;
+          }
+          if (startPoint && endPoint) {
+            const range = document.createRange();
+            range.setStart(startPoint.node, startPoint.offset);
+            range.setEnd(endPoint.node, endPoint.offset);
+            const selection = window.getSelection();
+            selection?.removeAllRanges();
+            selection?.addRange(range);
+          }
+        });
+      }
     } catch (error) {
       feedback(readerFeedback, error.message, 'error');
     }
@@ -354,7 +425,7 @@
     const select = node('button', 'button button-green', '批注选中文字');
     select.type = 'button';
     select.id = 'annotation-add-selection';
-    const ask = node('button', 'button button-outline source-inline-ask', '针对这段提问');
+    const ask = node('button', 'button button-outline source-inline-ask', '针对选中内容提问');
     ask.type = 'button';
     ask.id = 'source-inline-ask';
     ask.disabled = true;
@@ -427,6 +498,8 @@
       sessionStorage.setItem(`inline-ask:${token}`, JSON.stringify({
         text: selected.quote,
         passage_id: Number(passageId),
+        start_offset: selected.startOffset,
+        end_offset: selected.endOffset,
       }));
       const parameters = new URLSearchParams({ collection, inline_ask: token });
       window.location.assign(`/?${parameters}`);

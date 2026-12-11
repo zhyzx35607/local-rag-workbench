@@ -23,8 +23,7 @@ from pydantic import BaseModel, Field, StrictInt
 from starlette.background import BackgroundTask
 
 from .answer import answer_question
-from rag_workbench.inline_document_ask import verify_selection
-from rag_workbench.inline_document_ask.core import selection_source_url
+from rag_workbench.selection_ask import answer_selection, verify_selection
 from .document_compare import compare_documents
 from rag_workbench.document_compare import compare_document_versions
 from .ingest import import_path, ocr_status
@@ -100,11 +99,19 @@ class BatchDocumentTagsRequest(DocumentTagsRequest):
     document_ids: list[StrictInt]
 
 
+class SelectionAskTurn(BaseModel):
+    question: str = Field(max_length=2000)
+    answer: str = Field(max_length=20000)
+
+
 class AskRequest(BaseModel):
     question: str
     collection: str = "default"
     selected_text: str | None = Field(default=None, max_length=8000)
     selected_passage_id: int | None = None
+    selected_start_offset: int | None = Field(default=None, ge=0)
+    selected_end_offset: int | None = Field(default=None, ge=0)
+    history: list[SelectionAskTurn] = Field(default_factory=list, max_length=8)
     file: str | None = None
     file_type: str | None = None
     modified_after: str | None = None
@@ -1618,7 +1625,11 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         selected = get_collection(request.collection)
         try:
             selection = verify_selection(
-                selected, request.selected_text, request.selected_passage_id
+                selected,
+                request.selected_text,
+                request.selected_passage_id,
+                request.selected_start_offset,
+                request.selected_end_offset,
             )
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
@@ -1630,21 +1641,29 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     status_code=400,
                     detail="所选原文不属于当前标签筛选范围，请调整标签或重新选择原文。",
                 )
-        result = answer_question(
+        if selection:
+            return answer_selection(
+                selected,
+                question,
+                selection,
+                start_offset=request.selected_start_offset,
+                end_offset=request.selected_end_offset,
+                history=[turn.model_dump() for turn in request.history],
+                file=request.file,
+                file_type=request.file_type,
+                modified_after=request.modified_after,
+                modified_before=request.modified_before,
+                document_tags=request.document_tags,
+            )
+        if request.history:
+            raise HTTPException(status_code=400, detail="继续追问时请保留最初选中的原文。")
+        if request.selected_start_offset is not None or request.selected_end_offset is not None:
+            raise HTTPException(status_code=400, detail="原文选区位置无效，请重新选择。")
+        return answer_question(
             selected, question, file=request.file, file_type=request.file_type,
             modified_after=request.modified_after, modified_before=request.modified_before,
             document_tags=request.document_tags,
-            selected_text=selection[1] if selection else None,
-            selected_passage=selection[0] if selection else None,
         )
-        if selection:
-            passage, text = selection
-            result["selection"] = {
-                "text": text,
-                "passage_id": passage.id,
-                "source_url": selection_source_url(passage),
-            }
-        return result
 
     @app.post("/api/knowledge-base-compare")
     def compare_knowledge_base_answers(request: KnowledgeBaseCompareRequest) -> dict[str, object]:
@@ -2556,10 +2575,16 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         passage_id: int,
         name: str = Query(default="default", alias="collection"),
         content_sha256: str | None = None,
+        selection_start: int | None = None,
+        selection_end: int | None = None,
     ) -> HTMLResponse:
         passage = get_collection(name).passage(passage_id)
         if passage is None:
             raise HTTPException(status_code=404, detail="找不到原文片段")
+        if (selection_start is not None and selection_start < 0) or (
+            selection_end is not None and selection_end < 0
+        ):
+            raise HTTPException(status_code=422, detail="原文选区位置无效")
         if content_sha256 is not None and content_sha256 != hashlib.sha256(
             passage.content.encode("utf-8")
         ).hexdigest():
@@ -2572,6 +2597,19 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         title = html.escape(passage.title)
         location = html.escape(passage.location)
         body = html.escape(passage.content)
+        if (
+            selection_start is not None
+            and selection_end is not None
+            and selection_start < selection_end <= len(passage.content)
+            and passage.content[selection_start:selection_end].strip()
+        ):
+            body = (
+                html.escape(passage.content[:selection_start])
+                + "<mark id='selection-highlight'>"
+                + html.escape(passage.content[selection_start:selection_end])
+                + "</mark>"
+                + html.escape(passage.content[selection_end:])
+            )
         document = next(
             (
                 item
