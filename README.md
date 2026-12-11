@@ -657,6 +657,7 @@ uv run python scripts/smoke_scanned_pdf.py
 uv run python scripts/smoke_chat_pins.py
 uv run python scripts/smoke_answer_bookmarks.py
 uv run python scripts/smoke_inline_document_ask.py
+uv run python scripts/smoke_source_annotations.py
 uv run python scripts/check_secrets.py
 uv build
 ```
@@ -666,6 +667,8 @@ uv build
 `smoke_inline_document_ask.py` 使用真实浏览器在临时数据库中导入 `examples/answer_export/退款须知.md`，验证选中原文提问、结合文档上下文追问、点击来源引用，以及返回并恢复原文选区。
 
 2026-12-11 验证记录：选段提问相关测试 3 项通过；真实浏览器端到端冒烟通过两种选段问题，覆盖原文展示、上下文追问、来源点击及原选区恢复；Ruff 检查通过。脱敏与密钥扫描检查 Git 提交历史及工作区资料与代码均通过，未发现当前环境密钥原值。
+
+2026-12-11 原文批注验收：`uv run --no-sync pytest -q` 退出码为 0，101 项通过；`uv run python scripts/smoke_source_annotations.py` 退出码为 0。真实浏览器冒烟通过真实应用上传样例、选中文本新增批注、编辑与删除、问答来源卡片回看，以及重启后读取持久化批注并跳回高亮原文。
 
 ### 本地文件夹导入验证
 
