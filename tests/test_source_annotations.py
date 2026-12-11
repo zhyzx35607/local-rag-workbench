@@ -100,8 +100,12 @@ def test_annotation_unicode_offsets_and_reimport_relocate(tmp_path):
         "/api/annotations", json={**payload, "start_offset": start + 1}
     )
     assert invalid.status_code == 400
+    revised = (
+        f"# 记录\n\n## 培训说明\n\n费用说明。{quote}，此条仅供销售培训参考。\n\n"
+        f"## 更新记录\n\n更新说明。{original}"
+    )
     client.post(
-        "/api/upload?filename=记录.md&ocr=false", content=("更新说明。" + original).encode()
+        "/api/upload?filename=记录.md&ocr=false", content=revised.encode()
     ).raise_for_status()
     relocated = client.get("/api/annotations").json()["annotations"][0]
     assert relocated["anchored"] and relocated["quote"] == quote
@@ -109,5 +113,66 @@ def test_annotation_unicode_offsets_and_reimport_relocate(tmp_path):
     assert current_passage.content[
         relocated["start_offset"]:relocated["end_offset"]
     ] == quote
+    assert "项目记录 🚀" in current_passage.content
     client.delete("/api/documents", params={"path": document["path"]}).raise_for_status()
     assert client.get("/api/annotations").json()["annotations"] == []
+
+
+def test_consecutive_overlapping_annotations_keep_distinct_source_ranges(tmp_path):
+    client = TestClient(create_app(tmp_path / "collection.sqlite3"))
+    client.post(
+        "/api/upload?filename=refund-policy.md&ocr=false", content=SAMPLE.read_bytes()
+    ).raise_for_status()
+    document = client.get("/api/documents").json()["documents"][0]
+    passage = client.app.state.collection.passage(document["source_id"])
+    first_quote = "30 days of purchase"
+    second_quote = "days of purchase"
+    first_start = passage.content.index(first_quote)
+    second_start = passage.content.index(second_quote)
+
+    first = client.post(
+        "/api/annotations",
+        json={
+            "passage_id": passage.id,
+            "quote": first_quote,
+            "start_offset": first_start,
+            "end_offset": first_start + len(first_quote),
+            "note": "核对退款期限",
+        },
+    )
+    first.raise_for_status()
+    second = client.post(
+        "/api/annotations",
+        json={
+            "passage_id": passage.id,
+            "quote": second_quote,
+            "start_offset": second_start,
+            "end_offset": second_start + len(second_quote),
+            "note": "关注期限起点",
+        },
+    )
+    second.raise_for_status()
+
+    annotations = client.get(
+        "/api/annotations", params={"passage_id": passage.id}
+    ).json()["annotations"]
+    assert {item["id"] for item in annotations} == {first.json()["id"], second.json()["id"]}
+    for annotation in annotations:
+        assert annotation["anchored"]
+        assert annotation["passage_id"] == passage.id
+        assert passage.content[annotation["start_offset"]:annotation["end_offset"]] == annotation["quote"]
+        source = client.get(annotation["href"])
+        source.raise_for_status()
+        assert annotation["quote"] in source.text
+
+    answer = client.post("/api/ask", json={"question": "What is the refund policy for 30 days of purchase?"})
+    answer.raise_for_status()
+    sources = answer.json()["sources"]
+    matched = next(source for source in sources if source["id"] == passage.id)
+    assert {item["id"] for item in matched["annotations"]} == {
+        first.json()["id"], second.json()["id"],
+    }
+    assert {item["note"] for item in matched["annotations"]} == {"核对退款期限", "关注期限起点"}
+    assert all(
+        not source["annotations"] for source in sources if source["id"] != passage.id
+    )

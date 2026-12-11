@@ -43,6 +43,36 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _shared_edge(left: str, right: str, *, reversed_text: bool = False) -> int:
+    if reversed_text:
+        left, right = left[::-1], right[::-1]
+    shared = 0
+    for first, second in zip(left, right):
+        if first != second:
+            break
+        shared += 1
+    return shared
+
+
+def _context_score(
+    content: str,
+    start: int,
+    end: int,
+    anchor: str,
+    anchor_start: int,
+    anchor_end: int,
+) -> int:
+    """比较摘录前后的原文，帮助区分文档中相同的重复摘录。"""
+    prefix = anchor[max(0, anchor_start - 80):anchor_start]
+    suffix = anchor[anchor_end:anchor_end + 80]
+    current_prefix = content[max(0, start - len(prefix)):start]
+    current_suffix = content[end:end + len(suffix)]
+    return (
+        _shared_edge(prefix, current_prefix, reversed_text=True)
+        + _shared_edge(suffix, current_suffix)
+    )
+
+
 def _row(collection: Collection, row: sqlite3.Row) -> dict[str, Any]:
     """返回批注，并尽可能在当前索引中恢复其原文位置。"""
     passage = collection.passage(row["passage_id"]) if row["passage_id"] is not None else None
@@ -85,12 +115,35 @@ def _row(collection: Collection, row: sqlite3.Row) -> dict[str, Any]:
             ]
             exact_passage = [item for item in matches if item[0].content == row["anchor_content"]]
             same_location = [item for item in matches if item[0].location == row["location"]]
+            context_scores = [
+                (
+                    _context_score(
+                        candidate.content,
+                        start,
+                        start + len(row["quote"]),
+                        row["anchor_content"],
+                        row["start_offset"],
+                        row["end_offset"],
+                    ),
+                    candidate,
+                    start,
+                )
+                for candidate, start in matches
+            ]
+            best_context_score = max(score for score, _, _ in context_scores)
+            best_context_matches = [
+                (candidate, start)
+                for score, candidate, start in context_scores
+                if score == best_context_score
+            ]
             if len(same_anchor) == 1:
                 passage, start = same_anchor[0]
-            elif len(same_location_and_offset) == 1:
-                passage, start = same_location_and_offset[0]
             elif len(exact_passage) == 1:
                 passage, start = exact_passage[0]
+            elif best_context_score >= 8 and len(best_context_matches) == 1:
+                passage, start = best_context_matches[0]
+            elif len(same_location_and_offset) == 1:
+                passage, start = same_location_and_offset[0]
             elif len(same_location) == 1:
                 passage, start = same_location[0]
             elif len(matches) == 1:

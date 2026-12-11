@@ -331,10 +331,10 @@ class GlossaryMergeRequest(BaseModel):
 
 class AnnotationRequest(BaseModel):
     collection: str = "default"
-    passage_id: int
+    passage_id: StrictInt
     quote: str = Field(min_length=1, max_length=4000)
-    start_offset: int = Field(ge=0)
-    end_offset: int = Field(ge=1)
+    start_offset: StrictInt = Field(ge=0)
+    end_offset: StrictInt = Field(ge=1)
     note: str = Field(min_length=1, max_length=10000)
 
 
@@ -388,6 +388,24 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             return collection.for_collection(name)
         except (KeyError, ValueError) as error:
             raise HTTPException(status_code=404, detail=f"未找到资料集：{name}") from error
+
+    def sources_with_annotations(
+        selected: Collection, sources: list[dict[str, object]]
+    ) -> list[dict[str, object]]:
+        annotations_by_passage: dict[int, list[dict[str, object]]] = {}
+        for annotation in list_annotations(selected):
+            passage_id = annotation["passage_id"]
+            if passage_id is not None:
+                annotations_by_passage.setdefault(passage_id, []).append(annotation)
+        annotated_sources = []
+        for source in sources:
+            document = selected.document_record(str(source["file"]))
+            annotated_sources.append({
+                **source,
+                "document_id": document["id"] if document else None,
+                "annotations": annotations_by_passage.get(source["id"], []),
+            })
+        return annotated_sources
 
     def verified_answer_sources(
         selected: Collection, sources: list[dict[str, object]]
@@ -1837,7 +1855,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             modified_after=modified_after, modified_before=modified_before,
             tags=document_tags,
         )
-        return {"results": [passage_json(item) for item in results]}
+        return {"results": sources_with_annotations(selected, [passage_json(item) for item in results])}
 
     @app.post("/api/ask")
     def ask(request: AskRequest) -> dict[str, object]:
@@ -1866,7 +1884,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     detail="所选原文不属于当前标签筛选范围，请调整标签或重新选择原文。",
                 )
         if selection:
-            return answer_selection(
+            result = answer_selection(
                 selected,
                 question,
                 selection,
@@ -1879,24 +1897,32 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 modified_before=request.modified_before,
                 document_tags=request.document_tags,
             )
+            result["sources"] = sources_with_annotations(selected, result["sources"])
+            return result
         if request.history:
             raise HTTPException(status_code=400, detail="继续追问时请保留最初选中的原文。")
         if request.selected_start_offset is not None or request.selected_end_offset is not None:
             raise HTTPException(status_code=400, detail="原文选区位置无效，请重新选择。")
-        return answer_question(
+        result = answer_question(
             selected, question, file=request.file, file_type=request.file_type,
             modified_after=request.modified_after, modified_before=request.modified_before,
             document_tags=request.document_tags,
         )
+        result["sources"] = sources_with_annotations(selected, result["sources"])
+        return result
 
     @app.post("/api/knowledge-base-compare")
     def compare_knowledge_base_answers(request: KnowledgeBaseCompareRequest) -> dict[str, object]:
         try:
-            return compare_knowledge_bases(
+            result = compare_knowledge_bases(
                 collection, request.question, request.collections,
                 file=request.file, file_type=request.file_type,
                 modified_after=request.modified_after, modified_before=request.modified_before,
             )
+            for answer in result["results"]:
+                selected = get_collection(answer["collection"])
+                answer["sources"] = sources_with_annotations(selected, answer["sources"])
+            return result
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
 

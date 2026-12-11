@@ -68,8 +68,17 @@
       : node('a', 'annotation-jump', '回到原文');
     if (jump instanceof HTMLAnchorElement) {
       jump.href = annotationHref(annotation);
-      jump.target = '_blank';
-      jump.rel = 'noreferrer';
+      if (compact) {
+        jump.target = '_blank';
+        jump.rel = 'noreferrer';
+      } else {
+        jump.addEventListener('click', (event) => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          window.history.pushState(null, '', jump.href);
+          refreshReaderAnnotations();
+        });
+      }
     }
     actions.append(jump);
     if (!compact) {
@@ -141,7 +150,7 @@
     }
   }
 
-  async function refreshBrowser() {
+  async function refreshBrowser({ documentId } = {}) {
     if (!browser) return;
     const requestId = ++browserRefreshRequest;
     const collection = currentCollection;
@@ -160,12 +169,29 @@
       if (requestId !== browserRefreshRequest || collection !== currentCollection) return;
       documents = loadedDocuments;
       documentsCollection = collection;
-      renderDocumentOptions(browser.querySelector('#annotation-document-filter'));
+      const filter = browser.querySelector('#annotation-document-filter');
+      renderDocumentOptions(filter);
+      if (documentId !== undefined) filter.value = String(documentId);
       await listBrowserAnnotations();
     } catch (error) {
       if (requestId !== browserRefreshRequest || collection !== currentCollection) return;
       feedback(feedbackBox, error.message, 'error');
     }
+  }
+
+  async function openBrowser({ query = '', documentId = '', collection = currentCollection } = {}) {
+    if (!browser) return;
+    clearTimeout(searchTimer);
+    currentCollection = collection || currentCollection;
+    browser.querySelector('#annotation-search').value = query;
+    const filter = browser.querySelector('#annotation-document-filter');
+    const documentAvailable = !documentId || documents.some((document) => String(document.id) === String(documentId));
+    if (documentsCollection !== currentCollection || !documentAvailable) {
+      await refreshBrowser({ documentId });
+      return;
+    }
+    filter.value = String(documentId);
+    await listBrowserAnnotations();
   }
 
   function buildBrowser() {
@@ -189,6 +215,7 @@
     feedbackBox.hidden = true;
     feedbackBox.setAttribute('role', 'status');
     const list = node('div', 'annotation-list');
+    list.setAttribute('aria-live', 'polite');
     section.append(heading, toolbar, feedbackBox, list);
     browser.replaceChildren(section);
 
@@ -218,14 +245,6 @@
         || !sourceText.contains(selection.focusNode)) return null;
 
     const range = selection.getRangeAt(0).cloneRange();
-    const direction = document.createRange();
-    direction.setStart(selection.anchorNode, selection.anchorOffset);
-    direction.collapse(true);
-    const compare = range.compareBoundaryPoints(Range.START_TO_START, direction);
-    if (compare > 0) {
-      range.setStart(selection.focusNode, selection.focusOffset);
-      range.setEnd(selection.anchorNode, selection.anchorOffset);
-    }
     const startOffset = pointOffset(sourceText, range.startContainer, range.startOffset);
     const endOffset = pointOffset(sourceText, range.endContainer, range.endOffset);
     const quote = range.toString();
@@ -281,39 +300,38 @@
       && selectionRange.end <= characters.length
       ? selectionRange
       : null;
-    const ranges = annotations
+    const anchoredAnnotations = annotations
       .filter((annotation) => annotation.anchored !== false
         && Number.isInteger(annotation.start_offset)
         && Number.isInteger(annotation.end_offset)
         && annotation.start_offset >= 0
-        && annotation.end_offset <= Array.from(text).length
-        && annotation.end_offset > annotation.start_offset)
-      .flatMap((annotation) => [
-        { offset: annotation.start_offset, id: String(annotation.id), active: String(annotation.id) === activeId, start: true },
-        { offset: annotation.end_offset, id: String(annotation.id), active: String(annotation.id) === activeId, start: false },
-      ]);
+        && annotation.end_offset <= characters.length
+        && annotation.end_offset > annotation.start_offset);
     const byId = new Map(annotations.map((annotation) => [String(annotation.id), annotation]));
     const boundaries = [...new Set([
       0,
       characters.length,
-      ...ranges.map((range) => range.offset),
+      ...anchoredAnnotations.flatMap((annotation) => [annotation.start_offset, annotation.end_offset]),
       ...(selected ? [selected.start, selected.end] : []),
     ])]
       .sort((left, right) => left - right);
     const fragment = document.createDocumentFragment();
+    let activeTargetAdded = false;
     for (let index = 0; index < boundaries.length - 1; index += 1) {
       const start = boundaries[index];
       const end = boundaries[index + 1];
-      const covering = annotations.filter((annotation) => annotation.anchored !== false
-        && Number.isInteger(annotation.start_offset)
-        && Number.isInteger(annotation.end_offset)
-        && annotation.start_offset <= start && annotation.end_offset >= end
-        && annotation.end_offset > annotation.start_offset);
+      const covering = anchoredAnnotations.filter((annotation) => annotation.start_offset <= start
+        && annotation.end_offset >= end);
       const segment = characters.slice(start, end).join('');
       const isSelected = Boolean(selected && start >= selected.start && end <= selected.end);
+      const isActive = covering.some((annotation) => String(annotation.id) === activeId);
       if (!covering.length && !isSelected) fragment.append(document.createTextNode(segment));
       else {
-        const classes = [covering.length ? 'annotation-highlight' : '', isSelected ? 'selection-return-highlight' : '']
+        const classes = [
+          covering.length ? 'annotation-highlight' : '',
+          isSelected ? 'selection-return-highlight' : '',
+          isActive ? 'annotation-highlight-active' : '',
+        ]
           .filter(Boolean)
           .join(' ');
         const mark = node('mark', classes, segment);
@@ -321,12 +339,15 @@
           mark.dataset.annotationIds = covering.map((annotation) => annotation.id).join(' ');
           mark.title = covering.map((annotation) => annotation.note || annotation.quote).join('；');
           const target = byId.get(activeId);
-          if (target && covering.some((annotation) => String(annotation.id) === activeId)) {
+          if (target && isActive) {
             mark.setAttribute('aria-label', `批注内容：${target.note || target.quote}`);
           }
         }
         if (isSelected && start === selected.start) mark.id = 'selection-highlight';
-        else if (covering.some((annotation) => String(annotation.id) === activeId)) mark.id = `annotation-${activeId}`;
+        if (isActive && !activeTargetAdded) {
+          mark.id = `annotation-${activeId}`;
+          activeTargetAdded = true;
+        }
         fragment.append(mark);
       }
     }
@@ -378,7 +399,7 @@
           });
         }
         requestAnimationFrame(() => {
-          const target = sourceText.querySelector('#selection-highlight');
+          const target = sourceText.querySelector('.selection-return-highlight');
           if (!target) return;
           target.scrollIntoView({ behavior: 'smooth', block: 'center' });
           const walker = document.createTreeWalker(sourceText, NodeFilter.SHOW_TEXT);
@@ -461,8 +482,12 @@
     readerEditor = editor;
     readerList = list;
     readerFeedback = feedbackBox;
+    select.addEventListener('mousedown', (event) => event.preventDefault());
     select.addEventListener('click', () => {
       selectedRange = selectedOffsets();
+      editingAnnotation = null;
+      editor.reset();
+      editor.hidden = true;
       if (!selectedRange) {
         feedback(readerFeedback, '请先在原文摘录中选择要批注的文字。', 'error');
         return;
@@ -511,6 +536,7 @@
         feedback(readerFeedback, '请填写批注内容。', 'error');
         return;
       }
+      save.disabled = true;
       try {
         const passageId = Number(sourceText.dataset.passageId);
         const collection = sourceText.dataset.collection || currentCollection;
@@ -533,11 +559,20 @@
         });
         selectedRange = null;
         editingAnnotation = null;
+        window.getSelection()?.removeAllRanges();
+        const readerUrl = new URL(window.location.href);
+        readerUrl.searchParams.delete('selection_start');
+        readerUrl.searchParams.delete('selection_end');
+        if (readerUrl.hash === '#selection-highlight') readerUrl.hash = '';
+        window.history.replaceState(window.history.state, '', readerUrl);
+        editor.reset();
         editor.hidden = true;
         feedback(readerFeedback, '批注已保存，可从列表或问答来源再次打开。');
         await refreshReaderAnnotations();
       } catch (error) {
         feedback(readerFeedback, error.message, 'error');
+      } finally {
+        save.disabled = false;
       }
     });
   }
@@ -550,8 +585,9 @@
     section.append(list);
     container.append(section);
     try {
-      const payload = await loadAnnotations({ passage_id: source.id }, collection || currentCollection);
-      const annotations = payload.annotations || [];
+      const annotations = Array.isArray(source.annotations)
+        ? source.annotations
+        : (await loadAnnotations({ passage_id: source.id }, collection || currentCollection)).annotations || [];
       if (!annotations.length) {
         section.hidden = true;
         return;
@@ -574,10 +610,12 @@
   if (sourceText) {
     buildReader();
     refreshReaderAnnotations();
+    window.addEventListener('popstate', refreshReaderAnnotations);
   }
 
   window.sourceAnnotations = {
     refresh: refreshBrowser,
+    openBrowser,
     renderRelated,
   };
 })();

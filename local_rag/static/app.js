@@ -673,7 +673,9 @@ function renderKnowledgeBaseComparison(comparison) {
     const sources = answer.sources || [];
     if (sources.length) {
       const sourceList = node('div', 'source-list');
-      sourceList.append(...sources.map((source, index) => makeSourceCard(source, true, index + 1, answer.collection)));
+      sourceList.append(...sources.map((source, index) => (
+        makeSourceCard(source, true, index + 1, answer.collection, true)
+      )));
       card.append(node('h4', 'sources-heading', '文档中的依据'), sourceList);
     }
     cards.append(card);
@@ -713,7 +715,17 @@ function makeSourceCard(source, compact = false, citation = '', collection = cur
   link.append(openLabel);
   if (!showAnnotations) return link;
   const annotations = node('div', 'source-card-annotations');
-  card.append(link, annotations);
+  card.append(link);
+  const documentId = source.document_id ?? source.annotations?.[0]?.document_id;
+  if (documentId !== undefined && documentId !== null) {
+    const actions = node('div', 'annotation-actions');
+    const browse = node('button', 'text-button annotation-jump source-annotations-browse', '查看此资料的批注');
+    browse.type = 'button';
+    browse.addEventListener('click', () => window.openSourceAnnotations({ documentId, collection }));
+    actions.append(browse);
+    card.append(actions);
+  }
+  card.append(annotations);
   window.sourceAnnotations?.renderRelated(annotations, source, collection);
   return card;
 }
@@ -1615,6 +1627,23 @@ function setWorkspaceView(view, detail = {}) {
     document.querySelector('.welcome-copy').textContent = '搜索资料集或直接提问，每个答案都会链接到对应来源。';
   }
 }
+
+window.openSourceAnnotations = async ({ query = '', documentId = '', collection = currentCollection } = {}) => {
+  const collectionExists = availableCollections.some((item) => item.name === collection);
+  if (collectionExists && collection !== currentCollection) {
+    currentCollection = collection;
+    elements.collectionSelect.value = collection;
+    collectionChanged();
+    try {
+      await Promise.all([refreshStatus(), refreshDocuments()]);
+    } catch (error) {
+      showCollectionFeedback(error.message, 'error');
+    }
+    if (collection !== currentCollection) return;
+  }
+  setWorkspaceView('annotations');
+  await window.sourceAnnotations?.openBrowser({ query, documentId, collection: currentCollection });
+};
 
 async function restoreWorkspaceFromUrl() {
   const restoreVersion = ++workspaceRestoreVersion;
@@ -3231,7 +3260,9 @@ elements.searchForm.addEventListener('submit', async (event) => {
     if (!results.length) {
       showEmpty(elements.searchResults, '没有匹配的原文片段', '请尝试其他短语或导入更多文档。');
     } else {
-      elements.searchResults.replaceChildren(...results.map((result) => makeSourceCard(result)));
+      elements.searchResults.replaceChildren(...results.map((result) => (
+        makeSourceCard(result, false, '', collection, true)
+      )));
     }
   } catch (error) {
     if (collection === currentCollection && revision === collectionRevision && requestVersion === searchRequestVersion) {
