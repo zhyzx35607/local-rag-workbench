@@ -1658,7 +1658,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(error)) from error
 
     def verified_answer_export(
-        payload: AnswerExportRequest, http_request: Request
+        payload: AnswerExportRequest, http_request: Request, *, for_share: bool = False
     ) -> tuple[Collection, dict[str, object], str]:
         selected = get_collection(payload.collection)
         sources: list[dict[str, object]] = []
@@ -1680,8 +1680,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     raise HTTPException(status_code=400, detail="回答引用编号无效，请重新提问后导出。")
                 verified_source["citation_number"] = citation_number
             content_sha256 = source.get("content_sha256")
+            current_hash = hashlib.sha256(passage.content.encode("utf-8")).hexdigest()
             if content_sha256 is not None:
-                current_hash = hashlib.sha256(passage.content.encode("utf-8")).hexdigest()
                 if content_sha256 != current_hash:
                     raise HTTPException(status_code=400, detail="回答出处已过期，请重新提问后导出。")
             else:
@@ -1693,8 +1693,11 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 ):
                     raise HTTPException(status_code=400, detail="回答出处已过期，请重新提问后导出。")
             verified_source["excerpt"] = passage.content
+            verified_source["content_sha256"] = current_hash
             if not str(verified_source["url"]).partition("?")[2]:
                 verified_source["url"] = f"{verified_source['url']}?collection={quote(payload.collection)}"
+            if for_share:
+                verified_source["url"] = f"{verified_source['url']}&content_sha256={current_hash}"
             sources.append(verified_source)
         return selected, {
             "question": payload.question,
@@ -1746,6 +1749,128 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             headers={"Content-Disposition": 'attachment; filename="answer.docx"'},
         )
+
+    def answer_share_response(share: dict[str, object], http_request: Request) -> dict[str, object]:
+        token = str(share["token"])
+        base_url = str(http_request.base_url).rstrip("/")
+        return {
+            **share,
+            "url": f"{base_url}/s/{quote(token, safe='')}",
+            "download_url": f"{base_url}/s/{quote(token, safe='')}/download",
+        }
+
+    def matching_answer_share(
+        selected: Collection,
+        session: dict[str, object],
+        source_fields: tuple[str, ...] = (
+            "id", "citation_number", "title", "location", "excerpt", "page", "region"
+        ),
+    ) -> dict[str, object] | None:
+        from rag_workbench.answer_share import list_shares
+
+        def source_identity(source: dict[str, object]) -> tuple[object, ...]:
+            return tuple(source.get(field) for field in source_fields)
+
+        expected_sources = [
+            source_identity(source)
+            for source in session["sources"]
+        ]
+        for share in list_shares(selected):
+            if share.get("revoked_at"):
+                continue
+            if (
+                share.get("question") == session["question"]
+                and share.get("answer") == session["answer"]
+                and share.get("mode") == session["mode"]
+                and [source_identity(source) for source in share["sources"]]
+                == expected_sources
+                and all(
+                    "content_sha256" not in source
+                    or source["content_sha256"] == published_source.get("content_sha256")
+                    for source, published_source in zip(session["sources"], share["sources"])
+                )
+            ):
+                return share
+        return None
+
+    @app.post("/api/answer-shares/preview")
+    def preview_answer_share(
+        payload: AnswerExportRequest, http_request: Request
+    ) -> dict[str, str]:
+        from rag_workbench.answer_share import render_share_html
+
+        _selected, session, base_url = verified_answer_export(payload, http_request, for_share=True)
+        try:
+            page = render_share_html(session, base_url=base_url, preview=True)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return {"html": page}
+
+    @app.post("/api/answer-shares/status")
+    def answer_share_status(
+        payload: AnswerExportRequest, http_request: Request
+    ) -> dict[str, object]:
+        selected = get_collection(payload.collection)
+        share = matching_answer_share(
+            selected,
+            payload.model_dump(),
+            source_fields=("id", "citation_number", "title", "location"),
+        )
+        return {"share": answer_share_response(share, http_request) if share else None}
+
+    @app.post("/api/answer-shares")
+    def create_answer_share(
+        payload: AnswerExportRequest, http_request: Request
+    ) -> dict[str, object]:
+        from rag_workbench.answer_share import create_share
+
+        selected, session, base_url = verified_answer_export(payload, http_request, for_share=True)
+        share = matching_answer_share(selected, session)
+        if share is None:
+            try:
+                share = create_share(selected, session, base_url=base_url)
+            except ValueError as error:
+                raise HTTPException(status_code=400, detail=str(error)) from error
+        return {"share": answer_share_response(share, http_request)}
+
+    def answer_share_html(token: str) -> str:
+        from rag_workbench.answer_share import get_share, render_share_html
+
+        share = get_share(collection, token)
+        if share is None:
+            raise HTTPException(status_code=404, detail="分享页面不存在或已撤销。")
+        session = {key: share[key] for key in ("question", "collection", "answer", "mode", "sources")}
+        try:
+            return render_share_html(session)
+        except ValueError as error:
+            raise HTTPException(status_code=500, detail="分享页面无法生成。") from error
+
+    @app.get("/s/{token}", response_class=HTMLResponse, include_in_schema=False)
+    def open_answer_share(token: str) -> HTMLResponse:
+        return HTMLResponse(answer_share_html(token), headers={"Cache-Control": "no-store"})
+
+    @app.get("/s/{token}/download", include_in_schema=False)
+    def download_answer_share(token: str) -> Response:
+        return Response(
+            content=answer_share_html(token),
+            media_type="text/html",
+            headers={
+                "Content-Disposition": f'attachment; filename="answer-share-{token}.html"',
+                "Cache-Control": "no-store",
+            },
+        )
+
+    @app.delete("/api/answer-shares/{token}")
+    def revoke_answer_share(
+        token: str,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, str]:
+        from rag_workbench.answer_share import revoke_share
+
+        selected = get_collection(name)
+        if not revoke_share(selected, token):
+            raise HTTPException(status_code=404, detail="找不到此分享页面。")
+        return {"deleted": token}
 
     @app.get("/api/answer-bookmarks")
     def answer_bookmarks(
@@ -2427,10 +2552,23 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         )
 
     @app.get("/source/{passage_id}", response_class=HTMLResponse, include_in_schema=False)
-    def source(passage_id: int, name: str = Query(default="default", alias="collection")) -> HTMLResponse:
+    def source(
+        passage_id: int,
+        name: str = Query(default="default", alias="collection"),
+        content_sha256: str | None = None,
+    ) -> HTMLResponse:
         passage = get_collection(name).passage(passage_id)
         if passage is None:
             raise HTTPException(status_code=404, detail="找不到原文片段")
+        if content_sha256 is not None and content_sha256 != hashlib.sha256(
+            passage.content.encode("utf-8")
+        ).hexdigest():
+            return HTMLResponse(
+                '<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
+                '<title>原文已更新</title><h1>原文已更新</h1>'
+                '<p>请返回分享页查看生成时的引用快照。</p></html>',
+                status_code=410,
+            )
         title = html.escape(passage.title)
         location = html.escape(passage.location)
         body = html.escape(passage.content)

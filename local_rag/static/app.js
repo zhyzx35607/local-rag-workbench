@@ -432,6 +432,133 @@ function updateChatPinToggle(button, answer) {
   button.setAttribute('aria-pressed', String(Boolean(pin)));
 }
 
+function createAnswerShareControls(answer) {
+  const row = node('div', 'answer-export-row answer-share-row');
+  const previewButton = node('button', 'button button-outline answer-share-preview-button', '预览分享页');
+  const createButton = node('button', 'button button-outline answer-share-create-button', '生成分享页');
+  const openButton = node('a', 'button button-outline answer-share-open-button', '打开分享页');
+  const downloadButton = node('a', 'button button-outline answer-share-download-button', '保存 HTML');
+  const revokeButton = node('button', 'button button-outline answer-share-revoke-button', '撤销分享');
+  const feedback = node('span', 'answer-export-feedback answer-share-feedback');
+  feedback.setAttribute('role', 'status');
+  openButton.target = '_blank';
+  openButton.rel = 'noopener';
+  downloadButton.setAttribute('download', '');
+  for (const action of [previewButton, createButton, revokeButton]) {
+    action.type = 'button';
+  }
+
+  let share = null;
+  let busy = false;
+  function renderShareState() {
+    const hasShare = Boolean(share);
+    previewButton.hidden = hasShare;
+    createButton.hidden = hasShare;
+    openButton.hidden = !hasShare;
+    downloadButton.hidden = !hasShare;
+    revokeButton.hidden = !hasShare;
+    if (share) {
+      openButton.href = share.url;
+      downloadButton.href = share.download_url;
+    } else {
+      openButton.removeAttribute('href');
+      downloadButton.removeAttribute('href');
+    }
+  }
+  function setBusy(value) {
+    busy = value;
+    previewButton.disabled = value;
+    createButton.disabled = value;
+    revokeButton.disabled = value;
+  }
+  async function runAction(action) {
+    if (busy || !row.isConnected) return;
+    setBusy(true);
+    feedback.textContent = '';
+    delete feedback.dataset.kind;
+    try {
+      await action();
+    } catch (error) {
+      feedback.textContent = error.message;
+      feedback.dataset.kind = 'error';
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  previewButton.addEventListener('click', () => {
+    if (busy) return;
+    const previewWindow = window.open('about:blank', '_blank');
+    if (!previewWindow) {
+      feedback.textContent = '浏览器阻止了新窗口，请允许此工作台打开页面后重试。';
+      feedback.dataset.kind = 'error';
+      return;
+    }
+    previewWindow.opener = null;
+    void runAction(async () => {
+      try {
+        const result = await request('/api/answer-shares/preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(answer),
+        });
+        if (previewWindow.closed) return;
+        previewWindow.document.open();
+        previewWindow.document.write(result.html);
+        previewWindow.document.close();
+        feedback.textContent = '已打开分享页预览。';
+      } catch (error) {
+        previewWindow.close();
+        throw error;
+      }
+    });
+  });
+
+  createButton.addEventListener('click', () => {
+    void runAction(async () => {
+      const result = await request('/api/answer-shares', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(answer),
+      });
+      share = result.share;
+      renderShareState();
+      feedback.textContent = '分享页已生成，可打开链接或保存独立 HTML。';
+    });
+  });
+
+  revokeButton.addEventListener('click', () => {
+    void runAction(async () => {
+      await request(`/api/answer-shares/${encodeURIComponent(share.token)}?collection=${encodeURIComponent(answer.collection)}`, {
+        method: 'DELETE',
+      });
+      share = null;
+      renderShareState();
+      feedback.textContent = '分享页已撤销。';
+    });
+  });
+
+  row.append(previewButton, createButton, openButton, downloadButton, revokeButton, feedback);
+  renderShareState();
+  setBusy(true);
+  void request('/api/answer-shares/status', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(answer),
+  }).then((result) => {
+    if (!row.isConnected) return;
+    share = result.share;
+    renderShareState();
+  }).catch((error) => {
+    if (!row.isConnected) return;
+    feedback.textContent = error.message;
+    feedback.dataset.kind = 'error';
+  }).finally(() => {
+    setBusy(false);
+  });
+  return row;
+}
+
 function renderChatPinsHomeList() {
   if (!chatPins.length) {
     const empty = node('p', 'chat-pins-empty', chatPinsLoaded
@@ -492,6 +619,13 @@ function renderChatPinDetail(pin) {
   } else {
     article.append(node('p', 'chat-pin-no-sources', '此回答没有保存引用来源。'));
   }
+  article.append(createAnswerShareControls({
+    question: pin.question,
+    answer: pin.answer,
+    collection: pin.collection || currentCollection,
+    mode: pin.mode || '',
+    sources,
+  }));
   elements.chatPinDetail.replaceChildren(article);
   elements.chatPinDetail.hidden = false;
 }
@@ -3018,6 +3152,7 @@ elements.askForm.addEventListener('submit', async (event) => {
     });
     exportRow.append(markdownButton, docxButton, chatPinButton, bookmarkButton, addToFaqBookButton, chatPinFeedback, bookmarkFeedback, addToFaqBookFeedback, markdownFeedback, docxFeedback);
     content.append(exportRow);
+    if (answer.answer?.trim()) content.append(createAnswerShareControls(answerForExport));
     elements.answerArea.replaceChildren(content);
     window.dispatchEvent(new CustomEvent('answerready', {
       detail: {

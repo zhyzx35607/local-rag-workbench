@@ -120,6 +120,15 @@ function renderBookmarkCard(bookmark, expanded = false) {
     sourceSection.append(sourceList);
     detail.append(sourceSection);
   }
+  if (expanded) {
+    detail.append(createAnswerShareControls({
+      question: bookmark.question,
+      answer: bookmark.answer,
+      collection: bookmark.collection || bookmarkCollection,
+      mode: bookmark.mode || '',
+      sources: bookmark.sources || [],
+    }));
+  }
   card.append(detail);
 
   const actions = bookmarkNode('div', 'answer-bookmark-actions');

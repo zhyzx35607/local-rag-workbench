@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import mimetypes
 import re
 from collections.abc import Callable, Iterator
@@ -81,8 +82,19 @@ def create_audio_router(get_collection: Callable[[str], Collection]) -> APIRoute
     def audio_reader(
         passage_id: int,
         name: str = Query(default="default", alias="collection"),
+        content_sha256: str | None = None,
     ) -> HTMLResponse:
-        audio_source(selected_collection(name), passage_id)
+        _, segments = audio_source(selected_collection(name), passage_id)
+        current = next(segment for segment in segments if segment["id"] == passage_id)
+        if content_sha256 is not None and content_sha256 != hashlib.sha256(
+            str(current["text"]).encode("utf-8")
+        ).hexdigest():
+            return HTMLResponse(
+                '<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
+                '<title>原文已更新</title><h1>原文已更新</h1>'
+                '<p>请返回分享页查看生成时的引用快照。</p></html>',
+                status_code=410,
+            )
         reader_file = STATIC_DIR / "audio-reader.html"
         return HTMLResponse(reader_file.read_text(encoding="utf-8"))
 

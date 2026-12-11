@@ -96,3 +96,5 @@ jobs:
         run: uv run --no-sync local-rag --help
       - name: 检查批量答案命令
         run: uv run --no-sync batch-answers --help
+      - name: 验收带引用的回答分享页
+        run: uv run --no-sync python scripts/smoke_answer_share.py
