@@ -1041,7 +1041,7 @@ function collectionChanged() {
   window.dispatchEvent(new CustomEvent('collectionchange', { detail: { collection: currentCollection } }));
 }
 
-function setWorkspaceView(view) {
+function setWorkspaceView(view, detail = {}) {
   const showFaq = view === 'faq';
   const showFaqBooks = view === 'faq-books';
   const showBatch = view === 'batch';
@@ -1095,7 +1095,7 @@ function setWorkspaceView(view) {
     document.querySelector('#page-title').textContent = '重新打开收藏的回答和来源。';
     document.querySelector('.welcome-row .eyebrow').textContent = '问答笔记';
     document.querySelector('.welcome-copy').textContent = '按问题或关键词搜索已保存的回答，并从引用继续阅读原文。';
-    window.dispatchEvent(new Event('answerbookmarksopen'));
+    window.dispatchEvent(new CustomEvent('answerbookmarksopen', { detail }));
   } else if (showKnowledgeBaseCompare) {
     document.querySelector('#page-title').textContent = '并排比较各知识库的回答。';
     document.querySelector('.welcome-row .eyebrow').textContent = '知识库对比';
@@ -2858,6 +2858,10 @@ elements.askForm.addEventListener('submit', async (event) => {
     addToFaqBookButton.type = 'button';
     const bookmarkButton = node('button', 'button button-outline answer-bookmark-button', '收藏为笔记');
     bookmarkButton.type = 'button';
+    bookmarkButton.disabled = !answer.answer?.trim() || !sources.length;
+    bookmarkButton.title = bookmarkButton.disabled
+      ? '有回答和引用来源后即可收藏'
+      : '保存当前问题、完整回答和全部引用来源';
     const chatPinButton = node('button', 'button button-outline answer-export-button', '收藏问答');
     chatPinButton.id = 'chat-pin-toggle-button';
     chatPinButton.type = 'button';
@@ -2871,6 +2875,7 @@ elements.askForm.addEventListener('submit', async (event) => {
     const bookmarkFeedback = node('span', 'answer-export-feedback answer-bookmark-feedback');
     bookmarkFeedback.setAttribute('role', 'status');
     bookmarkButton.addEventListener('click', () => {
+      if (currentAnswerForExport !== answerForExport || currentCollection !== collection || bookmarkButton.disabled) return;
       window.dispatchEvent(new CustomEvent('answerbookmarkadd', {
         detail: {
           question, answer: answer.answer || '', mode: answer.mode, sources, collection,
@@ -3121,6 +3126,14 @@ elements.showFaqBooksView.addEventListener('click', () => setWorkspaceView('faq-
 elements.showGlossariesView.addEventListener('click', () => setWorkspaceView('glossaries'));
 elements.showAnnotationsView.addEventListener('click', () => setWorkspaceView('annotations'));
 elements.showAnswerBookmarksView.addEventListener('click', () => setWorkspaceView('answer-bookmarks'));
+window.addEventListener('answerbookmarkview', (event) => {
+  const { collection, bookmarkId } = event.detail;
+  if (collection !== currentCollection) {
+    elements.collectionSelect.value = collection;
+    elements.collectionSelect.dispatchEvent(new Event('change'));
+  }
+  setWorkspaceView('answer-bookmarks', { bookmarkId });
+});
 elements.showTablesView.addEventListener('click', () => setWorkspaceView('tables'));
 elements.showStudyCardsView.addEventListener('click', () => setWorkspaceView('study-cards'));
 elements.showBatchAnswersView.addEventListener('click', () => {

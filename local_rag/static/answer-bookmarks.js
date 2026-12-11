@@ -9,6 +9,7 @@ const bookmarkElements = {
 let bookmarkCollection = new URLSearchParams(window.location.search).get('collection')
   || localStorage.getItem('local-rag-current-collection') || 'default';
 let bookmarkRequestVersion = 0;
+let pendingOpenBookmarkId = null;
 
 function bookmarkNode(tag, className, text) {
   const element = document.createElement(tag);
@@ -43,6 +44,8 @@ function bookmarkSourceLink(source, collection) {
       url.searchParams.set('collection', collection);
     }
     link.href = `${url.pathname}${url.search}${url.hash}`;
+    link.target = '_blank';
+    link.rel = 'noopener';
   } else {
     link.href = '#';
     link.setAttribute('aria-disabled', 'true');
@@ -65,7 +68,7 @@ function renderBookmarkCard(bookmark) {
   const title = bookmarkNode('h3', '', bookmark.question);
   const topic = bookmarkNode('span', 'answer-bookmark-topic', bookmark.topic || '未分类');
   heading.append(title, topic);
-  card.append(heading, bookmarkNode('p', 'answer-bookmark-answer', bookmark.answer));
+  card.append(heading);
 
   const timestamp = bookmark.created_at;
   if (timestamp) {
@@ -74,10 +77,10 @@ function renderBookmarkCard(bookmark) {
     card.append(bookmarkNode('p', 'answer-bookmark-meta', `知识库：${bookmark.collection || bookmarkCollection} · 收藏时间：${label}`));
   }
 
-  if (bookmark.note) {
-    card.append(bookmarkNode('div', 'answer-bookmark-note', bookmark.note));
-  }
-
+  const detail = bookmarkNode('div', 'answer-bookmark-detail');
+  detail.hidden = true;
+  detail.append(bookmarkNode('p', 'answer-bookmark-answer', bookmark.answer));
+  if (bookmark.note) detail.append(bookmarkNode('div', 'answer-bookmark-note', bookmark.note));
   if (bookmark.sources?.length) {
     const sourceSection = bookmarkNode('div', 'answer-bookmark-sources');
     sourceSection.append(bookmarkNode('h4', '', '原文引用'));
@@ -89,17 +92,26 @@ function renderBookmarkCard(bookmark) {
       sourceList.append(item);
     });
     sourceSection.append(sourceList);
-    card.append(sourceSection);
+    detail.append(sourceSection);
   }
+  card.append(detail);
 
   const actions = bookmarkNode('div', 'answer-bookmark-actions');
+  const openButton = bookmarkNode('button', 'button button-outline answer-bookmark-open-button', '打开回答');
+  openButton.type = 'button';
+  openButton.setAttribute('aria-expanded', 'false');
+  openButton.addEventListener('click', () => {
+    detail.hidden = !detail.hidden;
+    openButton.textContent = detail.hidden ? '打开回答' : '收起回答';
+    openButton.setAttribute('aria-expanded', String(!detail.hidden));
+  });
   const editButton = bookmarkNode('button', 'text-button answer-bookmark-edit-button', '编辑');
   editButton.type = 'button';
   const exportButton = bookmarkNode('button', 'button button-outline answer-bookmark-export-button', '导出 Markdown');
   exportButton.type = 'button';
   const deleteButton = bookmarkNode('button', 'text-button answer-bookmark-delete-button', '删除');
   deleteButton.type = 'button';
-  actions.append(editButton, exportButton, deleteButton);
+  actions.append(openButton, editButton, exportButton, deleteButton);
 
   const editor = bookmarkNode('form', 'answer-bookmark-editor');
   editor.hidden = true;
@@ -215,6 +227,15 @@ async function refreshBookmarks() {
       return;
     }
     bookmarkElements.list.replaceChildren(...bookmarks.map(renderBookmarkCard));
+    if (pendingOpenBookmarkId !== null) {
+      const target = bookmarkElements.list.querySelector(`[data-bookmark-id="${pendingOpenBookmarkId}"]`);
+      pendingOpenBookmarkId = null;
+      if (target) {
+        const openButton = target.querySelector('.answer-bookmark-open-button');
+        openButton?.click();
+        target.scrollIntoView({ block: 'nearest' });
+      }
+    }
   } catch (error) {
     if (requestVersion === bookmarkRequestVersion) bookmarkElements.list.replaceChildren(bookmarkNode('p', 'answer-bookmarks-error', error.message));
   }
@@ -224,21 +245,34 @@ window.addEventListener('answerbookmarkadd', async (event) => {
   const { question, answer, mode, sources, collection, button, feedback } = event.detail;
   if (!sources?.length || button.disabled) return;
   button.disabled = true;
+  const idleLabel = button.textContent;
   feedback.textContent = '正在保存笔记…';
+  let saved = false;
   try {
     const payload = await bookmarkRequest('/api/answer-bookmarks', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ question, answer, mode, sources, collection, topic: '', note: '' }),
     });
-    feedback.textContent = '已收藏为笔记';
+    saved = true;
+    button.textContent = '已收藏为笔记';
+    feedback.replaceChildren(document.createTextNode('已收藏为笔记 '));
+    const viewButton = bookmarkNode('button', 'text-button answer-bookmark-view-button', '查看笔记');
+    viewButton.type = 'button';
+    viewButton.addEventListener('click', () => {
+      window.dispatchEvent(new CustomEvent('answerbookmarkview', {
+        detail: { collection, bookmarkId: payload.bookmark.id },
+      }));
+    });
+    feedback.append(viewButton);
     if (collection === bookmarkCollection) await refreshBookmarks();
     return payload.bookmark;
   } catch (error) {
+    button.textContent = idleLabel;
     feedback.textContent = error.message;
     feedback.dataset.kind = 'error';
   } finally {
-    button.disabled = false;
+    if (!saved) button.disabled = false;
   }
 });
 
@@ -248,7 +282,14 @@ bookmarkElements.search?.addEventListener('input', () => {
   bookmarkElements.search._refreshTimer = window.setTimeout(refreshBookmarks, 220);
 });
 bookmarkElements.refresh?.addEventListener('click', refreshBookmarks);
-window.addEventListener('answerbookmarksopen', refreshBookmarks);
+window.addEventListener('answerbookmarksopen', (event) => {
+  const bookmarkId = event.detail?.bookmarkId;
+  if (bookmarkId === undefined || bookmarkId === null) return refreshBookmarks();
+  pendingOpenBookmarkId = String(bookmarkId);
+  bookmarkElements.search.value = '';
+  bookmarkElements.topicFilter.value = '';
+  refreshBookmarks();
+});
 window.addEventListener('collectionchange', (event) => {
   bookmarkCollection = event.detail?.collection || bookmarkCollection;
   showBookmarkFeedback('');

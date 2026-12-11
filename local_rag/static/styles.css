@@ -311,6 +311,9 @@ button { cursor: pointer; }
 .answer-bookmark-delete-button { color: #a74338; }
 .answer-bookmarks-feedback[data-kind="error"] { color: #a74338; }
 .answer-bookmarks-feedback { margin: 10px 0; color: var(--green); font-size: 11px; }
+.answer-bookmark-detail[hidden] { display: none; }
+.answer-bookmark-open-button { margin-right: auto; }
+.answer-bookmark-view-button { margin-left: 5px; color: var(--green); font-weight: 700; }
 @media (max-width: 640px) {
   .answer-bookmarks-panel { padding: 16px; }
   .answer-bookmark-editor { grid-template-columns: 1fr; }

@@ -118,13 +118,16 @@ def main() -> int:
                 page.locator(".answer-text").wait_for(state="visible", timeout=30_000)
                 answer = page.locator(".answer-text").inner_text()
                 assert "30 天内可申请退款" in answer, f"问答未使用预期原文：{answer}"
-                page.get_by_role("button", name="收藏为笔记", exact=True).click()
-                page.get_by_text("已收藏为笔记", exact=True).wait_for()
+                page.locator(".answer-bookmark-button").click()
+                saved_button = page.locator(".answer-bookmark-button").filter(has_text="已收藏为笔记")
+                saved_button.wait_for()
+                assert saved_button.is_disabled(), "已收藏的回答仍可重复点击收藏"
 
-                # 在收藏页整理主题和个人笔记，记录收藏时的完整回答。
-                page.locator("#show-answer-bookmarks-view").click()
+                # 从保存反馈直接打开对应回答，再整理主题和个人笔记。
+                page.get_by_role("button", name="查看笔记", exact=True).click()
                 card = page.locator(".answer-bookmark-card").filter(has_text=QUESTION)
                 card.wait_for(state="visible")
+                card.locator(".answer-bookmark-detail").wait_for(state="visible")
                 assert answer in card.locator(".answer-bookmark-answer").inner_text()
                 source_link = card.locator(".answer-bookmark-sources a").first
                 source_url = source_link.get_attribute("href")
@@ -139,6 +142,7 @@ def main() -> int:
                 page.locator("#answer-bookmarks-topic-filter").select_option(TOPIC)
                 card = page.locator(".answer-bookmark-card").filter(has_text=QUESTION)
                 card.wait_for(state="visible")
+                card.get_by_role("button", name="打开回答", exact=True).click()
                 assert card.locator("textarea").input_value() == NOTE
                 assert card.locator(".answer-bookmark-answer").inner_text() == answer
 
@@ -160,22 +164,25 @@ def main() -> int:
                 search.fill("退款")
                 card = page.locator(".answer-bookmark-card").filter(has_text=QUESTION)
                 card.wait_for(state="visible")
+                assert not card.locator(".answer-bookmark-detail").is_visible()
+                card.get_by_role("button", name="打开回答", exact=True).click()
+                card.locator(".answer-bookmark-detail").wait_for(state="visible")
                 assert card.locator(".answer-bookmark-answer").inner_text() == answer
                 assert card.locator(".answer-bookmark-note").inner_text() == NOTE
                 assert card.locator(".answer-bookmark-meta").inner_text() == metadata
 
                 # 搜索结果中的引用仍能打开真实资料的对应段落。
-                card.locator(".answer-bookmark-sources a").first.click()
-                page.wait_for_url("**/source/**")
-                assert SAMPLE.name in page.title()
-                assert page.locator(".source-transcript pre").inner_text() == EXPECTED_EXCERPT
-                assert page.locator(".source-location").is_visible()
-                assert parse_qs(urlparse(page.url).query).get("collection") == [COLLECTION]
-                page.go_back(wait_until="domcontentloaded")
-                page.locator("#show-answer-bookmarks-view").click()
-                page.locator("#answer-bookmarks-search").fill("退款")
-                card = page.locator(".answer-bookmark-card").filter(has_text=QUESTION)
-                card.wait_for(state="visible")
+                with page.expect_popup() as source_popup:
+                    card.locator(".answer-bookmark-sources a").first.click()
+                source_page = source_popup.value
+                source_page.wait_for_url("**/source/**")
+                assert SAMPLE.name in source_page.title()
+                assert source_page.locator(".source-transcript pre").inner_text() == EXPECTED_EXCERPT
+                assert source_page.locator(".source-location").is_visible()
+                assert parse_qs(urlparse(source_page.url).query).get("collection") == [COLLECTION]
+                source_page.close()
+                assert search.input_value() == "退款"
+                assert card.locator(".answer-bookmark-detail").is_visible()
 
                 # 导出保存的回答，确认笔记内容和可返回原文的链接。
                 with page.expect_download(timeout=15_000) as download_info:
