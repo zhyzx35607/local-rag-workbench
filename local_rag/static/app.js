@@ -249,6 +249,7 @@ let obsidianPreviewState = null;
 let obsidianRequestVersion = 0;
 let folderImportPreviewState = null;
 let folderImportRequestVersion = 0;
+let folderImportScanVersion = null;
 let folderImportBusy = false;
 
 const TABLE_PAGE_SIZE = 50;
@@ -337,6 +338,11 @@ function renderFolderImportPreview(preview) {
 
 function invalidateFolderImportPreview() {
   folderImportRequestVersion += 1;
+  if (folderImportScanVersion !== null) {
+    folderImportScanVersion = null;
+    const importKind = elements.importKind.value;
+    setButtonBusy(elements.importButton, false, importKind === 'audio' ? '导入录音' : importKind === 'folder' ? '扫描文件夹' : '导入文件');
+  }
   folderImportPreviewState = null;
   elements.folderImportPreview.hidden = true;
   elements.folderImportFiles.replaceChildren();
@@ -348,6 +354,7 @@ function invalidateFolderImportPreview() {
 async function previewServerFolder(path) {
   invalidateFolderImportPreview();
   const version = folderImportRequestVersion;
+  folderImportScanVersion = version;
   const collection = currentCollection;
   const ocr = elements.ocrEnabled.checked;
   elements.folderImportPreview.hidden = false;
@@ -368,8 +375,11 @@ async function previewServerFolder(path) {
     renderFolderImportPreview({ files: [], folder_name: path, summary: error.message, emptyMessage: '扫描未完成。' });
     elements.folderImportSummary.dataset.kind = 'error';
   } finally {
-    if (version === folderImportRequestVersion) {
+    if (folderImportScanVersion === version) {
+      folderImportScanVersion = null;
       setButtonBusy(elements.importButton, false, '扫描文件夹');
+    }
+    if (version === folderImportRequestVersion) {
       if (folderImportPreviewState) renderFolderImportPreview(folderImportPreviewState.preview);
     }
   }
