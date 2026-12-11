@@ -34,7 +34,6 @@ CASES = (
         "selection": "因质量问题退货，由商家承担退货运费；其他退货由购买人承担运费。",
         "question": "因质量问题退货时，退货运费由谁承担？",
         "expected": "商家承担退货运费",
-        "compare_enabled": True,
     },
 )
 
@@ -148,12 +147,13 @@ def ask_about_selection(page: Page, base_url: str, case: dict[str, str]) -> None
     inline_quote = reader.locator(".inline-ask-quote")
     inline_quote.wait_for(state="visible")
     assert inline_quote.inner_text() == case["selection"]
-    if case.get("compare_enabled"):
-        reader.locator("#knowledge-base-compare-enabled").check()
-        reader.locator("#ask-button").locator("span").filter(has_text="针对选中内容提问").wait_for(state="visible")
-        assert reader.locator("#ask-button").inner_text().startswith("针对选中内容提问")
     reader.locator("#question").fill(case["question"])
-    reader.locator("#ask-button").click()
+    with reader.expect_response("**/api/ask") as response_info:
+        reader.locator("#ask-button").click()
+    response = response_info.value
+    assert response.ok, f"选段提问返回 {response.status}：{response.text()}"
+    payload = response.json()
+    assert payload.get("selection", {}).get("text") == case["selection"], payload
 
     quote = reader.locator("#answer-area .answer-selection-quote")
     quote.wait_for(state="visible", timeout=30_000)

@@ -564,6 +564,17 @@ function askButtonLabel() {
   return elements.knowledgeBaseCompareEnabled.checked ? '比较回答' : '提问';
 }
 
+function clearInlineSelection() {
+  inlineSelection = null;
+  inlineHistory = [];
+  const url = new URL(window.location.href);
+  for (const key of ['inline_ask', 'selected_text', 'selected_passage_id', 'source_url']) {
+    url.searchParams.delete(key);
+  }
+  window.history.replaceState(null, '', url);
+  renderInlineSelection();
+}
+
 function renderInlineSelection() {
   const existing = document.querySelector('#inline-ask-selection');
   if (!inlineSelection) {
@@ -580,15 +591,7 @@ function renderInlineSelection() {
   );
   const clear = node('button', 'button button-outline inline-ask-clear', '清除选段');
   clear.type = 'button';
-  clear.addEventListener('click', () => {
-    inlineSelection = null;
-    for (const key of ['selected_text', 'selected_passage_id', 'source_url']) {
-      inlineAskParameters.delete(key);
-    }
-    const query = inlineAskParameters.toString();
-    window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
-    renderInlineSelection();
-  });
+  clear.addEventListener('click', clearInlineSelection);
   panel.append(clear);
   elements.askForm.prepend(panel);
   if (!elements.askButton.disabled) setButtonBusy(elements.askButton, false, askButtonLabel());
@@ -651,6 +654,7 @@ function updateKnowledgeBaseCompareMode() {
   const wasEnabled = !elements.knowledgeBaseComparePicker.hidden;
   elements.knowledgeBaseComparePicker.hidden = !enabled;
   elements.askEvidenceFilters.hidden = enabled;
+  if (enabled && inlineSelection) clearInlineSelection();
   if (enabled === wasEnabled) return;
   askRequestVersion += 1;
   currentAnswerForExport = null;
@@ -3277,7 +3281,7 @@ elements.askForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const question = elements.question.value.trim();
   if (!question) return;
-  const compareKnowledgeBases = !inlineSelection && elements.knowledgeBaseCompareEnabled.checked;
+  const compareKnowledgeBases = elements.knowledgeBaseCompareEnabled.checked;
   const collections = [...selectedKnowledgeBases];
   if (compareKnowledgeBases && collections.length < 2) {
     elements.answerArea.replaceChildren(node('p', 'answer-error', '请选择至少两个知识库。'));

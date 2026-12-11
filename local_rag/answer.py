@@ -71,7 +71,7 @@ def _extractive_answer(
         if len(chosen) >= 3:
             break
     answer = " ".join(dict.fromkeys(chosen))
-    return answer or "I couldn't find a passage that answers this question. Try a broader search."
+    return answer or "未能从检索资料中找到答案，请调整问题或查看下方原文。"
 
 
 def _chat_completion(config: GenerationConfig, messages: list[dict[str, str]]) -> str:
@@ -210,7 +210,7 @@ def answer_question(
         sources.append(source)
     if not context_passages:
         return {
-            "answer": "I couldn't find a matching passage. Import documents or try different words.",
+            "answer": "该知识库未找到匹配资料，请导入资料或调整问题及筛选条件。",
             "mode": "extractive",
             "sources": [],
         }
@@ -247,7 +247,7 @@ def answer_question(
                 ),
                 "mode": "extractive",
                 "sources": sources,
-                "notice": f"Generation failed, so this is an extractive answer. {error}",
+                "notice": f"模型生成失败，已根据检索原文提取回答。{error}",
             }
     return {
         "answer": _extractive_answer(

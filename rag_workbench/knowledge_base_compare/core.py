@@ -56,8 +56,6 @@ def compare_knowledge_bases(
         results = []
         for name, future in zip(names, pending):
             answer = future.result()
-            if not answer["sources"]:
-                answer["answer"] = "该知识库未找到匹配资料，请导入资料或调整问题及筛选条件。"
             if "notice" in answer:
                 answer["notice"] = "生成模型暂时不可用，已根据检索原文提取回答。"
             results.append({"collection": name, **answer})

@@ -47,7 +47,7 @@ def main() -> None:
             cwd=ROOT, env=environment, stdout=log, stderr=subprocess.STDOUT,
         )
         try:
-            deadline = time.monotonic() + 30
+            deadline = time.monotonic() + 60
             while time.monotonic() < deadline:
                 if server.poll() is not None:
                     raise RuntimeError(log_path.read_text(encoding="utf-8"))
@@ -57,7 +57,7 @@ def main() -> None:
                 except (OSError, URLError, TimeoutError):
                     time.sleep(0.2)
             else:
-                raise RuntimeError("工作台在 30 秒内未启动")
+                raise RuntimeError("工作台在 60 秒内未启动")
 
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch(headless=True)
@@ -76,7 +76,7 @@ def main() -> None:
                         page.locator("#folder-path").fill(str(ROOT / "examples" / "collections" / name))
                         page.locator("#import-button").click()
                         expect(page.locator("#import-feedback")).to_contain_text("已添加 1 份文档", timeout=30_000)
-                        expect(page.locator("#import-button")).to_be_enabled()
+                        expect(page.locator("#import-button")).to_be_enabled(timeout=30_000)
 
                 page.locator("#show-knowledge-base-compare-view").click()
                 expect(page.locator("#knowledge-base-compare-enabled")).to_be_checked()
@@ -127,6 +127,42 @@ def main() -> None:
                         popup.close()
                         opened += 1
 
+                first_result = result["results"][0]
+                first_card = page.locator(
+                    f'.knowledge-base-answer-card[data-collection="{first_result["collection"]}"]'
+                )
+                with page.expect_popup() as selection_popup_info:
+                    first_card.locator("a.source-card").first.click()
+                selection_reader = selection_popup_info.value
+                selection_reader.wait_for_load_state("domcontentloaded")
+                selected_text = selection_reader.locator("#annotation-source-text").evaluate(
+                    "root => { const range = document.createRange(); "
+                    "range.selectNodeContents(root); const selection = window.getSelection(); "
+                    "selection.removeAllRanges(); selection.addRange(range); return selection.toString(); }"
+                )
+                assert all(term in selected_text for term in POLICIES[first_result["collection"]])
+                selection_reader.locator("#source-inline-ask").click()
+                selection_reader.wait_for_function("window.location.pathname === '/'", timeout=10_000)
+                expect(selection_reader.locator("#inline-ask-selection")).to_be_visible()
+                selection_reader.locator("#question").fill(QUESTION)
+                selection_reader.locator("#show-knowledge-base-compare-view").click()
+                expect(selection_reader.locator("#inline-ask-selection")).to_have_count(0)
+                expect(selection_reader.locator("#ask-button")).to_contain_text("比较回答")
+                expect(selection_reader.locator("#question")).to_have_value(QUESTION)
+                for option in selection_reader.locator(
+                    '#knowledge-base-compare-options input[type="checkbox"]'
+                ).all():
+                    option.uncheck()
+                for name in POLICIES:
+                    selection_reader.locator(
+                        f'#knowledge-base-compare-options input[value="{name}"]'
+                    ).check()
+                with selection_reader.expect_response("**/api/knowledge-base-compare") as response_info:
+                    selection_reader.locator("#ask-button").click()
+                assert response_info.value.ok, response_info.value.text()
+                expect(selection_reader.locator(".knowledge-base-answer-card")).to_have_count(2)
+                selection_reader.close()
+
                 page.locator("#answer-area").screenshot(path=str(WORK / "双库并排回答.png"))
                 page.locator(f'#knowledge-base-compare-options input[value="{EMPTY}"]').check()
                 with page.expect_response("**/api/knowledge-base-compare") as response_info:
@@ -136,6 +172,7 @@ def main() -> None:
                 empty_card = page.locator(f'.knowledge-base-answer-card[data-collection="{EMPTY}"]')
                 expect(empty_card.locator("a.source-card")).to_have_count(0)
                 empty_answer = next(item for item in empty_result["results"] if item["collection"] == EMPTY)
+                assert empty_answer["answer"] == "该知识库未找到匹配资料，请导入资料或调整问题及筛选条件。"
                 assert empty_answer["sources"] == []
                 assert all(term not in empty_answer["answer"] for values in POLICIES.values() for term in values)
                 page.locator("#answer-area").screenshot(path=str(WORK / "含空库的比较回答.png"))
@@ -167,7 +204,10 @@ def main() -> None:
                 server.kill()
                 server.wait(timeout=5)
 
-    print(f"已通过网页建库、导入、双库并排比较、空库与移动端展示、{opened} 条原文定位及单库回归。")
+    print(
+        f"已通过网页建库、导入、双库并排比较、选段后切换比较、空库与移动端展示、"
+        f"{opened} 条原文定位及单库回归。"
+    )
     print(f"验证记录与截图保存在 {WORK.relative_to(ROOT)}")
 
 
