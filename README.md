@@ -189,11 +189,29 @@ uv run python scripts/smoke_offline_knowledge_bundle.py
 
 ## 导出和导入知识库资料档案
 
-资料档案用于备份或迁移原始资料及其来源信息。它与上面的离线知识库包用途不同：资料档案保留原文件和可读元数据，导入后会将资料加入所选知识库并建立可检索索引。
+资料档案将一个知识库的原始资料和来源信息打包为 ZIP，适合长期备份或迁移到另一台机器。导入时会把原文件加入所选知识库并重新建立检索索引，保留文档标题、来源地址和原始导入时间。
 
-先在网页工作台选择要备份的知识库，在“资料档案（ZIP）”区域点击“导出资料档案”，再下载生成的 ZIP 文件。档案包含原始文件以及文档标题、来源地址和导入时间等信息。
+先用仓库附带的真实退款资料准备一个知识库并启动工作台。
 
-在当前或另一台机器启动工作台后，先选择要接收资料的知识库，再点击“导入资料档案”并选择 ZIP 文件。导入完成后，文档会出现在该知识库的文档列表中；可以照常检索，点击来源打开原文。档案本身可保存在本地用于长期备份，也可复制到另一台运行本地资料问答工作台的设备上再导入。
+```sh
+uv run rag-workbench collection add archive-source examples/answer_export/退款须知.md
+uv run rag-workbench serve
+```
+
+1. 在浏览器打开 `http://127.0.0.1:8000`，将“当前知识库空间”切换到 `archive-source`。在文档列表上方的“资料档案（ZIP）”区域点击“导出资料档案”，保存下载的 ZIP。
+2. 在当前或另一台机器启动工作台，在“新建知识库空间”中输入 `archive-restored` 并点击“创建”，确认当前空间为 `archive-restored`。也可以选择已有知识库接收资料。
+3. 点击“选择 ZIP 档案”，选择刚下载的文件，再点击“导入资料档案”。完成提示出现后，在文档列表中确认“退款须知.md”已恢复。
+4. 在“搜索原文片段”中搜索“未拆封商品自购买之日起”，打开命中结果的来源链接，核对“未拆封商品自购买之日起 30 天内可申请退款”的原文。文档列表中的来源链接也可用于继续阅读。
+
+ZIP 内的 `documents/` 保存原文件，`manifest.json` 是 UTF-8 可读清单，记录知识库名称、导出时间，以及每份文档的文件名、标题、格式、来源地址、导入时间、修改时间和附加元数据。可解压查看原资料和清单，也可将完整 ZIP 复制到另一台设备后导入。导入后生成的来源链接指向目标工作台中的原文位置。
+
+CSV、XLSX 原表格也会一起迁移，导入后可在“表格”页面选择工作表、浏览数据并打开来源行。已完成转录的音频会连同原录音、转录文字和时间位置一起迁移，导入后可搜索转录内容，从命中结果的来源链接打开音频阅读页，定位并播放对应片段。
+
+运行以下冒烟脚本可启动真实应用，导出样例资料、导入新知识库、执行检索并打开命中的来源页。
+
+```sh
+uv run python scripts/smoke_knowledge_archive.py
+```
 
 ## 文档问答与检索
 
@@ -573,6 +591,7 @@ uv run python scripts/faq_workflow.py
 uv run python scripts/compare_walkthrough.py
 uv run python scripts/smoke_document_compare.py
 uv run python scripts/smoke_library_catalog.py
+uv run python scripts/smoke_knowledge_archive.py
 uv run python scripts/smoke_knowledge_base_compare.py
 uv run python scripts/smoke_source_compare.py
 uv run python scripts/smoke_comparison_matrices.py --retrieval-only

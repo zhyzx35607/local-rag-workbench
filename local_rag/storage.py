@@ -536,8 +536,8 @@ class Collection:
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
             rows = connection.execute(
-                """SELECT d.id, d.path, d.title, d.file_type, d.page_count, d.searchable_pages,
-                          d.ocr_pages, d.metadata_json,
+                """SELECT d.id, d.path, d.title, d.file_type, d.imported_at, d.modified_at,
+                          d.page_count, d.searchable_pages, d.ocr_pages, d.metadata_json,
                           COALESCE((SELECT json_group_array(tag) FROM (
                               SELECT tag FROM document_tags WHERE document_id=d.id ORDER BY tag COLLATE NOCASE
                           )), '[]') AS tags_json
@@ -551,7 +551,8 @@ class Collection:
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
             rows = connection.execute(
-                """SELECT d.id, d.path, d.title, d.file_type, d.imported_at, d.page_count, d.metadata_json,
+                """SELECT d.id, d.path, d.title, d.file_type, d.imported_at, d.modified_at,
+                          d.page_count, d.metadata_json,
                           d.searchable_pages, d.ocr_pages, p.id AS source_id,
                           p.content AS summary, p.location AS source_location,
                           COALESCE((SELECT json_group_array(tag) FROM (
@@ -679,30 +680,40 @@ class Collection:
         filename: str,
         file_format: str,
         metadata: dict[str, Any],
+        *,
+        imported_at: str | None = None,
+        replace_existing: bool = True,
     ) -> dict[str, Any]:
         """Register an uploaded table in this collection, replacing the same filename."""
         canonical_path = str(Path(path).expanduser().resolve())
         with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
             collection_id = self._collection_id(connection)
             existing = connection.execute(
                 """SELECT table_id, path FROM collection_tables
                    WHERE collection_id = ? AND filename = ? COLLATE NOCASE""",
                 (collection_id, filename),
             ).fetchone()
+            if existing and not replace_existing:
+                raise ValueError(f"知识库「{self.collection_name}」中已存在同名表格「{filename}」。")
             previous_path = existing["path"] if existing else None
             selected_id = existing["table_id"] if existing else table_id
             if existing:
                 connection.execute(
                     """UPDATE collection_tables SET path = ?, format = ?, metadata_json = ?,
-                       imported_at = CURRENT_TIMESTAMP WHERE table_id = ?""",
-                    (canonical_path, file_format, json.dumps(metadata), selected_id),
+                       imported_at = COALESCE(NULLIF(?, ''), CURRENT_TIMESTAMP)
+                       WHERE table_id = ?""",
+                    (canonical_path, file_format, json.dumps(metadata), imported_at, selected_id),
                 )
             else:
                 connection.execute(
                     """INSERT INTO collection_tables
-                       (table_id, collection_id, filename, format, path, metadata_json)
-                       VALUES (?, ?, ?, ?, ?, ?)""",
-                    (selected_id, collection_id, filename, file_format, canonical_path, json.dumps(metadata)),
+                       (table_id, collection_id, filename, format, path, metadata_json, imported_at)
+                       VALUES (?, ?, ?, ?, ?, ?, COALESCE(NULLIF(?, ''), CURRENT_TIMESTAMP))""",
+                    (
+                        selected_id, collection_id, filename, file_format,
+                        canonical_path, json.dumps(metadata), imported_at,
+                    ),
                 )
         return {"table_id": selected_id, "previous_path": previous_path, "path": canonical_path}
 
@@ -725,6 +736,7 @@ class Collection:
                 "path": row["path"],
                 "imported_at": row["imported_at"],
                 **metadata,
+                "metadata": metadata,
             })
         return tables
 
@@ -732,7 +744,7 @@ class Collection:
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
             row = connection.execute(
-                """SELECT table_id, collection_id, filename, format, path, metadata_json
+                """SELECT table_id, collection_id, filename, format, path, metadata_json, imported_at
                    FROM collection_tables WHERE collection_id = ? AND table_id = ?""",
                 (collection_id, table_id),
             ).fetchone()
@@ -742,7 +754,7 @@ class Collection:
         with self._connect() as connection:
             row = connection.execute(
                 """SELECT t.table_id, t.collection_id, c.name AS collection, t.filename,
-                          t.format, t.path, t.metadata_json
+                          t.format, t.path, t.metadata_json, t.imported_at
                    FROM collection_tables t JOIN collections c ON c.id = t.collection_id
                    WHERE t.table_id = ?""",
                 (table_id,),
@@ -770,8 +782,8 @@ class Collection:
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
             row = connection.execute(
-                """SELECT d.id, d.path, d.title, d.file_type, d.page_count, d.searchable_pages,
-                          d.ocr_pages, d.metadata_json,
+                """SELECT d.id, d.path, d.title, d.file_type, d.imported_at, d.modified_at,
+                          d.page_count, d.searchable_pages, d.ocr_pages, d.metadata_json,
                           COALESCE((SELECT json_group_array(tag) FROM (
                               SELECT tag FROM document_tags WHERE document_id=d.id ORDER BY tag COLLATE NOCASE
                           )), '[]') AS tags_json

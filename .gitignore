@@ -3,6 +3,7 @@ __pycache__/
 .pytest_cache/
 .tmp/
 .task-tmp/
+/.tasktmp/
 /.smoke-comparison-matrices-*/
 /.scanned-pdf-acceptance-*/
 .tmp-playwright/

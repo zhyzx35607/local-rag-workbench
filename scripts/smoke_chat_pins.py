@@ -227,8 +227,8 @@ def main() -> int:
                     card.locator(".chat-pin-open-button").click()
                 opened_answer.wait_for(state="visible")
                 assert answer in opened_answer.inner_text(), "返回收藏项后原回答不可用"
-                pin_toggle.click()
-                pin_toggle.filter(has_text="收藏问答").wait_for()
+                card.locator(".chat-pin-remove-button").click()
+                card.wait_for(state="detached")
                 assert home_pins.locator(".chat-pin-card").count() == 0, "取消收藏后首页仍显示收藏项"
                 opened_answer = page.locator("#chat-pin-open-answer")
                 opened_answer.wait_for(state="visible")

@@ -57,9 +57,11 @@ const elements = {
   offlineBundleFeedback: document.querySelector('#offline-bundle-feedback'),
   offlineBundlePreview: document.querySelector('#offline-bundle-preview'),
   knowledgeArchiveExportButton: document.querySelector('#knowledge-archive-export-button'),
+  knowledgeArchiveSelectButton: document.querySelector('#knowledge-archive-select-button'),
   knowledgeArchiveFile: document.querySelector('#knowledge-archive-file'),
   knowledgeArchiveImportButton: document.querySelector('#knowledge-archive-import-button'),
   knowledgeArchiveFeedback: document.querySelector('#knowledge-archive-feedback'),
+  knowledgeArchiveTarget: document.querySelector('#knowledge-archive-target'),
   refreshDocumentsButton: document.querySelector('#refresh-documents-button'),
   openVersionCompareButton: document.querySelector('#open-version-compare-button'),
   versionComparePicker: document.querySelector('#version-compare-picker'),
@@ -220,6 +222,8 @@ let versionOldDocumentId = null;
 let versionNewDocumentId = null;
 let versionComparisonBusy = false;
 let loadedDocuments = [];
+let knowledgeArchiveExportBusy = false;
+let knowledgeArchiveImportBusy = false;
 const selectedDocumentIdsForTags = new Set();
 let currentVersionComparison = null;
 let currentVersionComparisonMarkdown = '';
@@ -643,10 +647,14 @@ function renderTableList(tables) {
 }
 
 async function refreshTableList(preferredId = currentTableId) {
+  const collection = currentCollection;
+  const revision = collectionRevision;
   elements.tableList.replaceChildren(node('p', 'faq-muted', '正在加载表格…'));
-  const payload = await request(`${tablePath(currentCollection)}`);
+  const payload = await request(tablePath(collection));
+  if (collection !== currentCollection || revision !== collectionRevision) return;
   const tables = payload.tables || [];
   currentTables = tables;
+  updateKnowledgeArchiveAvailability();
   currentTable = tables.find((table) => table.table_id === preferredId) || null;
   currentTableId = currentTable?.table_id || null;
   renderTableList(tables);
@@ -997,10 +1005,9 @@ function collectionChanged({ restore = false } = {}) {
   loadedDocuments = [];
   elements.offlineBundlePreviewButton.disabled = true;
   elements.offlineBundleExportButton.disabled = true;
-  elements.knowledgeArchiveExportButton.disabled = true;
-  elements.knowledgeArchiveFile.value = '';
-  elements.knowledgeArchiveImportButton.disabled = true;
-  setKnowledgeArchiveFeedback('');
+  updateKnowledgeArchiveAvailability();
+  const archiveFile = elements.knowledgeArchiveFile.files?.[0];
+  setKnowledgeArchiveFeedback(archiveFile ? `已选择“${archiveFile.name}”，将导入“${currentCollection}”。` : '');
   elements.offlineBundleEntrypointLink.hidden = true;
   elements.offlineBundleArchiveLink.hidden = true;
   elements.offlineBundleEntrypointLink.removeAttribute('href');
@@ -1460,10 +1467,21 @@ function setKnowledgeArchiveFeedback(message, kind = '') {
   elements.knowledgeArchiveFeedback.dataset.kind = kind;
 }
 
+function updateKnowledgeArchiveAvailability() {
+  elements.knowledgeArchiveExportButton.disabled = knowledgeArchiveExportBusy
+    || (loadedDocuments.length === 0 && currentTables.length === 0);
+  elements.knowledgeArchiveImportButton.disabled = knowledgeArchiveImportBusy || !elements.knowledgeArchiveFile.files?.length;
+  elements.knowledgeArchiveSelectButton.disabled = knowledgeArchiveImportBusy;
+  elements.knowledgeArchiveFile.disabled = knowledgeArchiveImportBusy;
+  elements.knowledgeArchiveTarget.textContent = currentCollection;
+}
+
 async function exportKnowledgeArchive() {
+  if (knowledgeArchiveExportBusy) return;
   const collection = currentCollection;
-  elements.knowledgeArchiveExportButton.disabled = true;
-  setKnowledgeArchiveFeedback('正在生成资料档案…');
+  knowledgeArchiveExportBusy = true;
+  updateKnowledgeArchiveAvailability();
+  setKnowledgeArchiveFeedback(`正在生成“${collection}”的资料档案…`);
   try {
     const response = await fetch(`/api/collections/${encodeURIComponent(collection)}/archive`);
     if (!response.ok) {
@@ -1486,17 +1504,18 @@ async function exportKnowledgeArchive() {
   } catch (error) {
     setKnowledgeArchiveFeedback(error.message, 'error');
   } finally {
-    elements.knowledgeArchiveExportButton.disabled = loadedDocuments.length === 0;
+    knowledgeArchiveExportBusy = false;
+    updateKnowledgeArchiveAvailability();
   }
 }
 
 async function importKnowledgeArchive() {
   const file = elements.knowledgeArchiveFile.files?.[0];
-  if (!file) return;
+  if (!file || knowledgeArchiveImportBusy) return;
   const collection = currentCollection;
-  elements.knowledgeArchiveImportButton.disabled = true;
-  elements.knowledgeArchiveFile.disabled = true;
-  setKnowledgeArchiveFeedback(`正在导入 ${file.name}…`);
+  knowledgeArchiveImportBusy = true;
+  updateKnowledgeArchiveAvailability();
+  setKnowledgeArchiveFeedback(`正在将“${file.name}”导入“${collection}”…`);
   try {
     const payload = await request(`/api/collections/${encodeURIComponent(collection)}/archive`, {
       method: 'POST',
@@ -1504,16 +1523,17 @@ async function importKnowledgeArchive() {
       body: file,
     });
     if (collection === currentCollection) {
-      await Promise.all([refreshDocuments(), refreshStatus()]);
+      await Promise.all([refreshDocuments(), refreshStatus(), refreshTableList()]);
     }
-    const count = payload.document_count ?? payload.documents?.length;
-    setKnowledgeArchiveFeedback(`已导入资料档案${count === undefined ? '' : `，恢复 ${count} 份资料`}到“${collection}”。`);
+    const documentCount = payload.document_count ?? payload.documents?.length ?? 0;
+    const tableCount = payload.table_count ?? 0;
+    setKnowledgeArchiveFeedback(`已导入资料档案，恢复 ${documentCount} 份文档、${tableCount} 份表格到“${collection}”。`);
     elements.knowledgeArchiveFile.value = '';
   } catch (error) {
     setKnowledgeArchiveFeedback(error.message, 'error');
   } finally {
-    elements.knowledgeArchiveFile.disabled = false;
-    elements.knowledgeArchiveImportButton.disabled = !elements.knowledgeArchiveFile.files?.length;
+    knowledgeArchiveImportBusy = false;
+    updateKnowledgeArchiveAvailability();
   }
 }
 
@@ -1689,7 +1709,7 @@ function renderDocumentList(documents) {
   elements.exportDocumentCatalogButton.disabled = documents.length === 0;
   elements.offlineBundlePreviewButton.disabled = documents.length === 0;
   elements.offlineBundleExportButton.disabled = documents.length === 0;
-  elements.knowledgeArchiveExportButton.disabled = documents.length === 0;
+  updateKnowledgeArchiveAvailability();
   const availableIds = new Set(documents.map((document) => String(document.id)));
   selectedDocumentIdsForTags.forEach((id) => { if (!availableIds.has(id)) selectedDocumentIdsForTags.delete(id); });
   updateSelectedDocumentCount();
@@ -1885,9 +1905,13 @@ elements.offlineBundleExportButton.addEventListener('click', () => {
 elements.knowledgeArchiveExportButton.addEventListener('click', () => {
   void exportKnowledgeArchive();
 });
+elements.knowledgeArchiveSelectButton.addEventListener('click', () => {
+  elements.knowledgeArchiveFile.click();
+});
 elements.knowledgeArchiveFile.addEventListener('change', () => {
-  elements.knowledgeArchiveImportButton.disabled = !elements.knowledgeArchiveFile.files?.length;
-  setKnowledgeArchiveFeedback('');
+  updateKnowledgeArchiveAvailability();
+  const file = elements.knowledgeArchiveFile.files?.[0];
+  setKnowledgeArchiveFeedback(file ? `已选择“${file.name}”，将导入“${currentCollection}”。` : '');
 });
 elements.knowledgeArchiveImportButton.addEventListener('click', () => {
   void importKnowledgeArchive();
@@ -3206,6 +3230,7 @@ window.addEventListener('collectionchange', () => {
   currentTable = null;
   currentTableId = null;
   currentTables = [];
+  updateKnowledgeArchiveAvailability();
   currentTableSheet = null;
   currentTableOffset = 0;
   elements.tableControls.hidden = true;

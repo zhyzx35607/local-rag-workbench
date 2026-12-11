@@ -681,11 +681,13 @@
         <section class="offline-bundle-tools" aria-labelledby="knowledge-archive-title">
           <div class="offline-bundle-copy">
             <h3 id="knowledge-archive-title">资料档案（ZIP）</h3>
-            <p>导出当前知识库的原始资料和标题、来源地址、导入时间等信息；档案可导入到本机的其他知识库。</p>
+            <p>将当前知识库的原文件及标题、来源地址、导入时间打包，可复制到其他设备后重新导入。</p>
+            <p>导入目标 <strong id="knowledge-archive-target">正在加载…</strong></p>
           </div>
           <div class="offline-bundle-actions">
             <button id="knowledge-archive-export-button" class="button button-green" type="button" disabled>导出资料档案</button>
-            <label class="button button-outline" for="knowledge-archive-file">选择 ZIP 档案</label>
+            <button id="knowledge-archive-select-button" class="button button-outline" type="button">选择 ZIP 档案</button>
+            <label class="visually-hidden" for="knowledge-archive-file">资料档案 ZIP 文件</label>
             <input id="knowledge-archive-file" type="file" accept=".zip,application/zip" hidden>
             <button id="knowledge-archive-import-button" class="button button-outline" type="button" disabled>导入资料档案</button>
           </div>

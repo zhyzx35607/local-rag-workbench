@@ -9,9 +9,10 @@ import json
 import os
 import shutil
 import threading
+import zipfile
 from io import BytesIO
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -403,7 +404,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         if table is None:
             table = collection.table_record_by_id(table_id)
             if table is not None:
-                table = {"path": Path(table["path"]), "filename": table["filename"]}
+                table = {**table, "path": Path(table["path"])}
         if table is None:
             raise HTTPException(status_code=404, detail="找不到表格上传记录，请重新上传文件后继续。")
         return table
@@ -572,12 +573,19 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     @app.post("/api/collections/{name}/archive")
     async def import_knowledge_archive(name: str, request: Request) -> dict[str, object]:
+        from rag_workbench.audio_ingest import (
+            SUPPORTED_AUDIO_SUFFIXES,
+            TranscriptSegment,
+            persist_audio_segments,
+        )
         from rag_workbench.knowledge_archive_export import import_collection_archive
+        from rag_workbench.table_answers import inspect_table
 
         selected = get_collection(name)
         database_file.parent.mkdir(parents=True, exist_ok=True)
         uploaded_archive = database_file.parent / f".knowledge-archive-upload-{uuid4().hex}.zip"
         destination = knowledge_archive_directory(name) / uuid4().hex
+        completed = False
         try:
             total_bytes = 0
             with uploaded_archive.open("wb") as output:
@@ -590,17 +598,51 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             def import_and_index() -> dict[str, object]:
                 archive = import_collection_archive(uploaded_archive, destination)
                 indexed_paths: list[Path] = []
+                indexed_table_ids: list[str] = []
                 try:
                     for document in archive["documents"]:
                         path = Path(str(document["path"]))
-                        result = import_path(selected, path)
+                        indexed_paths.append(path)
+                        if path.suffix.lower() in SUPPORTED_AUDIO_SUFFIXES:
+                            audio_segments = document.get("audio_segments") or []
+                            if not audio_segments:
+                                raise ValueError(f"音频资料缺少可恢复的转录片段：{path.name}")
+                            segments = [
+                                TranscriptSegment(
+                                    text=str(segment["text"]),
+                                    start=float(segment["start"]),
+                                    end=float(segment["end"]),
+                                    index=int(segment["index"]),
+                                )
+                                for segment in audio_segments
+                            ]
+                            stat = path.stat()
+                            selected.add_document(
+                                str(path.resolve()),
+                                str(document["title"]),
+                                str(document["file_type"]),
+                                [
+                                    (str(segment["text"]), str(segment.get("location") or ""))
+                                    for segment in audio_segments
+                                ],
+                                modified_at=str(document.get("modified_at") or ""),
+                                mtime_ns=stat.st_mtime_ns,
+                                size=stat.st_size,
+                                checksum=hashlib.sha256(path.read_bytes()).hexdigest(),
+                            )
+                            persist_audio_segments(selected, path, segments)
+                            result = {"imported": 1, "unchanged": 0, "errors": []}
+                        else:
+                            result = import_path(selected, path, ocr=bool(document.get("ocr_pages")))
                         if result.get("errors") or int(result.get("imported", 0)) + int(result.get("unchanged", 0)) != 1:
                             detail = result.get("errors") or [{"error": "未能提取出可搜索的内容"}]
                             raise ValueError(f"导入原始资料失败：{detail[0]['error']}")
-                        indexed_paths.append(path)
                         metadata = dict(document.get("metadata") or {})
                         if document.get("source_url"):
                             metadata["source_url"] = document["source_url"]
+                        if document.get("source_path"):
+                            metadata["source_path"] = document["source_path"]
+                        metadata["original_filename"] = document["filename"]
                         selected.restore_archived_document_metadata(
                             path,
                             title=str(document["title"]),
@@ -609,25 +651,63 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                             modified_at=str(document.get("modified_at") or ""),
                             metadata=metadata,
                         )
+                    for table in archive.get("tables", []):
+                        path = Path(str(table["path"]))
+                        archived_metadata = dict(table.get("metadata") or {})
+                        archived_sheet = archived_metadata.get("sheet")
+                        try:
+                            preview = inspect_table(
+                                path,
+                                sheet=archived_sheet if isinstance(archived_sheet, str) and archived_sheet else None,
+                            )
+                        except (zipfile.BadZipFile, KeyError, SyntaxError) as error:
+                            raise ValueError("资料档案中的表格文件已损坏。") from error
+                        metadata = {
+                            **archived_metadata,
+                            "row_count": preview["row_count"],
+                            "sheets": preview["sheets"],
+                            "sheet": preview["sheet"],
+                            "columns": preview["columns"],
+                            "source_path": str(table.get("source_path") or archived_metadata.get("source_path") or ""),
+                            "original_filename": str(table["filename"]),
+                        }
+                        table_id = uuid4().hex
+                        selected.add_table(
+                            table_id,
+                            path,
+                            str(table["filename"]),
+                            str(table["format"]),
+                            metadata,
+                            imported_at=str(table.get("imported_at") or ""),
+                            replace_existing=False,
+                        )
+                        indexed_table_ids.append(table_id)
                 except Exception:
+                    for table_id in reversed(indexed_table_ids):
+                        try:
+                            selected.remove_table(table_id)
+                        except ValueError:
+                            pass
                     for path in indexed_paths:
-                        selected.remove_document(str(path))
+                        if selected.document_record(path) is not None:
+                            selected.remove_document(str(path))
                     raise
                 return {
                     "collection": name,
                     "source_collection": archive["collection"],
                     "document_count": archive["document_count"],
+                    "table_count": archive["table_count"],
                 }
 
-            return await run_in_threadpool(import_and_index)
-        except HTTPException:
-            shutil.rmtree(destination, ignore_errors=True)
-            raise
+            result = await run_in_threadpool(import_and_index)
+            completed = True
+            return result
         except (OSError, ValueError, RuntimeError) as error:
-            shutil.rmtree(destination, ignore_errors=True)
             raise HTTPException(status_code=400, detail=f"无法导入资料档案：{error}") from error
         finally:
             uploaded_archive.unlink(missing_ok=True)
+            if not completed:
+                shutil.rmtree(destination, ignore_errors=True)
 
     @app.get("/api/collections/{name}/offline-bundle/preview")
     def preview_collection_offline_bundle(name: str) -> dict[str, object]:
@@ -979,6 +1059,16 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail=str(error)) from error
         Path(record["path"]).unlink(missing_ok=True)
         return {"removed": table_id, "filename": record["filename"]}
+
+    @app.get("/api/collections/{name}/tables/{table_id}/file")
+    def download_collection_table(name: str, table_id: str) -> FileResponse:
+        record = get_collection(name).table_record(table_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="找不到此知识库中的表格原文件。")
+        path = Path(record["path"])
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="表格原文件已不存在。")
+        return FileResponse(path, filename=record["filename"])
 
     @app.delete("/api/documents")
     def remove_document(
@@ -1445,6 +1535,26 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             filename = table["filename"]
         if source is None:
             raise HTTPException(status_code=404, detail="找不到来源行。")
+        table_id = str((result or {}).get("table_id") or result_id)
+        table_record = collection.table_record_by_id(table_id)
+        if table_record is None:
+            table_record = app.state.table_uploads.get(table_id)
+        table_metadata = (table_record or {}).get("metadata") or {}
+        provenance = []
+        source_path = table_metadata.get("source_path")
+        imported_at = (table_record or {}).get("imported_at")
+        if source_path:
+            provenance.append(f"<p>原始路径：{html.escape(str(source_path))}</p>")
+        if imported_at:
+            provenance.append(f"<p>导入时间：{html.escape(str(imported_at))}</p>")
+        if table_record and table_record.get("collection"):
+            file_url = (
+                f"/api/collections/{quote(str(table_record['collection']), safe='')}"
+                f"/tables/{quote(table_id, safe='')}/file"
+            )
+            provenance.append(
+                f"<p><a href='{file_url}' target='_blank' rel='noreferrer'>打开原始文件</a></p>"
+            )
         title = html.escape(str(filename))
         sheet_title = html.escape(str(source_sheet or (result or {}).get("sheet") or "CSV"))
         values = source.get("values", {})
@@ -1477,7 +1587,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "td code{color:#748177;font-size:12px}"
             ".source-cell-selected th,.source-cell-selected td{background:#fff1c8;border-color:#d49c25}</style>"
             f"<body><main><p>{title} · {sheet_title}</p><h1>Source row {row_number}{cell_detail}</h1>"
-            f"<table><tbody>{cells}</tbody></table></main></body></html>"
+            f"<table><tbody>{cells}</tbody></table>{''.join(provenance)}</main></body></html>"
         )
 
     @app.get("/api/search")
@@ -2332,6 +2442,25 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             ),
             None,
         )
+        metadata = passage.metadata or {}
+        original_location = html.escape(str(metadata.get("source_path") or passage.path))
+        provenance_view = f"<p>原始位置：<code>{original_location}</code></p>"
+        if document is not None and document.get("imported_at"):
+            provenance_view += f"<p>导入时间：{html.escape(str(document['imported_at']))}</p>"
+        original_url = str(metadata.get("source_url") or "")
+        try:
+            parsed_url = urlsplit(original_url)
+            valid_source_url = parsed_url.scheme.lower() in {"http", "https"} and bool(parsed_url.netloc)
+        except ValueError:
+            valid_source_url = False
+        if valid_source_url:
+            escaped_url = html.escape(original_url, quote=True)
+            provenance_view += (
+                f"<p>来源地址：<a href='{escaped_url}' target='_blank' rel='noreferrer'>"
+                f"{escaped_url}</a></p>"
+            )
+        original_file_url = f"/source/{passage.id}/file?collection={quote(passage.collection, safe='')}"
+        provenance_view += f"<p><a href='{original_file_url}' target='_blank' rel='noreferrer'>打开原始文件</a></p>"
         document_tags_editor = ""
         if document is not None:
             current_tags = html.escape(", ".join(document.get("tags", [])), quote=True)
@@ -2442,6 +2571,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "<body class='source-page-body'><main class='source-page-workspace'>"
             f"<p><a href='/?collection={quote(passage.collection, safe='')}'>← 返回资料工作台</a></p><h1>{title}</h1>"
             f"<p>知识库空间：{html.escape(passage.collection)}</p>"
+            f"{provenance_view}"
             f"<small class='source-location'>{location}</small>{original_note_link}{document_tags_editor}"
             + (
                 "<nav class='source-view-tabs' aria-label='来源显示方式'>"
@@ -2464,6 +2594,17 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             + "<script src='/static/source-annotations.js' defer></script>"
             + "</main></body></html>"
         )
+
+    @app.get("/source/{passage_id}/file", include_in_schema=False)
+    def source_file(passage_id: int, name: str = Query(default="default", alias="collection")) -> FileResponse:
+        passage = get_collection(name).passage(passage_id)
+        if passage is None:
+            raise HTTPException(status_code=404, detail="找不到原始资料。")
+        path = Path(passage.path)
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="原始资料已不可用。")
+        filename = str((passage.metadata or {}).get("original_filename") or path.name)
+        return FileResponse(path, filename=filename, content_disposition_type="inline")
 
     @app.get("/source/{passage_id}/pdf", include_in_schema=False)
     def source_pdf(passage_id: int, name: str = Query(default="default", alias="collection")) -> FileResponse:
