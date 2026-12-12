@@ -5,10 +5,10 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from urllib.error import URLError
@@ -18,28 +18,29 @@ from urllib.request import urlopen
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-WORK = ROOT / ".task-tmp" / "knowledge-base-compare-smoke"
 QUESTION = "签收后多久可以退款？退款何时到账？"
 POLICIES = {"项目甲": ("30 天", "5 个工作日"), "项目乙": ("7 天", "2 个工作日")}
 EMPTY = "空白资料库"
 
 
 def main() -> None:
-    shutil.rmtree(WORK, ignore_errors=True)
-    WORK.mkdir(parents=True)
+    temp_root = Path(os.environ.get("TMPDIR") or tempfile.gettempdir()).expanduser().resolve()
+    os.environ["TMPDIR"] = str(temp_root)
+    work = Path(tempfile.mkdtemp(prefix="knowledge-base-compare-smoke-", dir=temp_root))
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
     base_url = f"http://127.0.0.1:{port}"
     environment = os.environ.copy()
-    environment["LOCAL_RAG_DB"] = str(WORK / "collection.sqlite3")
+    environment["LOCAL_RAG_DB"] = str(work / "collection.sqlite3")
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"
     for name in (
         "LOCAL_RAG_BASE_URL", "LOCAL_RAG_MODEL", "LOCAL_RAG_API_KEY",
         "OPENAI_BASE_URL", "OPENAI_API_BASE", "OPENAI_MODEL", "OPENAI_API_KEY",
     ):
         environment.pop(name, None)
 
-    log_path = WORK / "server.log"
+    log_path = work / "server.log"
     with log_path.open("w", encoding="utf-8") as log:
         server = subprocess.Popen(
             [sys.executable, "-m", "local_rag.cli", "serve", "--no-browser",
@@ -61,9 +62,27 @@ def main() -> None:
 
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch(headless=True)
-                page = browser.new_page(viewport={"width": 1440, "height": 1000})
-                errors = []
-                page.on("pageerror", lambda error: errors.append(str(error)))
+                context = browser.new_context(viewport={"width": 1440, "height": 1000})
+                console_errors = []
+                page_errors = []
+                http_5xx = []
+
+                def observe_page(observed_page):
+                    observed_page.on(
+                        "console",
+                        lambda message: console_errors.append(message.text)
+                        if message.type == "error" else None,
+                    )
+                    observed_page.on("pageerror", lambda error: page_errors.append(str(error)))
+                    observed_page.on(
+                        "response",
+                        lambda response: http_5xx.append(
+                            f"{response.status} {response.url}"
+                        ) if response.status >= 500 else None,
+                    )
+
+                context.on("page", observe_page)
+                page = context.new_page()
                 page.goto(base_url, wait_until="domcontentloaded")
                 expect(page.locator("#collection-select")).to_be_enabled()
 
@@ -109,13 +128,18 @@ def main() -> None:
                     links = card.locator("a.source-card")
                     expect(links).to_have_count(len(item["sources"]))
                     assert links.count() > 0, f"{name}缺少来源链接"
+                    expect(card.locator(".sources-heading")).to_have_text(
+                        f"{len(item['sources'])} 条原文引用"
+                    )
                     for index, source in enumerate(item["sources"]):
                         assert source["collection"] == name
                         with page.expect_popup() as popup_info:
                             links.nth(index).click()
                         popup = popup_info.value
                         popup.wait_for_load_state("domcontentloaded")
-                        assert parse_qs(urlparse(popup.url).query)["collection"] == [name]
+                        popup_query = parse_qs(urlparse(popup.url).query)
+                        assert popup_query["collection"] == [name]
+                        assert popup_query["content_sha256"] == [source["content_sha256"]]
                         expect(popup.locator(".source-location")).to_have_text(source["location"])
                         transcript = popup.locator(".source-transcript pre").inner_text()
                         assert all(term in transcript for term in POLICIES[name]), transcript
@@ -163,22 +187,39 @@ def main() -> None:
                 expect(selection_reader.locator(".knowledge-base-answer-card")).to_have_count(2)
                 selection_reader.close()
 
-                page.locator("#answer-area").screenshot(path=str(WORK / "双库并排回答.png"))
+                page.locator("#answer-area").screenshot(path=str(work / "双库并排回答.png"))
                 page.locator(f'#knowledge-base-compare-options input[value="{EMPTY}"]').check()
                 with page.expect_response("**/api/knowledge-base-compare") as response_info:
                     page.locator("#ask-button").click()
                 empty_result = response_info.value.json()
                 expect(cards).to_have_count(3)
                 empty_card = page.locator(f'.knowledge-base-answer-card[data-collection="{EMPTY}"]')
+                expect(empty_card.locator(".answer-mode")).to_have_text("未找到匹配资料")
+                expect(empty_card.locator(".answer-mode")).to_have_attribute("data-mode", "empty")
                 expect(empty_card.locator("a.source-card")).to_have_count(0)
                 empty_answer = next(item for item in empty_result["results"] if item["collection"] == EMPTY)
                 assert empty_answer["answer"] == "该知识库未找到匹配资料，请导入资料或调整问题及筛选条件。"
                 assert empty_answer["sources"] == []
                 assert all(term not in empty_answer["answer"] for values in POLICIES.values() for term in values)
-                page.locator("#answer-area").screenshot(path=str(WORK / "含空库的比较回答.png"))
+                page.locator("#answer-area").screenshot(path=str(work / "含空库的比较回答.png"))
                 page.set_viewport_size({"width": 390, "height": 844})
                 expect(cards.first).to_be_visible()
-                page.locator("#answer-area").screenshot(path=str(WORK / "移动端比较回答.png"))
+                comparison = page.locator("#answer-area .knowledge-base-comparison")
+                expect(page.locator(".knowledge-base-swipe-hint")).to_contain_text(
+                    "左右滑动查看其他回答"
+                )
+                dimensions = comparison.evaluate(
+                    "element => ({width: element.clientWidth, scrollWidth: element.scrollWidth})"
+                )
+                assert dimensions["scrollWidth"] > dimensions["width"], "手机结果未提供横向滚动"
+                comparison.evaluate("element => { element.scrollLeft = element.clientWidth; }")
+                comparison_box = comparison.bounding_box()
+                second_card_box = cards.nth(1).bounding_box()
+                assert comparison_box and second_card_box
+                assert comparison_box["x"] <= second_card_box["x"] < (
+                    comparison_box["x"] + comparison_box["width"]
+                ), "手机横向滚动后第二个回答仍不可见"
+                page.locator("#answer-area").screenshot(path=str(work / "移动端比较回答.png"))
 
                 page.locator("#knowledge-base-compare-enabled").uncheck()
                 page.locator("#collection-select").select_option("项目甲")
@@ -188,10 +229,12 @@ def main() -> None:
                 assert response_info.value.ok
                 expect(page.locator("#answer-area .answer-text")).to_contain_text("30 天")
                 expect(cards).to_have_count(0)
-                assert errors == [], errors
+                assert console_errors == [], f"浏览器 console.error: {console_errors}"
+                assert page_errors == [], f"浏览器 pageerror: {page_errors}"
+                assert http_5xx == [], f"浏览器 HTTP 5xx: {http_5xx}"
                 browser.close()
 
-                (WORK / "result.json").write_text(
+                (work / "result.json").write_text(
                     json.dumps({"comparison": result, "with_empty": empty_result,
                                 "opened_citations": opened}, ensure_ascii=False, indent=2),
                     encoding="utf-8",
@@ -208,7 +251,7 @@ def main() -> None:
         f"已通过网页建库、导入、双库并排比较、选段后切换比较、空库与移动端展示、"
         f"{opened} 条原文定位及单库回归。"
     )
-    print(f"验证记录与截图保存在 {WORK.relative_to(ROOT)}")
+    print(f"验证记录与截图保存在 {work}")
 
 
 if __name__ == "__main__":

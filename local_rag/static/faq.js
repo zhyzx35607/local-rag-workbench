@@ -385,7 +385,9 @@ window.addEventListener('collectionchange', (event) => {
 });
 window.addEventListener('documentschanged', refreshFaqSources);
 
-loadFaqState(faqElements.collection.value || 'default');
-refreshFaqSources();
+if (!faqElements.collection.disabled) {
+  loadFaqState(faqElements.collection.value);
+  refreshFaqSources();
+}
 if (window.location.hash === '#faq-builder') showWorkspaceView('faq');
 if (window.location.hash === '#study-cards') showWorkspaceView('study-cards');
