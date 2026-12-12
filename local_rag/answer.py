@@ -174,6 +174,7 @@ def answer_question(
     modified_after: str | None = None,
     modified_before: str | None = None,
     document_tags: list[str] | None = None,
+    document_ids: list[int] | None = None,
     selected_text: str | None = None,
     selected_passage: Passage | None = None,
     additional_context: list[Passage] | None = None,
@@ -189,9 +190,23 @@ def answer_question(
         modified_after=modified_after,
         modified_before=modified_before,
         tags=document_tags,
+        document_ids=document_ids,
     )
     selected_text = selected_text.strip() if selected_text else ""
     if selected_text and selected_passage is not None:
+        if document_ids is not None:
+            selected_ids = set(document_ids)
+            allowed_paths = {
+                document["path"]
+                for document in collection.documents()
+                if document["id"] in selected_ids
+            }
+            if selected_passage.path not in allowed_paths:
+                raise ValueError("选中的原文不在本次资料范围内，请重新选择资料或原文。")
+            additional_context = [
+                passage for passage in (additional_context or [])
+                if passage.path in allowed_paths
+            ]
         # Put the selected source first, then its document context, then global hits.
         unique_passages: list[Passage] = []
         seen_ids = {selected_passage.id}
@@ -210,7 +225,11 @@ def answer_question(
         sources.append(source)
     if not context_passages:
         return {
-            "answer": "该知识库未找到匹配资料，请导入资料或调整问题及筛选条件。",
+            "answer": (
+                "选定资料范围内未找到匹配内容，请调整问题或选择其他资料。"
+                if document_ids is not None
+                else "该知识库未找到匹配资料，请导入资料或调整问题及筛选条件。"
+            ),
             "mode": "extractive",
             "sources": [],
         }

@@ -1,0 +1,144 @@
+.question-source-filters {
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fafcf9;
+}
+
+.question-source-filters legend {
+  padding: 0 5px;
+  color: #44584b;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.question-source-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.question-source-summary {
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.question-source-summary[data-empty="true"],
+.question-source-empty {
+  color: #94622e;
+}
+
+.question-source-restore {
+  padding: 4px 0;
+  font-size: 11px;
+}
+
+.question-source-restore:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.question-source-selected-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.question-source-selected {
+  max-width: 100%;
+  margin-top: 8px;
+  padding: 4px 8px;
+  border: 1px solid #cbded0;
+  border-radius: 5px;
+  color: var(--green-dark);
+  background: var(--green-soft);
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  text-align: left;
+}
+
+.question-source-search {
+  width: 100%;
+  min-height: 36px;
+  margin-top: 10px;
+  padding: 7px 9px;
+  border: 1px solid #dfe5df;
+  border-radius: 5px;
+  color: var(--ink);
+  background: var(--surface);
+  font-size: 12px;
+}
+
+.question-source-options {
+  max-height: 160px;
+  margin-top: 7px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.question-source-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 34px;
+  padding: 7px 3px;
+  color: #44534a;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.question-source-option input {
+  flex-shrink: 0;
+  margin: 2px 0 0;
+  accent-color: var(--green);
+}
+
+.question-source-option:focus-within {
+  outline: 2px solid #8aaf96;
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+
+.question-source-empty {
+  margin: 8px 0 2px;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.answer-source-scope {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid #dce8dd;
+  border-radius: 7px;
+  background: #f4f8f3;
+  color: #44584b;
+}
+
+.answer-source-scope h3 {
+  margin: 0;
+  font-size: 12px;
+}
+
+.answer-source-scope-summary,
+.answer-source-scope-matches {
+  margin: 7px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.answer-source-scope-documents {
+  max-height: 135px;
+  margin: 7px 0 0;
+  padding-left: 18px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  line-height: 1.7;
+}

@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field, StrictInt
 from starlette.background import BackgroundTask
 
 from .answer import answer_question
+from rag_workbench.question_source_filters import resolve_document_scope
 from rag_workbench.selection_ask import answer_selection, verify_selection
 from .document_compare import compare_documents
 from rag_workbench.document_compare import compare_document_versions
@@ -119,6 +120,7 @@ class SelectionAskTurn(BaseModel):
 class AskRequest(BaseModel):
     question: str
     collection: str = "default"
+    document_ids: list[StrictInt] | None = None
     selected_text: str | None = Field(default=None, max_length=8000)
     selected_passage_id: int | None = None
     selected_start_offset: int | None = Field(default=None, ge=0)
@@ -1848,14 +1850,25 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         modified_after: str | None = None,
         modified_before: str | None = None,
         document_tags: list[str] = Query(default_factory=list),
+        document_ids: list[int] | None = Query(default=None),
     ) -> dict[str, object]:
         selected = get_collection(name)
+        try:
+            scope = resolve_document_scope(selected, document_ids)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
         results = selected.search(
             q, file=file, file_type=file_type,
             modified_after=modified_after, modified_before=modified_before,
             tags=document_tags,
+            document_ids=scope["document_ids"],
         )
-        return {"results": sources_with_annotations(selected, [passage_json(item) for item in results])}
+        sources = sources_with_annotations(selected, [passage_json(item) for item in results])
+        scope["matched_document_ids"] = list(dict.fromkeys(
+            source["document_id"] for source in sources if source["document_id"] is not None
+        ))
+        scope["result_count"] = len(sources)
+        return {"results": sources, "source_scope": scope}
 
     @app.post("/api/ask")
     def ask(request: AskRequest) -> dict[str, object]:
@@ -1866,6 +1879,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail="问题过长。")
         selected = get_collection(request.collection)
         try:
+            scope = resolve_document_scope(selected, request.document_ids)
             selection = verify_selection(
                 selected,
                 request.selected_text,
@@ -1873,42 +1887,48 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 request.selected_start_offset,
                 request.selected_end_offset,
             )
+            if selection and request.document_tags:
+                selected_tags = {tag.casefold() for tag in selected.passage_tags(selection[0].id)}
+                requested_tags = {tag.strip().casefold() for tag in request.document_tags if tag.strip()}
+                if not selected_tags.intersection(requested_tags):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="所选原文不属于当前标签筛选范围，请调整标签或重新选择原文。",
+                    )
+            if selection:
+                result = answer_selection(
+                    selected,
+                    question,
+                    selection,
+                    start_offset=request.selected_start_offset,
+                    end_offset=request.selected_end_offset,
+                    history=[turn.model_dump() for turn in request.history],
+                    file=request.file,
+                    file_type=request.file_type,
+                    modified_after=request.modified_after,
+                    modified_before=request.modified_before,
+                    document_tags=request.document_tags,
+                    document_ids=scope["document_ids"],
+                )
+            else:
+                if request.history:
+                    raise HTTPException(status_code=400, detail="继续追问时请保留最初选中的原文。")
+                if request.selected_start_offset is not None or request.selected_end_offset is not None:
+                    raise HTTPException(status_code=400, detail="原文选区位置无效，请重新选择。")
+                result = answer_question(
+                    selected, question, file=request.file, file_type=request.file_type,
+                    modified_after=request.modified_after, modified_before=request.modified_before,
+                    document_tags=request.document_tags,
+                    document_ids=scope["document_ids"],
+                )
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
-        if selection and request.document_tags:
-            selected_tags = {tag.casefold() for tag in selected.passage_tags(selection[0].id)}
-            requested_tags = {tag.strip().casefold() for tag in request.document_tags if tag.strip()}
-            if not selected_tags.intersection(requested_tags):
-                raise HTTPException(
-                    status_code=400,
-                    detail="所选原文不属于当前标签筛选范围，请调整标签或重新选择原文。",
-                )
-        if selection:
-            result = answer_selection(
-                selected,
-                question,
-                selection,
-                start_offset=request.selected_start_offset,
-                end_offset=request.selected_end_offset,
-                history=[turn.model_dump() for turn in request.history],
-                file=request.file,
-                file_type=request.file_type,
-                modified_after=request.modified_after,
-                modified_before=request.modified_before,
-                document_tags=request.document_tags,
-            )
-            result["sources"] = sources_with_annotations(selected, result["sources"])
-            return result
-        if request.history:
-            raise HTTPException(status_code=400, detail="继续追问时请保留最初选中的原文。")
-        if request.selected_start_offset is not None or request.selected_end_offset is not None:
-            raise HTTPException(status_code=400, detail="原文选区位置无效，请重新选择。")
-        result = answer_question(
-            selected, question, file=request.file, file_type=request.file_type,
-            modified_after=request.modified_after, modified_before=request.modified_before,
-            document_tags=request.document_tags,
-        )
         result["sources"] = sources_with_annotations(selected, result["sources"])
+        scope["matched_document_ids"] = list(dict.fromkeys(
+            source["document_id"] for source in result["sources"] if source["document_id"] is not None
+        ))
+        scope["result_count"] = len(result["sources"])
+        result["source_scope"] = scope
         return result
 
     @app.post("/api/knowledge-base-compare")

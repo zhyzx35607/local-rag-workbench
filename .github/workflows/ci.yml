@@ -75,6 +75,8 @@ jobs:
         run: uv run --no-sync python scripts/smoke_chat_pins.py
       - name: 验收阅读原文时选段提问和原文回跳
         run: uv run --no-sync python scripts/smoke_inline_document_ask.py
+      - name: 验收限定资料提问和实际检索范围
+        run: uv run --no-sync python scripts/smoke_question_source_filters.py --retrieval-only
       - name: 验收原文批注和问答来源回看
         run: uv run --no-sync python scripts/smoke_source_annotations.py
       - name: 检查学习卡创建帮助

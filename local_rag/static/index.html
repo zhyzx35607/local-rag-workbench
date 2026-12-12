@@ -6,7 +6,9 @@
     <meta name="theme-color" content="#f4f6f3">
     <title>Local RAG — 本地资料工作台</title>
     <link rel="stylesheet" href="/static/styles.css">
+    <link rel="stylesheet" href="/static/question-source-filters.css">
     <script src="/static/source-links.js" defer></script>
+    <script src="/static/question-source-filters.js" defer></script>
     <script src="/static/app.js" defer></script>
     <script src="/static/answer-bookmarks.js" defer></script>
     <script src="/static/source-annotations.js" defer></script>
@@ -784,6 +786,7 @@
               <p class="knowledge-base-compare-hint">至少选择两个知识库，各库将分别回答同一个问题。</p>
               <div id="knowledge-base-compare-options" class="knowledge-base-compare-options"></div>
             </fieldset>
+            <div id="question-source-filters"></div>
             <fieldset id="ask-evidence-filters" class="evidence-filters">
               <legend>筛选证据</legend>
               <label>文件

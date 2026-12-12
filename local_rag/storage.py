@@ -826,6 +826,7 @@ class Collection:
         modified_after: str | None = None,
         modified_before: str | None = None,
         tags: list[str] | None = None,
+        document_ids: list[int] | None = None,
     ) -> list[Passage]:
         return self._search(
             query,
@@ -835,6 +836,7 @@ class Collection:
             modified_after=modified_after,
             modified_before=modified_before,
             tags=tags,
+            document_ids=document_ids,
         )
 
     def search_document(self, document_id: int, query: str, limit: int = 8) -> list[Passage]:
@@ -851,7 +853,10 @@ class Collection:
         modified_after: str | None = None,
         modified_before: str | None = None,
         tags: list[str] | None = None,
+        document_ids: list[int] | None = None,
     ) -> list[Passage]:
+        if document_ids is not None and not document_ids:
+            return []
         terms = _query_terms(query)
         if not terms:
             return []
@@ -864,6 +869,10 @@ class Collection:
             if document_id is not None:
                 where.append("p.document_id = ?")
                 parameters.append(document_id)
+            if document_ids is not None:
+                placeholders = ",".join("?" for _ in document_ids)
+                where.append(f"p.document_id IN ({placeholders})")
+                parameters.extend(document_ids)
             if file:
                 where.append("(d.path = ? OR d.title = ? OR d.path LIKE ? ESCAPE '\\')")
                 file_path = Path(file).expanduser()

@@ -101,6 +101,7 @@ const elements = {
   knowledgeBaseCompareEnabled: document.querySelector('#knowledge-base-compare-enabled'),
   knowledgeBaseComparePicker: document.querySelector('#knowledge-base-compare-picker'),
   knowledgeBaseCompareOptions: document.querySelector('#knowledge-base-compare-options'),
+  questionSourceFilters: document.querySelector('#question-source-filters'),
   askEvidenceFilters: document.querySelector('#ask-evidence-filters'),
   showKnowledgeBaseCompareView: document.querySelector('#show-knowledge-base-compare-view'),
   compareForm: document.querySelector('#compare-form'),
@@ -654,6 +655,8 @@ function updateKnowledgeBaseCompareMode() {
   const wasEnabled = !elements.knowledgeBaseComparePicker.hidden;
   elements.knowledgeBaseComparePicker.hidden = !enabled;
   elements.askEvidenceFilters.hidden = enabled;
+  elements.questionSourceFilters.hidden = enabled;
+  elements.questionSourceFilters.querySelector('fieldset').disabled = enabled;
   if (enabled && inlineSelection) clearInlineSelection();
   if (enabled === wasEnabled) return;
   askRequestVersion += 1;
@@ -1428,6 +1431,7 @@ elements.pdfPreviewPage.addEventListener('change', () => {
 
 function collectionChanged({ restore = false } = {}) {
   invalidateFolderImportPreview();
+  window.questionSourceFilters.reset(currentCollection);
   collectionRevision += 1;
   documentRequestVersion += 1;
   searchRequestVersion += 1;
@@ -2701,6 +2705,7 @@ async function refreshDocuments() {
   const documents = payload.documents || [];
   renderDocumentTagFilters(tagPayload.tags || []);
   loadedDocuments = documents;
+  window.questionSourceFilters.setDocuments(documents, collection);
   const availableIds = new Set(documents.map((document) => String(document.id)));
   if (!availableIds.has(String(versionOldDocumentId))) versionOldDocumentId = null;
   if (!availableIds.has(String(versionNewDocumentId))) versionNewDocumentId = null;
@@ -3287,6 +3292,7 @@ elements.askForm.addEventListener('submit', async (event) => {
     elements.answerArea.replaceChildren(node('p', 'answer-error', '请选择至少两个知识库。'));
     return;
   }
+  if (!compareKnowledgeBases && !window.questionSourceFilters.canSubmit()) return;
   const collection = currentCollection;
   const revision = collectionRevision;
   const requestVersion = ++askRequestVersion;
@@ -3310,6 +3316,7 @@ elements.askForm.addEventListener('submit', async (event) => {
       body: JSON.stringify({
         question,
         ...answerFilters(collection),
+        document_ids: window.questionSourceFilters.documentIds(),
         ...(inlineSelection ? {
           selected_text: inlineSelection.text,
           selected_passage_id: inlineSelection.passage_id,
@@ -3339,6 +3346,7 @@ elements.askForm.addEventListener('submit', async (event) => {
     const badge = node('span', 'answer-mode', modeLabel);
     badge.dataset.mode = mode;
     content.append(badge);
+    if (answer.source_scope) content.append(window.questionSourceFilters.renderScope(answer.source_scope));
     const selectedText = renderAnswerSelection(answer.selection);
     if (selectedText) content.append(selectedText);
     if (answer.notice) content.append(node('p', 'answer-notice', answer.notice));
@@ -3829,6 +3837,7 @@ elements.batchExportActions.addEventListener('click', (event) => {
 });
 
 async function initializeWorkspace() {
+  window.questionSourceFilters.mount(elements.questionSourceFilters);
   renderInlineSelection();
   ['价格', '部署方式', '服务期限'].forEach((dimension) => addComparisonDimension(dimension));
   await refreshCollections();
