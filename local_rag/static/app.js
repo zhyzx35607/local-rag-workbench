@@ -139,6 +139,8 @@ const elements = {
   annotationsPanel: document.querySelector('#annotation-browser'),
   showAnswerBookmarksView: document.querySelector('#show-answer-bookmarks-view'),
   answerBookmarksPanel: document.querySelector('#answer-bookmarks-view'),
+  showAnswerNotesView: document.querySelector('#show-answer-notes-view'),
+  answerNotesPanel: document.querySelector('#answer-notes-view'),
   showStudyCardsView: document.querySelector('#show-study-cards-view'),
   tablesPanel: document.querySelector('#tables-view'),
   glossariesPanel: document.querySelector('#glossaries-view'),
@@ -1508,7 +1510,7 @@ function collectionChanged({ restore = false } = {}) {
 
 const workspaceViews = new Set([
   'workspace', 'faq', 'faq-books', 'batch', 'tables', 'study-cards',
-  'glossaries', 'annotations', 'answer-bookmarks', 'knowledge-base-compare',
+  'glossaries', 'annotations', 'answer-bookmarks', 'answer-notes', 'knowledge-base-compare',
 ]);
 let workspaceRestoreVersion = 0;
 
@@ -1517,20 +1519,34 @@ function updateWorkspaceUrl(view, detail = {}) {
   const previousView = url.searchParams.get('view') || 'workspace';
   url.searchParams.set('view', view);
   url.searchParams.set('collection', currentCollection);
-  if (view !== 'answer-bookmarks') {
+  if (view === 'answer-bookmarks') {
+    url.searchParams.delete('note');
+    if (detail.bookmarkId !== undefined && detail.bookmarkId !== null) {
+      url.searchParams.delete('query');
+      url.searchParams.delete('topic');
+      url.searchParams.set('bookmark', String(detail.bookmarkId));
+    } else if (!detail.restore && previousView !== 'answer-bookmarks') {
+      url.searchParams.delete('query');
+      url.searchParams.delete('topic');
+      url.searchParams.delete('bookmark');
+    }
+  } else if (view === 'answer-notes') {
+    url.searchParams.delete('topic');
+    url.searchParams.delete('bookmark');
+    if (detail.noteId !== undefined && detail.noteId !== null) {
+      url.searchParams.delete('query');
+      url.searchParams.set('note', String(detail.noteId));
+    } else if (!detail.restore && previousView !== 'answer-notes') {
+      url.searchParams.delete('query');
+      url.searchParams.delete('note');
+    }
+  } else {
     url.searchParams.delete('query');
     url.searchParams.delete('topic');
     url.searchParams.delete('bookmark');
-  } else if (detail.bookmarkId !== undefined && detail.bookmarkId !== null) {
-    url.searchParams.delete('query');
-    url.searchParams.delete('topic');
-    url.searchParams.set('bookmark', String(detail.bookmarkId));
-  } else if (!detail.restore && previousView !== 'answer-bookmarks') {
-    url.searchParams.delete('query');
-    url.searchParams.delete('topic');
-    url.searchParams.delete('bookmark');
+    url.searchParams.delete('note');
   }
-  const historyMethod = detail.restore || previousView === view && detail.bookmarkId == null
+  const historyMethod = detail.restore || previousView === view && detail.bookmarkId == null && detail.noteId == null
     ? 'replaceState'
     : 'pushState';
   window.history[historyMethod](null, '', url);
@@ -1546,6 +1562,7 @@ function setWorkspaceView(view, detail = {}) {
   const showGlossaries = view === 'glossaries';
   const showAnnotations = view === 'annotations';
   const showAnswerBookmarks = view === 'answer-bookmarks';
+  const showAnswerNotes = view === 'answer-notes';
   const showKnowledgeBaseCompare = view === 'knowledge-base-compare';
   elements.knowledgeBaseCompareEnabled.checked = showKnowledgeBaseCompare;
   updateKnowledgeBaseCompareMode();
@@ -1558,6 +1575,7 @@ function setWorkspaceView(view, detail = {}) {
   workspace.classList.toggle('show-glossaries', showGlossaries);
   workspace.classList.toggle('show-annotations', showAnnotations);
   workspace.classList.toggle('show-answer-bookmarks', showAnswerBookmarks);
+  workspace.classList.toggle('show-answer-notes', showAnswerNotes);
   document.querySelector('#faq-builder').hidden = !showFaq;
   document.querySelector('#faq-books-view').hidden = !showFaqBooks;
   document.querySelector('#study-cards-view').hidden = !showStudyCards;
@@ -1566,9 +1584,10 @@ function setWorkspaceView(view, detail = {}) {
   elements.glossariesPanel.hidden = !showGlossaries;
   elements.annotationsPanel.hidden = !showAnnotations;
   elements.answerBookmarksPanel.hidden = !showAnswerBookmarks;
+  elements.answerNotesPanel.hidden = !showAnswerNotes;
   elements.chatPinsHomePanel.hidden = view !== 'workspace';
-  elements.showWorkspaceView.classList.toggle('is-active', !showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards && !showGlossaries && !showAnnotations && !showAnswerBookmarks && !showKnowledgeBaseCompare);
-  elements.showWorkspaceView.setAttribute('aria-pressed', String(!showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards && !showGlossaries && !showAnnotations && !showAnswerBookmarks && !showKnowledgeBaseCompare));
+  elements.showWorkspaceView.classList.toggle('is-active', !showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards && !showGlossaries && !showAnnotations && !showAnswerBookmarks && !showAnswerNotes && !showKnowledgeBaseCompare);
+  elements.showWorkspaceView.setAttribute('aria-pressed', String(!showFaq && !showFaqBooks && !showBatch && !showTables && !showStudyCards && !showGlossaries && !showAnnotations && !showAnswerBookmarks && !showAnswerNotes && !showKnowledgeBaseCompare));
   elements.showKnowledgeBaseCompareView.classList.toggle('is-active', showKnowledgeBaseCompare);
   elements.showKnowledgeBaseCompareView.setAttribute('aria-pressed', String(showKnowledgeBaseCompare));
   elements.showTablesView.classList.toggle('is-active', showTables);
@@ -1583,6 +1602,8 @@ function setWorkspaceView(view, detail = {}) {
   elements.showAnnotationsView.setAttribute('aria-pressed', String(showAnnotations));
   elements.showAnswerBookmarksView.classList.toggle('is-active', showAnswerBookmarks);
   elements.showAnswerBookmarksView.setAttribute('aria-pressed', String(showAnswerBookmarks));
+  elements.showAnswerNotesView.classList.toggle('is-active', showAnswerNotes);
+  elements.showAnswerNotesView.setAttribute('aria-pressed', String(showAnswerNotes));
   elements.showBatchAnswersView.classList.toggle('is-active', showBatch);
   elements.showBatchAnswersView.setAttribute('aria-pressed', String(showBatch));
   elements.showStudyCardsView.classList.toggle('is-active', showStudyCards);
@@ -1592,6 +1613,11 @@ function setWorkspaceView(view, detail = {}) {
     document.querySelector('.welcome-row .eyebrow').textContent = '问答笔记';
     document.querySelector('.welcome-copy').textContent = '按问题或关键词搜索已保存的回答，并从引用继续阅读原文。';
     window.dispatchEvent(new CustomEvent('answerbookmarksopen', { detail }));
+  } else if (showAnswerNotes) {
+    document.querySelector('#page-title').textContent = '重新打开保存的回答和引用。';
+    document.querySelector('.welcome-row .eyebrow').textContent = '引用笔记';
+    document.querySelector('.welcome-copy').textContent = '搜索已保存的结论，查看所选原文片段，并从引用跳回文档位置。';
+    window.dispatchEvent(new CustomEvent('answernotesopen', { detail }));
   } else if (showKnowledgeBaseCompare) {
     document.querySelector('#page-title').textContent = '并排比较各知识库的回答。';
     document.querySelector('.welcome-row .eyebrow').textContent = '知识库对比';
@@ -3363,6 +3389,7 @@ elements.askForm.addEventListener('submit', async (event) => {
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
         checkbox.className = 'source-pack-source-checkbox';
+        checkbox.classList.add('answer-note-source-checkbox');
         checkbox.setAttribute('aria-label', `选择引用 [${citationNumber}] ${source.title || source.document || '未命名文档'}`);
         checkboxLabel.append(checkbox, node('span', '', `选择 [${citationNumber}]`));
         row.append(checkboxLabel, makeSourceCard(source, true, citationNumber, collection, true));
@@ -3477,6 +3504,72 @@ elements.askForm.addEventListener('submit', async (event) => {
     docxButton.type = 'button';
     const addToFaqBookButton = node('button', 'button button-outline faq-book-add-button', '加入手册');
     addToFaqBookButton.type = 'button';
+    const noteSaveButton = node('button', 'button button-outline answer-note-button', '保存引用笔记');
+    noteSaveButton.id = 'answer-note-save-button';
+    noteSaveButton.type = 'button';
+    noteSaveButton.disabled = !answer.answer?.trim() || !sources.length;
+    noteSaveButton.title = noteSaveButton.disabled
+      ? '有回答和引用来源后即可保存'
+      : '选择要保存的引用，并填写笔记标题';
+    const noteForm = node('form', 'answer-note-save-form');
+    noteForm.hidden = true;
+    const noteTitleLabel = node('label', '', '笔记标题');
+    const noteTitleInput = node('input', 'answer-note-title-input');
+    noteTitleInput.id = 'answer-note-title';
+    noteTitleInput.type = 'text';
+    noteTitleInput.maxLength = 200;
+    noteTitleInput.required = true;
+    noteTitleInput.value = question;
+    noteTitleLabel.append(noteTitleInput);
+    const selectedExcerptLabel = node('label', '', '选中片段（选填）');
+    const selectedExcerptInput = node('textarea', 'answer-note-selected-excerpt-input');
+    selectedExcerptInput.id = 'answer-note-selected-excerpt';
+    selectedExcerptInput.rows = 2;
+    selectedExcerptInput.maxLength = 10000;
+    selectedExcerptInput.placeholder = '粘贴所选引用中的具体原文片段';
+    selectedExcerptLabel.append(selectedExcerptInput);
+    const noteSubmitButton = node('button', 'button button-green', '保存笔记');
+    noteSubmitButton.id = 'answer-note-submit';
+    noteSubmitButton.type = 'submit';
+    noteSubmitButton.disabled = true;
+    const noteSelectionStatus = node('span', 'answer-export-feedback answer-note-selection-status', '在上方勾选要保存的引用');
+    noteSelectionStatus.setAttribute('role', 'status');
+    const noteFeedback = node('span', 'answer-export-feedback answer-note-feedback');
+    noteFeedback.id = 'answer-note-feedback';
+    noteFeedback.setAttribute('role', 'status');
+    const updateNoteSelection = () => {
+      if (noteSubmitButton.dataset.saveState) {
+        noteSubmitButton.disabled = true;
+        return;
+      }
+      const selectedSources = [...content.querySelectorAll('.answer-note-source-checkbox')]
+        .flatMap((checkbox, index) => checkbox.checked ? [sources[index]] : []);
+      const selectedCount = selectedSources.length;
+      const excerpt = selectedExcerptInput.value.trim();
+      const excerptMatches = !excerpt || selectedSources.some((source) => (
+        String(source.excerpt || source.content || '').includes(excerpt)
+      ));
+      noteSubmitButton.disabled = selectedCount === 0 || !noteTitleInput.value.trim() || !excerptMatches;
+      noteSelectionStatus.textContent = !selectedCount
+        ? '在上方勾选要保存的引用'
+        : excerpt && !excerptMatches
+          ? '选中片段必须来自已选引用中的原文'
+          : `已选择 ${selectedCount} 条引用`;
+    };
+    noteTitleInput.addEventListener('input', updateNoteSelection);
+    selectedExcerptInput.addEventListener('input', updateNoteSelection);
+    content.querySelectorAll('.answer-note-source-checkbox').forEach((checkbox) => {
+      checkbox.addEventListener('change', updateNoteSelection);
+    });
+    noteForm.append(noteTitleLabel, selectedExcerptLabel, noteSelectionStatus, noteSubmitButton);
+    noteSaveButton.addEventListener('click', () => {
+      noteForm.hidden = !noteForm.hidden;
+      noteSaveButton.setAttribute('aria-expanded', String(!noteForm.hidden));
+      if (!noteForm.hidden) {
+        updateNoteSelection();
+        noteTitleInput.focus({ preventScroll: true });
+      }
+    });
     const bookmarkButton = node('button', 'button button-outline answer-bookmark-button', '收藏为笔记');
     bookmarkButton.type = 'button';
     bookmarkButton.disabled = !answer.answer?.trim() || !sources.length;
@@ -3501,6 +3594,27 @@ elements.askForm.addEventListener('submit', async (event) => {
         detail: {
           question, answer: answer.answer || '', mode: answer.mode, sources, collection,
           button: bookmarkButton, feedback: bookmarkFeedback,
+        },
+      }));
+    });
+    noteForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (currentAnswerForExport !== answerForExport || currentCollection !== collection || noteSubmitButton.disabled) return;
+      const selectedSources = sources.flatMap((source, index) => {
+        if (!content.querySelectorAll('.answer-note-source-checkbox')[index]?.checked) return [];
+        const excerpt = selectedExcerptInput.value.trim();
+        const hasExcerpt = excerpt && String(source.excerpt || source.content || '').includes(excerpt);
+        return [{
+          ...source,
+          citation_index: index + 1,
+          ...(hasExcerpt ? { selected_excerpt: excerpt } : {}),
+        }];
+      });
+      window.dispatchEvent(new CustomEvent('answernoteadd', {
+        detail: {
+          question, answer: answer.answer || '', mode: answer.mode, sources: selectedSources,
+          title: noteTitleInput.value.trim(), collection,
+          button: noteSubmitButton, feedback: noteFeedback,
         },
       }));
     });
@@ -3560,8 +3674,9 @@ elements.askForm.addEventListener('submit', async (event) => {
         },
       }));
     });
-    exportRow.append(markdownButton, docxButton, chatPinButton, bookmarkButton, addToFaqBookButton, chatPinFeedback, bookmarkFeedback, addToFaqBookFeedback, markdownFeedback, docxFeedback);
+    exportRow.append(markdownButton, docxButton, chatPinButton, bookmarkButton, noteSaveButton, addToFaqBookButton, chatPinFeedback, bookmarkFeedback, addToFaqBookFeedback, markdownFeedback, docxFeedback);
     content.append(exportRow);
+    content.append(noteForm, noteFeedback);
     if (answer.answer?.trim()) content.append(createAnswerShareControls(answerForExport));
     if (inlineSelection) {
       const followUp = node('button', 'button button-outline answer-selection-follow-up', '继续追问');
@@ -3758,6 +3873,7 @@ elements.showFaqBooksView.addEventListener('click', () => setWorkspaceView('faq-
 elements.showGlossariesView.addEventListener('click', () => setWorkspaceView('glossaries'));
 elements.showAnnotationsView.addEventListener('click', () => setWorkspaceView('annotations'));
 elements.showAnswerBookmarksView.addEventListener('click', () => setWorkspaceView('answer-bookmarks'));
+elements.showAnswerNotesView.addEventListener('click', () => setWorkspaceView('answer-notes'));
 window.addEventListener('answerbookmarkview', (event) => {
   const { collection, bookmarkId } = event.detail;
   if (collection !== currentCollection) {
@@ -3765,6 +3881,14 @@ window.addEventListener('answerbookmarkview', (event) => {
     elements.collectionSelect.dispatchEvent(new Event('change'));
   }
   setWorkspaceView('answer-bookmarks', { bookmarkId });
+});
+window.addEventListener('answernoteopen', (event) => {
+  const { collection, noteId } = event.detail;
+  if (collection !== currentCollection) {
+    elements.collectionSelect.value = collection;
+    elements.collectionSelect.dispatchEvent(new Event('change'));
+  }
+  setWorkspaceView('answer-notes', { noteId });
 });
 elements.showTablesView.addEventListener('click', () => setWorkspaceView('tables'));
 elements.showStudyCardsView.addEventListener('click', () => setWorkspaceView('study-cards'));

@@ -71,6 +71,8 @@ jobs:
         run: uv run --no-sync python scripts/smoke-answer-doc-export.py
       - name: 验收问答笔记、重启搜索和来源跳转
         run: uv run --no-sync python scripts/smoke_answer_bookmarks.py
+      - name: 验收所选引用笔记、标题编辑和 Markdown 导出
+        run: uv run --no-sync python scripts/smoke_answer_notes.py
       - name: 验收问答收藏、回看和来源定位
         run: uv run --no-sync python scripts/smoke_chat_pins.py
       - name: 验收阅读原文时选段提问和原文回跳

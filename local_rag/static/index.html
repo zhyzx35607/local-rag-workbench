@@ -11,6 +11,7 @@
     <script src="/static/question-source-filters.js" defer></script>
     <script src="/static/app.js" defer></script>
     <script src="/static/answer-bookmarks.js" defer></script>
+    <script src="/static/answer-notes.js" defer></script>
     <script src="/static/source-annotations.js" defer></script>
     <script src="/static/glossary.js" defer></script>
     <script src="/static/faq-books.js" defer></script>
@@ -57,7 +58,8 @@
         <button id="show-faq-books-view" class="workspace-nav-button" type="button" aria-pressed="false">常见问题手册</button>
         <button id="show-glossaries-view" class="workspace-nav-button" type="button" aria-pressed="false">术语表</button>
         <button id="show-annotations-view" class="workspace-nav-button" type="button" aria-pressed="false">我的批注</button>
-        <button id="show-answer-bookmarks-view" class="workspace-nav-button" type="button" aria-pressed="false">问答笔记</button>
+        <button id="show-answer-bookmarks-view" class="workspace-nav-button" type="button" aria-pressed="false">问答收藏</button>
+        <button id="show-answer-notes-view" class="workspace-nav-button" type="button" aria-pressed="false">引用笔记</button>
         <button id="show-batch-answers-view" class="workspace-nav-button" type="button" aria-pressed="false">批量问答</button>
         <button id="show-study-cards-view" class="workspace-nav-button" type="button" aria-pressed="false">学习卡片</button>
       </nav>
@@ -98,6 +100,26 @@
         <p id="answer-bookmarks-feedback" class="answer-bookmarks-feedback" role="status" hidden></p>
         <div id="answer-bookmarks-list" class="answer-bookmarks-list" aria-live="polite">
           <p class="faq-muted">正在加载收藏…</p>
+        </div>
+      </section>
+
+      <section class="panel answer-bookmarks-panel" id="answer-notes-view" aria-labelledby="answer-notes-title" hidden>
+        <div class="panel-heading answer-bookmarks-heading">
+          <div>
+            <p class="eyebrow">沉淀可复用的结论</p>
+            <h2 id="answer-notes-title">引用笔记</h2>
+            <p class="answer-bookmarks-copy">保存问题、完整答案和所选引用，编辑标题，并随时返回原文核对或导出 Markdown。</p>
+          </div>
+        </div>
+        <div class="answer-bookmarks-toolbar">
+          <label for="answer-notes-search">搜索笔记
+            <input id="answer-notes-search" type="search" placeholder="搜索标题、问题、答案或所选引用…" autocomplete="off">
+          </label>
+          <button id="answer-notes-refresh" class="button button-outline" type="button">刷新</button>
+        </div>
+        <p id="answer-notes-feedback" class="answer-bookmarks-feedback" role="status" hidden></p>
+        <div id="answer-notes-list" class="answer-bookmarks-list" aria-live="polite">
+          <p class="faq-muted">正在加载引用笔记…</p>
         </div>
       </section>
 

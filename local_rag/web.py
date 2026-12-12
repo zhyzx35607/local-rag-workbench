@@ -50,6 +50,14 @@ from rag_workbench.answer_bookmarks import (
     update_bookmark,
 )
 from rag_workbench.answer_notebook import search_bookmarks
+from rag_workbench.answer_notes import (
+    create_note,
+    delete_note,
+    get_note,
+    list_notes,
+    render_note_markdown,
+    update_note,
+)
 from rag_workbench.chat_pins import create_pin, delete_pin, list_pins
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -167,6 +175,19 @@ class AnswerBookmarkCreateRequest(BaseModel):
 class AnswerBookmarkUpdateRequest(BaseModel):
     topic: str = Field(default="", max_length=200)
     note: str = Field(default="", max_length=10000)
+
+
+class AnswerNoteCreateRequest(BaseModel):
+    question: str = Field(max_length=2000)
+    answer: str = Field(max_length=100000)
+    collection: str = "default"
+    mode: str = ""
+    sources: list[dict[str, object]] = Field(default_factory=list)
+    title: str = Field(default="", max_length=200)
+
+
+class AnswerNoteUpdateRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
 
 
 class ChatPinCreateRequest(BaseModel):
@@ -437,6 +458,39 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             verified_source["excerpt"] = passage.content
             verified_sources.append(verified_source)
         return verified_sources
+
+    def answer_note_with_source_links(
+        selected: Collection, note: dict[str, object]
+    ) -> dict[str, object]:
+        result = dict(note)
+        linked_sources = []
+        for source in note.get("sources", []):
+            linked = dict(source)
+            passage_id = linked.get("id")
+            if isinstance(passage_id, int):
+                is_audio = str(linked.get("file_type") or "").lower().lstrip(".") in {
+                    "wav", "mp3", "m4a", "flac", "ogg"
+                }
+                route = "audio" if is_audio else "source"
+                url = f"/{route}/{passage_id}"
+                if selected.collection_name != "default":
+                    url += f"?collection={quote(selected.collection_name, safe='')}"
+                original_text = str(linked.get("excerpt") or "")
+                content_hash = linked.get("content_sha256") or hashlib.sha256(
+                    original_text.encode("utf-8")
+                ).hexdigest()
+                query = [f"content_sha256={content_hash}"]
+                if not is_audio:
+                    excerpt = linked.get("selected_excerpt")
+                    if isinstance(excerpt, str) and excerpt:
+                        start = original_text.find(excerpt)
+                        if start >= 0:
+                            query.extend((f"selection_start={start}", f"selection_end={start + len(excerpt)}"))
+                url += ("&" if "?" in url else "?") + "&".join(query)
+                linked["url"] = url
+            linked_sources.append(linked)
+        result["sources"] = linked_sources
+        return result
 
     def get_table(table_id: str) -> dict[str, object]:
         table = app.state.table_uploads.get(table_id)
@@ -2300,6 +2354,118 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             headers={
                 "Content-Disposition": (
                     f'attachment; filename="answer-bookmark-{bookmark_id}.md"; '
+                    f"filename*=UTF-8''{filename}"
+                )
+            },
+        )
+
+    @app.get("/api/answer-notes")
+    def answer_notes(
+        name: str = Query(default="default", alias="collection"),
+        query: str | None = Query(default=None, max_length=500),
+    ) -> dict[str, object]:
+        selected = get_collection(name)
+        notes = [
+            answer_note_with_source_links(selected, note)
+            for note in list_notes(selected, query or "")
+        ]
+        return {"collection": selected.collection_name, "notes": notes}
+
+    @app.post("/api/answer-notes")
+    def save_answer_note(payload: AnswerNoteCreateRequest) -> dict[str, object]:
+        selected = get_collection(payload.collection)
+        verified_sources = verified_answer_sources(selected, payload.sources)
+        snapshots = []
+        for index, (requested, verified) in enumerate(
+            zip(payload.sources, verified_sources, strict=True), start=1
+        ):
+            citation_index = requested.get(
+                "citation_index", requested.get("citation_number", index)
+            )
+            if (
+                isinstance(citation_index, bool)
+                or not isinstance(citation_index, int)
+                or citation_index < 1
+            ):
+                raise HTTPException(status_code=400, detail="引用编号无效，请重新选择引用。")
+            verified["citation_index"] = citation_index
+            verified["content_sha256"] = hashlib.sha256(
+                str(verified["excerpt"]).encode("utf-8")
+            ).hexdigest()
+            selected_excerpt = requested.get("selected_excerpt")
+            if selected_excerpt is not None:
+                if not isinstance(selected_excerpt, str):
+                    raise HTTPException(status_code=400, detail="选中的引用片段格式无效。")
+                verified["selected_excerpt"] = selected_excerpt
+            snapshots.append(verified)
+        try:
+            note = create_note(
+                selected,
+                payload.question,
+                payload.answer,
+                snapshots,
+                title=payload.title,
+                mode=payload.mode,
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return {"note": answer_note_with_source_links(selected, note)}
+
+    @app.get("/api/answer-notes/{note_id}")
+    def answer_note(
+        note_id: int,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, object]:
+        selected = get_collection(name)
+        note = get_note(selected, note_id)
+        if note is None:
+            raise HTTPException(status_code=404, detail="找不到这条问答笔记。")
+        return {"note": answer_note_with_source_links(selected, note)}
+
+    @app.patch("/api/answer-notes/{note_id}")
+    def edit_answer_note(
+        note_id: int,
+        payload: AnswerNoteUpdateRequest,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, object]:
+        selected = get_collection(name)
+        try:
+            note = update_note(selected, note_id, title=payload.title)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        if note is None:
+            raise HTTPException(status_code=404, detail="找不到这条问答笔记。")
+        return {"note": answer_note_with_source_links(selected, note)}
+
+    @app.delete("/api/answer-notes/{note_id}")
+    def remove_answer_note(
+        note_id: int,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, int]:
+        selected = get_collection(name)
+        if not delete_note(selected, note_id):
+            raise HTTPException(status_code=404, detail="找不到这条问答笔记。")
+        return {"deleted": note_id}
+
+    @app.get("/api/answer-notes/{note_id}/export")
+    def export_answer_note(
+        note_id: int,
+        http_request: Request,
+        name: str = Query(default="default", alias="collection"),
+    ) -> Response:
+        selected = get_collection(name)
+        note = get_note(selected, note_id)
+        if note is None:
+            raise HTTPException(status_code=404, detail="找不到这条问答笔记。")
+        note = answer_note_with_source_links(selected, note)
+        markdown = render_note_markdown(note, base_url=str(http_request.base_url))
+        filename = quote(f"知识笔记-{note_id}.md", safe="")
+        return Response(
+            content=markdown,
+            media_type="text/markdown",
+            headers={
+                "Content-Disposition": (
+                    f'attachment; filename="answer-note-{note_id}.md"; '
                     f"filename*=UTF-8''{filename}"
                 )
             },
