@@ -8,12 +8,12 @@
 
 ```sh
 uv tool install .
-rag-workbench collection add demo ./examples/docs
-rag-workbench ask "退款规则是什么？" --collection demo --format json
+rag-workbench collection add demo ./examples/answer_export/退款须知.md
+rag-workbench ask "商品可以在购买后多少天内申请退款？" --collection demo --format json
 rag-workbench serve
 ```
 
-导入命令会创建 `demo` 集合并索引示例退款政策。再次运行会检查文件变化，只重新索引已更改的资料。支持 PDF、Markdown 和纯文本。可使用 `collection remove` 移除单份资料，使用 `collection list`、`rename` 和 `delete` 管理集合。
+导入命令会创建 `demo` 集合并索引中文退款须知；提问会检索其中的退款期限。再次运行会检查文件变化，只重新索引已更改的资料。支持 PDF、Markdown 和纯文本。可使用 `collection remove` 移除单份资料，使用 `collection list`、`rename` 和 `delete` 管理集合。
 
 开发时也可以不安装工具，直接通过 uv 运行：
 

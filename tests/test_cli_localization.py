@@ -5,6 +5,7 @@ import argparse
 import pytest
 
 from local_rag.cli import _parser as workbench_parser
+from local_rag.cli import _table_filter
 from rag_workbench.audio_ingest.cli import _parser as audio_parser
 from rag_workbench.batch_answers.cli import _parser as batch_parser
 from rag_workbench.ocr_ingest import _parser as ocr_parser
@@ -40,3 +41,18 @@ def test_cli_help_uses_simplified_chinese(parser_factory, expected_text: str) ->
             assert "位置参数:" in help_text
         if parser._optionals._group_actions:
             assert "选项:" in help_text
+
+
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("备注为空", {"column": "备注", "operator": "is blank", "value": None}),
+        ("备注不为空", {"column": "备注", "operator": "is not blank", "value": None}),
+        ("Category is blank", {"column": "Category", "operator": "is blank", "value": None}),
+        ("Category is not blank", {"column": "Category", "operator": "is not blank", "value": None}),
+    ],
+)
+def test_table_filter_accepts_chinese_blank_syntax_and_existing_english(
+    expression: str, expected: dict[str, object]
+) -> None:
+    assert _table_filter(expression) == expected

@@ -180,7 +180,7 @@ def _parser() -> argparse.ArgumentParser:
     table_query.add_argument("--operation", choices=("rows", "count", "sum", "avg", "average"), required=True)
     table_query.add_argument("--metric", help="求和或平均值所用的数值列")
     table_query.add_argument("--group-by", help="用于分组的列")
-    table_query.add_argument("--filter", action="append", default=[], metavar="列=值", help="筛选行，例如 Region=West 或 Amount>=100")
+    table_query.add_argument("--filter", action="append", default=[], metavar="列=值", help="筛选行，例如 地区=华东、金额>=100 或 备注为空")
     table_query.add_argument("--out", type=Path, help="将结果行写入 CSV 文件")
     table_query.add_argument("--format", choices=("text", "json"), default="text", help="输出格式")
 
@@ -262,6 +262,13 @@ def _selected_document_ids(collection: Collection, names: list[str]) -> list[int
 
 
 def _table_filter(value: str) -> dict[str, object]:
+    chinese_blank_match = re.fullmatch(r"\s*(.+?)\s*(不为空|为空)\s*", value)
+    if chinese_blank_match and chinese_blank_match.group(1).strip():
+        return {
+            "column": chinese_blank_match.group(1).strip(),
+            "operator": "is not blank" if chinese_blank_match.group(2) == "不为空" else "is blank",
+            "value": None,
+        }
     blank_match = re.fullmatch(r"\s*(.+?)\s+is\s+(not\s+)?blank\s*", value, re.IGNORECASE)
     if blank_match:
         return {
