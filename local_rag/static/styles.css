@@ -774,6 +774,8 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
 .knowledge-base-compare-option:has(input:checked) { border-color: #92b49a; background: #edf5ee; }
 .content-grid:has(#knowledge-base-compare-enabled:checked) { grid-template-columns: minmax(0, 1fr); }
 .content-grid:has(#knowledge-base-compare-enabled:checked) .ask-panel { order: -1; min-width: 0; }
+.knowledge-base-comparison-question { margin: 0 0 14px; color: var(--ink); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.knowledge-base-swipe-hint { display: none; margin: 0 0 10px; color: var(--muted); font-size: 12px; }
 .knowledge-base-comparison { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(280px, 1fr); align-items: start; gap: 14px; overflow-x: auto; padding-bottom: 4px; }
 .knowledge-base-answer-card { min-width: 0; padding: 18px; border: 1px solid #dfe7df; border-radius: 8px; background: #fff; overflow-wrap: anywhere; }
 .knowledge-base-answer-card h3 { margin: 0 0 12px; color: #304a39; font-size: 15px; }
@@ -801,6 +803,7 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
 .answer-spark { color: #7fa18a; font-size: 21px; }
 .answer-mode { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 4px; color: #46674e; background: #e9f2e9; font-size: 9px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
 .answer-mode[data-mode="llm"] { color: #526080; background: #edf0f7; }
+.answer-mode[data-mode="empty"] { color: #795727; background: #faf2e1; }
 .answer-notice { margin: 10px 0 0; color: var(--amber); font-size: 10px; line-height: 1.5; }
 .answer-text { margin: 10px 0 15px; color: #34433a; font-size: 12px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 .answer-selection { display: grid; justify-items: start; gap: 8px; margin: 12px 0 15px; padding: 13px; border-left: 3px solid #7fa18a; border-radius: 5px; background: #f2f6f2; }
@@ -1052,6 +1055,7 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
   .offline-bundle-actions .button { flex: 1 1 auto; }
   .documents-panel .panel-heading h2 { font-size: 14px; }
   .evidence-filters { grid-template-columns: 1fr 1fr; }
+  .knowledge-base-swipe-hint { display: block; }
   .knowledge-base-comparison { grid-auto-columns: 100%; scroll-snap-type: x proximity; }
   .knowledge-base-answer-card { padding: 14px; scroll-snap-align: start; }
   .panel-heading h2 { font-size: 18px; }

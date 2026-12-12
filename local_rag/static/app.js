@@ -625,12 +625,6 @@ function formatLocation(location) {
   return location.label || '原文片段';
 }
 
-function sourceUrl(source, collection = currentCollection) {
-  const url = source.url || `/source/${encodeURIComponent(source.id)}`;
-  if (!url.startsWith('/source/') || url.includes('collection=')) return url;
-  return `${url}${url.includes('?') ? '&' : '?'}collection=${encodeURIComponent(collection)}`;
-}
-
 function renderKnowledgeBaseOptions() {
   selectedKnowledgeBases = new Set(
     [...selectedKnowledgeBases].filter((name) => availableCollections.some((item) => item.name === name)),
@@ -673,30 +667,45 @@ function renderKnowledgeBaseComparison(comparison) {
     const card = node('article', 'knowledge-base-answer-card');
     card.dataset.collection = answer.collection;
     card.setAttribute('aria-label', `知识库 ${answer.collection} 的回答`);
-    const mode = answer.mode === 'llm' ? 'llm' : 'extractive';
-    const badge = node('span', 'answer-mode', mode === 'llm' ? '模型生成的答案' : '提取式答案 · 离线');
-    badge.dataset.mode = mode;
+    const sources = answer.sources || [];
+    const badge = node('span', 'answer-mode', '未找到匹配资料');
+    if (sources.length) {
+      badge.dataset.mode = answer.mode;
+      badge.textContent = answer.mode === 'llm' ? '模型生成的答案' : '提取式答案 · 离线';
+    } else {
+      badge.dataset.mode = 'empty';
+    }
     card.append(node('h3', 'knowledge-base-answer-title', answer.collection), badge);
     if (answer.notice) card.append(node('p', 'answer-notice', answer.notice));
     card.append(node('p', 'answer-text', answer.answer || '没有返回答案。'));
-    const sources = answer.sources || [];
     if (sources.length) {
       const sourceList = node('div', 'source-list');
       sourceList.append(...sources.map((source, index) => (
-        makeSourceCard(source, true, index + 1, answer.collection, true)
+        makeSourceCard(source, true, index + 1, answer.collection, true, false, true)
       )));
-      card.append(node('h4', 'sources-heading', '文档中的依据'), sourceList);
+      card.append(node('h4', 'sources-heading', `${sources.length} 条原文引用`), sourceList);
     }
     cards.append(card);
   });
-  elements.answerArea.replaceChildren(node('p', 'knowledge-base-comparison-question', comparison.question), cards);
+  elements.answerArea.replaceChildren(
+    node('p', 'knowledge-base-comparison-question', comparison.question),
+    node('p', 'knowledge-base-swipe-hint', `共 ${comparison.results.length} 个知识库，左右滑动查看其他回答`),
+    cards,
+  );
 }
 
-function makeSourceCard(source, compact = false, citation = '', collection = currentCollection, showAnnotations = false, sameTab = false) {
+function makeSourceCard(source, compact = false, citation = '', collection = currentCollection, showAnnotations = false, sameTab = false, pinToVersion = false) {
   const card = showAnnotations ? node('div', 'source-card-with-annotations') : null;
   const link = node('a', compact ? 'source-card' : 'result-card');
   if (sameTab) link.classList.add('chat-pin-source-link');
-  link.href = sourceUrl(source, collection);
+  const sourceUrl = window.localRagSourceUrl(source, collection);
+  if (pinToVersion && source.content_sha256) {
+    const versionedUrl = new URL(sourceUrl, window.location.origin);
+    versionedUrl.searchParams.set('content_sha256', source.content_sha256);
+    link.href = `${versionedUrl.pathname}${versionedUrl.search}${versionedUrl.hash}`;
+  } else {
+    link.href = sourceUrl;
+  }
   if (!sameTab) {
     link.target = '_blank';
     link.rel = 'noreferrer';
@@ -3392,7 +3401,7 @@ elements.askForm.addEventListener('submit', async (event) => {
         checkbox.classList.add('answer-note-source-checkbox');
         checkbox.setAttribute('aria-label', `选择引用 [${citationNumber}] ${source.title || source.document || '未命名文档'}`);
         checkboxLabel.append(checkbox, node('span', '', `选择 [${citationNumber}]`));
-        row.append(checkboxLabel, makeSourceCard(source, true, citationNumber, collection, true));
+        row.append(checkboxLabel, makeSourceCard(source, true, citationNumber, collection, true, false, true));
         sourceList.append(row);
         sourcePackCheckboxes.push(checkbox);
       });
@@ -3915,7 +3924,9 @@ window.addEventListener('collectionchange', () => {
   elements.tableControls.hidden = true;
   elements.tableAnswer.replaceChildren();
   refreshTableList(null).catch((error) => showTableFeedback(error.message, 'error'));
-  refreshBatchRuns().catch((error) => showBatchFeedback(error.message, 'error'));
+  if (!elements.batchPanel.hidden) {
+    refreshBatchRuns().catch((error) => showBatchFeedback(error.message, 'error'));
+  }
 });
 
 elements.chatPinsRefreshButton.addEventListener('click', () => {

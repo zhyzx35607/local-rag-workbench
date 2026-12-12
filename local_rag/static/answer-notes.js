@@ -134,6 +134,9 @@ function renderNoteCard(note, expanded = false) {
       updateNoteUrl('push');
       return;
     }
+    window.clearTimeout(noteElements.search?._refreshTimer);
+    if (noteElements.search) noteElements.search._refreshTimer = null;
+    noteRequestVersion += 1;
     const previous = noteCard(openedNoteId);
     if (previous) {
       const previousDetail = previous.querySelector('.answer-note-detail');

@@ -8,16 +8,19 @@
   }
 
   window.localRagSourceUrl = (source, collection) => {
+    const name = collection || source.collection || 'default';
     const fileType = String(source.file_type || '').toLowerCase().replace(/^\./, '');
     if (audioTypes.has(fileType) && source.id !== undefined) {
       const params = new URLSearchParams({
-        collection: collection || source.collection || 'default',
+        collection: name,
         t: String(audioStart(source.location)),
       });
       return `/audio/${encodeURIComponent(source.id)}?${params}#segment-${encodeURIComponent(source.id)}`;
     }
-    if (source.url) return source.url;
-    const params = new URLSearchParams({ collection: collection || source.collection || 'default' });
-    return `/source/${encodeURIComponent(source.id)}?${params}`;
+    const path = source.url || `/source/${encodeURIComponent(source.id)}`;
+    if (!path.startsWith('/source/')) return path;
+    const url = new URL(path, window.location.origin);
+    if (!url.searchParams.has('collection')) url.searchParams.set('collection', name);
+    return `${url.pathname}${url.search}${url.hash}`;
   };
 })();
