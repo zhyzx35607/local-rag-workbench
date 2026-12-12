@@ -147,7 +147,15 @@ def main() -> int:
                 # 搜索后再次打开保存的笔记，并在列表入口编辑标题。
                 page.locator("#show-answer-notes-view").click()
                 search = page.locator("#answer-notes-search")
-                search.fill(SELECTED_EXCERPT)
+                with page.expect_response(
+                    lambda response: response.request.method == "GET"
+                    and urlparse(response.url).path == "/api/answer-notes"
+                    and parse_qs(urlparse(response.url).query).get("query") == [SELECTED_EXCERPT]
+                ) as search_response:
+                    search.fill(SELECTED_EXCERPT)
+                assert search_response.value.ok, search_response.value.text()
+                search_results = search_response.value.json()["notes"]
+                assert any(str(result["id"]) == str(note_id) for result in search_results)
                 card = page.locator(".answer-note-card").filter(has_text=QUESTION)
                 card.wait_for(state="visible")
                 card.locator(".answer-note-open-button").click()

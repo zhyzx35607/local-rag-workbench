@@ -76,7 +76,7 @@ jobs:
       - name: 验收所选引用笔记、标题编辑和 Markdown 导出
         run: uv run --no-sync python scripts/smoke_answer_notes.py
       - name: 验收问答收藏、回看和来源定位
-        run: uv run --no-sync python scripts/smoke_chat_pins.py
+        run: uv run --no-sync python scripts/smoke_chat_pins.py --db .tmp/answer-bookmarks-smoke/collection.sqlite3 --collection "问答收藏冒烟验证"
       - name: 验收阅读原文时选段提问和原文回跳
         run: uv run --no-sync python scripts/smoke_inline_document_ask.py
       - name: 验收限定资料提问和实际检索范围
