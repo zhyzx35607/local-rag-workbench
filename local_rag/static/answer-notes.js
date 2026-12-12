@@ -9,6 +9,8 @@ let noteCollection = new URLSearchParams(window.location.search).get('collection
   || localStorage.getItem('local-rag-current-collection') || 'default';
 let noteRequestVersion = 0;
 let openedNoteId = null;
+let editingNoteId = null;
+let editingNoteDraft = null;
 
 function noteNode(tag, className, text) {
   const element = document.createElement(tag);
@@ -77,7 +79,7 @@ function noteCard(noteId) {
     .find((card) => card.dataset.noteId === String(noteId));
 }
 
-function renderNoteCard(note, expanded = false) {
+function renderNoteCard(note, expanded = false, editing = false) {
   const card = noteNode('article', 'answer-note-card answer-bookmark-card');
   card.dataset.noteId = String(note.id);
   const heading = noteNode('div', 'answer-note-card-heading answer-bookmark-card-heading');
@@ -147,7 +149,11 @@ function renderNoteCard(note, expanded = false) {
     openedNoteId = noteId;
     await loadNoteDetail(noteId, 'push');
   });
-  const editButton = noteNode('button', 'text-button answer-note-edit-button answer-bookmark-edit-button', '编辑标题');
+  const editButton = noteNode(
+    'button',
+    'text-button answer-note-edit-button answer-bookmark-edit-button',
+    editing ? '收起编辑' : '编辑标题',
+  );
   editButton.type = 'button';
   const exportButton = noteNode('button', 'button button-outline answer-note-export-button answer-bookmark-export-button', '导出 Markdown');
   exportButton.type = 'button';
@@ -156,13 +162,18 @@ function renderNoteCard(note, expanded = false) {
   actions.append(openButton, editButton, exportButton, deleteButton);
 
   const editor = noteNode('form', 'answer-note-editor answer-bookmark-editor');
-  editor.hidden = true;
+  editor.hidden = !editing;
   const titleLabel = noteNode('label', '', '笔记标题');
   const titleInput = noteNode('input', 'answer-note-title-input answer-bookmark-title-input');
   titleInput.type = 'text';
   titleInput.maxLength = 200;
   titleInput.required = true;
-  titleInput.value = note.title || note.question || '';
+  titleInput.value = editing && editingNoteDraft !== null
+    ? editingNoteDraft
+    : (note.title || note.question || '');
+  titleInput.addEventListener('input', () => {
+    if (editingNoteId === String(note.id)) editingNoteDraft = titleInput.value;
+  });
   titleLabel.append(titleInput);
   const saveButton = noteNode('button', 'button button-green answer-note-title-save-button answer-bookmark-title-save-button', '保存标题');
   saveButton.type = 'submit';
@@ -170,6 +181,7 @@ function renderNoteCard(note, expanded = false) {
   editor.addEventListener('submit', async (event) => {
     event.preventDefault();
     saveButton.disabled = true;
+    editingNoteDraft = titleInput.value;
     try {
       await noteRequest(`/api/answer-notes/${note.id}?collection=${encodeURIComponent(noteCollection)}`, {
         method: 'PATCH',
@@ -177,6 +189,8 @@ function renderNoteCard(note, expanded = false) {
         body: JSON.stringify({ title: titleInput.value }),
       });
       showNoteFeedback('笔记标题已更新');
+      editingNoteId = null;
+      editingNoteDraft = null;
       await refreshNotes();
     } catch (error) {
       showNoteFeedback(error.message, 'error');
@@ -185,7 +199,14 @@ function renderNoteCard(note, expanded = false) {
     }
   });
   editButton.addEventListener('click', () => {
-    editor.hidden = !editor.hidden;
+    if (editingNoteId === String(note.id)) {
+      editingNoteId = null;
+      editingNoteDraft = null;
+    } else {
+      editingNoteId = String(note.id);
+      editingNoteDraft = titleInput.value;
+    }
+    editor.hidden = editingNoteId !== String(note.id);
     editButton.textContent = editor.hidden ? '编辑标题' : '收起编辑';
     if (!editor.hidden) titleInput.focus({ preventScroll: true });
   });
@@ -243,7 +264,7 @@ async function loadNoteDetail(noteId, historyMode = 'replace') {
       `/api/answer-notes/${encodeURIComponent(noteId)}?collection=${encodeURIComponent(collection)}`,
     );
     if (requestVersion !== noteRequestVersion || collection !== noteCollection || openedNoteId !== String(noteId)) return;
-    const card = renderNoteCard(payload.note, true);
+    const card = renderNoteCard(payload.note, true, editingNoteId === String(noteId));
     const existing = noteCard(noteId);
     if (existing) existing.replaceWith(card);
     else noteElements.list.append(card);
@@ -267,7 +288,9 @@ async function refreshNotes() {
   const params = new URLSearchParams({ collection: noteCollection });
   const query = noteElements.search?.value.trim() || '';
   if (query) params.set('query', query);
-  noteElements.list.replaceChildren(noteNode('p', 'faq-muted', '正在加载问答笔记…'));
+  if (!noteElements.list.hasChildNodes()) {
+    noteElements.list.replaceChildren(noteNode('p', 'faq-muted', '正在加载问答笔记…'));
+  }
   try {
     const payload = await noteRequest(`/api/answer-notes?${params}`);
     if (requestVersion !== noteRequestVersion) return;
@@ -278,9 +301,17 @@ async function refreshNotes() {
       empty.append(noteNode('strong', '', query ? '没有找到匹配的问答笔记' : '还没有问答笔记'));
       empty.append(noteNode('span', '', query ? '试试其他关键词，或清空搜索框。' : '在问答结果中选择“保存引用笔记”。'));
     } else {
-      noteElements.list.replaceChildren(...notes.map((note) => renderNoteCard(note)));
+      noteElements.list.replaceChildren(...notes.map((note) => (
+        renderNoteCard(
+          note,
+          String(note.id) === openedNoteId,
+          String(note.id) === editingNoteId,
+        )
+      )));
     }
-    if (openedNoteId) await loadNoteDetail(openedNoteId);
+    if (openedNoteId && !notes.some((note) => String(note.id) === openedNoteId)) {
+      await loadNoteDetail(openedNoteId);
+    }
   } catch (error) {
     if (requestVersion === noteRequestVersion) noteElements.list.replaceChildren(noteNode('p', 'answer-notes-error', error.message));
   }
@@ -332,6 +363,8 @@ window.addEventListener('answernoteadd', async (event) => {
 
 noteElements.search?.addEventListener('input', () => {
   openedNoteId = null;
+  editingNoteId = null;
+  editingNoteDraft = null;
   updateNoteUrl();
   window.clearTimeout(noteElements.search._refreshTimer);
   noteElements.search._refreshTimer = window.setTimeout(refreshNotes, 220);

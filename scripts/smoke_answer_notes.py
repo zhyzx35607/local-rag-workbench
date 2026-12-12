@@ -147,15 +147,22 @@ def main() -> int:
                 # 搜索后再次打开保存的笔记，并在列表入口编辑标题。
                 page.locator("#show-answer-notes-view").click()
                 search = page.locator("#answer-notes-search")
-                search.fill(SELECTED_EXCERPT)
-                card = page.locator(".answer-note-card").filter(has_text=QUESTION)
-                card.wait_for(state="visible")
-                card.locator(".answer-note-open-button").click()
-                card.locator(".answer-note-detail").wait_for(state="visible")
-                assert answer in card.locator(".answer-note-answer").inner_text()
-                assert SELECTED_EXCERPT in card.inner_text()
+                with page.expect_response(
+                    lambda response: urlparse(response.url).path == "/api/answer-notes"
+                    and response.request.method == "GET"
+                    and parse_qs(urlparse(response.url).query).get("query") == [SELECTED_EXCERPT]
+                ) as filtered_notes_response:
+                    search.fill(SELECTED_EXCERPT)
+                    card = page.locator(".answer-note-card").filter(has_text=QUESTION)
+                    card.wait_for(state="visible")
+                    card.locator(".answer-note-open-button").click()
+                    card.locator(".answer-note-detail").wait_for(state="visible")
+                    assert answer in card.locator(".answer-note-answer").inner_text()
+                    card_text = card.inner_text()
+                    assert SELECTED_EXCERPT in card_text, f"笔记卡未展示所选引用：{card_text!r}"
 
-                card.locator(".answer-note-edit-button").click()
+                    card.locator(".answer-note-edit-button").click()
+                assert filtered_notes_response.value.ok, filtered_notes_response.value.status
                 title_editor = card.locator(".answer-note-title-input")
                 title_editor.wait_for(state="visible")
                 title_editor.fill(RENAMED_TITLE)
