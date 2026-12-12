@@ -144,7 +144,14 @@ def main() -> int:
                 page.locator("#show-glossaries-view").click()
                 page.locator("#glossary-select").wait_for(state="visible")
                 page.wait_for_function(
-                    "document.querySelectorAll('.glossary-entry').length === 3"
+                    """() => {
+                        const terms = Array.from(
+                            document.querySelectorAll('.glossary-entry-title strong'),
+                            (element) => element.textContent.trim(),
+                        );
+                        return terms.length === 3 && ['RAG', 'Chunking', 'Embedding']
+                            .every((term) => terms.includes(term));
+                    }"""
                 )
                 reopened_rag = _entry(page, "RAG")
                 assert reopened_rag.locator('textarea[name="explanation"]').input_value() == EDITED_EXPLANATION

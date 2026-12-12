@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""用现有知识库的隔离副本，通过浏览器验证问答收藏和引用定位。"""
+"""用隔离的知识库副本，通过浏览器验证问答收藏和引用定位。"""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from playwright.sync_api import sync_playwright
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_DB = Path.home() / ".local" / "share" / "local-rag" / "collection.sqlite3"
+SAMPLE = ROOT / "examples" / "answer_export" / "退款须知.md"
 WORK_PARENT = ROOT / ".tmp"
 
 
@@ -30,8 +30,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--db",
         type=Path,
-        default=Path(os.environ.get("LOCAL_RAG_DB", DEFAULT_DB)).expanduser(),
-        help="已有知识库 SQLite 文件（默认使用 LOCAL_RAG_DB 或工作台默认库）",
+        help="已有知识库 SQLite 文件（默认使用仓库样例；也可由 LOCAL_RAG_DB 指定）",
     )
     parser.add_argument(
         "--collection",
@@ -52,31 +51,43 @@ def available_port() -> int:
 
 
 def snapshot_database(
-    source: Path,
+    source: Path | None,
     destination: Path,
     collection_name: str,
     supplied_question: str | None,
 ) -> tuple[str, str, int, str, int, int]:
-    """只读打开原库，以 SQLite backup 复制一致快照，并返回安全的问答种子。"""
-    if not source.is_file():
-        raise RuntimeError(f"找不到已有知识库数据库：{source}")
-
-    source_uri = f"{source.resolve().as_uri()}?mode=ro"
-    try:
-        with sqlite3.connect(source_uri, uri=True) as original:
-            with sqlite3.connect(destination) as snapshot:
-                original.backup(snapshot)
-    except sqlite3.Error as error:
-        raise RuntimeError(f"无法读取知识库数据库：{error}") from error
-
-    # Collection 的兼容迁移仅会应用于副本。
+    """创建测试库副本并返回安全的问答种子。"""
     from local_rag.storage import Collection
 
-    root_collection = Collection(destination)
-    try:
+    if source is None:
+        if not SAMPLE.is_file():
+            raise RuntimeError(f"找不到冒烟测试样例资料：{SAMPLE}")
+        root_collection = Collection(destination)
+        if collection_name != "default":
+            root_collection.create_collection(collection_name)
         selected = root_collection.for_collection(collection_name)
-    except (KeyError, ValueError) as error:
-        raise RuntimeError(f"副本中找不到知识库：{collection_name}") from error
+        from local_rag.ingest import import_path
+
+        imported = import_path(selected, SAMPLE)
+        if imported["errors"] or not imported["imported"]:
+            raise RuntimeError("无法将内置样例资料导入临时知识库。")
+    else:
+        if not source.is_file():
+            raise RuntimeError(f"找不到已有知识库数据库：{source}")
+
+        source_uri = f"{source.resolve().as_uri()}?mode=ro"
+        try:
+            with sqlite3.connect(source_uri, uri=True) as original:
+                with sqlite3.connect(destination) as snapshot:
+                    original.backup(snapshot)
+        except sqlite3.Error as error:
+            raise RuntimeError(f"无法读取知识库数据库：{error}") from error
+
+        root_collection = Collection(destination)
+        try:
+            selected = root_collection.for_collection(collection_name)
+        except (KeyError, ValueError) as error:
+            raise RuntimeError(f"副本中找不到知识库：{collection_name}") from error
 
     counts = selected.counts()
     if not counts["documents"] or not counts["passages"]:
@@ -145,6 +156,11 @@ def main() -> int:
     snapshot = work / "collection.sqlite3"
     server: subprocess.Popen[bytes] | None = None
     try:
+        source = args.db or (
+            Path(os.environ["LOCAL_RAG_DB"]).expanduser()
+            if os.environ.get("LOCAL_RAG_DB")
+            else None
+        )
         (
             question,
             expected_excerpt,
@@ -153,7 +169,7 @@ def main() -> int:
             document_count,
             passage_count,
         ) = snapshot_database(
-            args.db, snapshot, args.collection, args.question
+            source, snapshot, args.collection, args.question
         )
         port = available_port()
         base_url = f"http://127.0.0.1:{port}"
@@ -252,7 +268,7 @@ def main() -> int:
                 browser.close()
 
         print(
-            "通过：已在现有知识库的临时副本中完成提问、收藏回看、引用定位、"
+            "通过：已在隔离知识库副本中完成提问、收藏回看、引用定位、"
             "取消收藏后原回答与来源仍可访问。"
         )
         print(
