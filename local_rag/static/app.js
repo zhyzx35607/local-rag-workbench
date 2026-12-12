@@ -3336,11 +3336,14 @@ elements.askForm.addEventListener('submit', async (event) => {
       renderKnowledgeBaseComparison(comparison);
       return;
     }
+    const conversationId = await window.conversationHistory.ensureCurrent(question);
+    if (collection !== currentCollection || revision !== collectionRevision || requestVersion !== askRequestVersion) return;
     const answer = await request('/api/ask', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         question,
+        conversation_id: conversationId,
         ...answerFilters(collection),
         document_ids: window.questionSourceFilters.documentIds(),
         ...(inlineSelection ? {
@@ -3353,6 +3356,7 @@ elements.askForm.addEventListener('submit', async (event) => {
       }),
     });
     if (collection !== currentCollection || revision !== collectionRevision || requestVersion !== askRequestVersion) return;
+    if (answer.session) window.conversationHistory.acceptAnswer(answer.session);
     const content = document.createElement('div');
     const followUpHistory = inlineHistory.slice(-8);
     if (inlineSelection && followUpHistory.length) {
@@ -3915,7 +3919,6 @@ window.addEventListener('collectionchange', () => {
   elements.tableControls.hidden = true;
   elements.tableAnswer.replaceChildren();
   refreshTableList(null).catch((error) => showTableFeedback(error.message, 'error'));
-  refreshBatchRuns().catch((error) => showBatchFeedback(error.message, 'error'));
 });
 
 elements.chatPinsRefreshButton.addEventListener('click', () => {

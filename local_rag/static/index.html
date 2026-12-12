@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="/static/question-source-filters.css">
     <script src="/static/source-links.js" defer></script>
     <script src="/static/question-source-filters.js" defer></script>
+    <script src="/static/conversation-history.js" defer></script>
     <script src="/static/app.js" defer></script>
     <script src="/static/answer-bookmarks.js" defer></script>
     <script src="/static/answer-notes.js" defer></script>
@@ -796,6 +797,24 @@
               <h2 id="ask-title">提出问题</h2>
             </div>
           </div>
+          <section id="conversation-history" class="conversation-history" aria-label="会话历史">
+            <div class="conversation-history-heading">
+              <div>
+                <h3>会话历史</h3>
+                <p>按知识库保存问答与原文引用</p>
+              </div>
+              <button id="conversation-create" class="button button-outline" type="button">新建会话</button>
+            </div>
+            <p id="conversation-feedback" class="conversation-feedback" role="status" aria-live="polite" hidden></p>
+            <div class="conversation-history-layout">
+              <nav id="conversation-list" class="conversation-list" aria-label="已保存的会话">
+                <p class="conversation-empty">正在加载会话…</p>
+              </nav>
+              <div id="conversation-detail" class="conversation-detail" aria-live="polite">
+                <p class="conversation-empty">选择一个会话，或新建会话以保存接下来的问答。</p>
+              </div>
+            </div>
+          </section>
           <form id="ask-form" class="ask-form">
             <label class="visually-hidden" for="question">问题</label>
             <textarea id="question" name="question" rows="3" placeholder="你想了解什么？" required></textarea>

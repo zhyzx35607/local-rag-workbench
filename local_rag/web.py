@@ -59,6 +59,14 @@ from rag_workbench.answer_notes import (
     update_note,
 )
 from rag_workbench.chat_pins import create_pin, delete_pin, list_pins
+from rag_workbench.conversation_history import (
+    append_turn,
+    create_session,
+    delete_session,
+    get_session,
+    list_sessions,
+    rename_session,
+)
 
 STATIC_DIR = Path(__file__).parent / "static"
 _MAX_KNOWLEDGE_ARCHIVE_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024
@@ -128,6 +136,7 @@ class SelectionAskTurn(BaseModel):
 class AskRequest(BaseModel):
     question: str
     collection: str = "default"
+    conversation_id: StrictInt | None = None
     document_ids: list[StrictInt] | None = None
     selected_text: str | None = Field(default=None, max_length=8000)
     selected_passage_id: int | None = None
@@ -139,6 +148,21 @@ class AskRequest(BaseModel):
     modified_after: str | None = None
     modified_before: str | None = None
     document_tags: list[str] = Field(default_factory=list)
+
+
+class ConversationCreateRequest(BaseModel):
+    collection: str = "default"
+    title: str = Field(default="", max_length=200)
+
+
+class ConversationRenameRequest(BaseModel):
+    title: str = Field(max_length=200)
+    collection: str | None = None
+
+
+class ConversationAskRequest(BaseModel):
+    question: str
+    collection: str | None = None
 
 
 class KnowledgeBaseCompareRequest(BaseModel):
@@ -429,6 +453,30 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "annotations": annotations_by_passage.get(source["id"], []),
             })
         return annotated_sources
+
+    def find_conversation(session_id: int) -> tuple[Collection, dict[str, object]] | None:
+        listed = next(
+            (item for item in list_sessions(collection) if item["id"] == session_id),
+            None,
+        )
+        if listed is None:
+            return None
+        selected = get_collection(str(listed["collection"]))
+        session = get_session(selected, session_id)
+        if session is None:
+            return None
+        return selected, session
+
+    def scoped_conversation(
+        session_id: int, collection_name: str | None = None
+    ) -> tuple[Collection, dict[str, object]] | None:
+        if collection_name is None:
+            return find_conversation(session_id)
+        selected = get_collection(collection_name)
+        session = get_session(selected, session_id)
+        if session is None:
+            return None
+        return selected, session
 
     def verified_answer_sources(
         selected: Collection, sources: list[dict[str, object]]
@@ -1931,7 +1979,22 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail="请输入问题。")
         if len(question) > 2000:
             raise HTTPException(status_code=400, detail="问题过长。")
-        selected = get_collection(request.collection)
+        conversation: dict[str, object] | None = None
+        history = [turn.model_dump() for turn in request.history]
+        if request.conversation_id is not None:
+            found = scoped_conversation(
+                request.conversation_id,
+                request.collection if "collection" in request.model_fields_set else None,
+            )
+            if found is None:
+                raise HTTPException(status_code=404, detail="找不到此会话。")
+            selected, conversation = found
+            history = [
+                {"question": turn["question"], "answer": turn["answer"]}
+                for turn in conversation["turns"][-8:]
+            ]
+        else:
+            selected = get_collection(request.collection)
         try:
             scope = resolve_document_scope(selected, request.document_ids)
             selection = verify_selection(
@@ -1956,7 +2019,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     selection,
                     start_offset=request.selected_start_offset,
                     end_offset=request.selected_end_offset,
-                    history=[turn.model_dump() for turn in request.history],
+                    history=history,
                     file=request.file,
                     file_type=request.file_type,
                     modified_after=request.modified_after,
@@ -1965,7 +2028,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     document_ids=scope["document_ids"],
                 )
             else:
-                if request.history:
+                if request.history and conversation is None:
                     raise HTTPException(status_code=400, detail="继续追问时请保留最初选中的原文。")
                 if request.selected_start_offset is not None or request.selected_end_offset is not None:
                     raise HTTPException(status_code=400, detail="原文选区位置无效，请重新选择。")
@@ -1974,6 +2037,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     modified_after=request.modified_after, modified_before=request.modified_before,
                     document_tags=request.document_tags,
                     document_ids=scope["document_ids"],
+                    history=history,
                 )
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
@@ -1983,7 +2047,110 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         ))
         scope["result_count"] = len(result["sources"])
         result["source_scope"] = scope
+        if conversation is not None:
+            updated = append_turn(
+                selected,
+                request.conversation_id,
+                question,
+                str(result["answer"]),
+                result["sources"],
+                mode=str(result.get("mode", "")),
+            )
+            if updated is None:
+                raise HTTPException(status_code=404, detail="找不到此会话。")
+            result["session"] = updated
         return result
+
+    @app.get("/api/conversations")
+    def conversations(
+        name: str | None = Query(default=None, alias="collection"),
+    ) -> dict[str, object]:
+        if name is not None:
+            get_collection(name)
+        return {"sessions": list_sessions(collection, name)}
+
+    @app.post("/api/conversations")
+    def create_conversation(request: ConversationCreateRequest) -> dict[str, object]:
+        selected = get_collection(request.collection)
+        return create_session(selected, request.title)
+
+    @app.get("/api/conversations/{session_id}")
+    def read_conversation(
+        session_id: int,
+        name: str | None = Query(default=None, alias="collection"),
+    ) -> dict[str, object]:
+        found = scoped_conversation(session_id, name)
+        if found is None:
+            raise HTTPException(status_code=404, detail="找不到此会话。")
+        return found[1]
+
+    @app.patch("/api/conversations/{session_id}")
+    def update_conversation(
+        session_id: int,
+        request: ConversationRenameRequest,
+    ) -> dict[str, object]:
+        found = scoped_conversation(session_id, request.collection)
+        if found is None:
+            raise HTTPException(status_code=404, detail="找不到此会话。")
+        selected, _session = found
+        updated = rename_session(selected, session_id, request.title)
+        if updated is None:
+            raise HTTPException(status_code=404, detail="找不到此会话。")
+        return updated
+
+    @app.delete("/api/conversations/{session_id}")
+    def remove_conversation(
+        session_id: int,
+        name: str | None = Query(default=None, alias="collection"),
+    ) -> dict[str, bool]:
+        found = scoped_conversation(session_id, name)
+        if found is None:
+            raise HTTPException(status_code=404, detail="找不到此会话。")
+        if not delete_session(found[0], session_id):
+            raise HTTPException(status_code=404, detail="找不到此会话。")
+        return {"deleted": True}
+
+    @app.post("/api/conversations/{session_id}/ask")
+    def ask_conversation(
+        session_id: int,
+        request: ConversationAskRequest,
+    ) -> dict[str, object]:
+        question = request.question.strip()
+        if not question:
+            raise HTTPException(status_code=400, detail="请输入问题。")
+        if len(question) > 2000:
+            raise HTTPException(status_code=400, detail="问题过长。")
+
+        found = scoped_conversation(session_id, request.collection)
+        if found is None:
+            raise HTTPException(status_code=404, detail="找不到此会话。")
+        selected, session = found
+        history = [
+            {"question": turn["question"], "answer": turn["answer"]}
+            for turn in session["turns"][-8:]
+        ]
+        try:
+            result = answer_question(selected, question, history=history)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+        sources = sources_with_annotations(selected, result["sources"])
+        updated = append_turn(
+            selected,
+            session_id,
+            question,
+            str(result["answer"]),
+            sources,
+            mode=str(result.get("mode", "")),
+        )
+        if updated is None:
+            raise HTTPException(status_code=404, detail="找不到此会话。")
+        return {
+            "answer": result["answer"],
+            "mode": result.get("mode", ""),
+            "sources": sources,
+            "session": updated,
+        }
 
     @app.post("/api/knowledge-base-compare")
     def compare_knowledge_base_answers(request: KnowledgeBaseCompareRequest) -> dict[str, object]:
