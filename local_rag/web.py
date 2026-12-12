@@ -437,7 +437,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail=f"未找到资料集：{name}") from error
 
     def sources_with_annotations(
-        selected: Collection, sources: list[dict[str, object]]
+        selected: Collection,
+        sources: list[dict[str, object]],
+        *,
+        include_content_hash: bool = False,
     ) -> list[dict[str, object]]:
         annotations_by_passage: dict[int, list[dict[str, object]]] = {}
         for annotation in list_annotations(selected):
@@ -447,8 +450,20 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         annotated_sources = []
         for source in sources:
             document = selected.document_record(str(source["file"]))
+            linked_source = dict(source)
+            content_sha256 = linked_source.get("content_sha256")
+            if include_content_hash and isinstance(content_sha256, str) and content_sha256:
+                source_url = str(linked_source.get("url") or "")
+                if not source_url.partition("?")[2]:
+                    source_url = (
+                        f"{source_url}?collection={quote(selected.collection_name, safe='')}"
+                    )
+                separator = "&" if "?" in source_url else "?"
+                linked_source["url"] = (
+                    f"{source_url}{separator}content_sha256={quote(content_sha256, safe='')}"
+                )
             annotated_sources.append({
-                **source,
+                **linked_source,
                 "document_id": document["id"] if document else None,
                 "annotations": annotations_by_passage.get(source["id"], []),
             })
@@ -2041,7 +2056,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 )
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
-        result["sources"] = sources_with_annotations(selected, result["sources"])
+        result["sources"] = sources_with_annotations(
+            selected, result["sources"], include_content_hash=True
+        )
         scope["matched_document_ids"] = list(dict.fromkeys(
             source["document_id"] for source in result["sources"] if source["document_id"] is not None
         ))
@@ -2134,7 +2151,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
 
-        sources = sources_with_annotations(selected, result["sources"])
+        sources = sources_with_annotations(
+            selected, result["sources"], include_content_hash=True
+        )
         updated = append_turn(
             selected,
             session_id,
@@ -2249,7 +2268,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def export_answer_docx(payload: AnswerExportRequest, http_request: Request) -> Response:
         from rag_workbench.answer_doc_export import render_answer_docx
 
-        _selected, session, base_url = verified_answer_export(payload, http_request)
+        _selected, session, base_url = verified_answer_export(payload, http_request, for_share=True)
         try:
             document = render_answer_docx(session, base_url=base_url)
         except ValueError as error:
@@ -2309,7 +2328,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     ) -> dict[str, str]:
         from rag_workbench.answer_share import render_share_html
 
-        _selected, session, base_url = verified_answer_export(payload, http_request, for_share=True)
+        _selected, session, base_url = verified_answer_export(payload, http_request)
         try:
             page = render_share_html(session, base_url=base_url, preview=True)
         except ValueError as error:

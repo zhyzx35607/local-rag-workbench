@@ -35,6 +35,11 @@ def test_answer_export_downloads_reading_note_with_openable_source(tmp_path, col
     assert answer["sources"][0]["content_sha256"] == hashlib.sha256(
         excerpt.encode("utf-8")
     ).hexdigest()
+    answer_source_url = answer["sources"][0]["url"]
+    assert parse_qs(urlsplit(answer_source_url).query)["content_sha256"] == [
+        answer["sources"][0]["content_sha256"]
+    ]
+    assert client.get(answer_source_url).status_code == 200
 
     response = client.post(
         "/api/answer-export",

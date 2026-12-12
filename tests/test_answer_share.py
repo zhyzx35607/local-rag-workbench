@@ -1,5 +1,5 @@
 from html import escape
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -51,6 +51,7 @@ def test_share_preview_publish_download_restart_and_revoke(answered_collection):
     for value in (payload["question"], payload["answer"], payload["collection"], excerpt):
         assert escape(value) in page.text
     source = share["sources"][0]
+    assert urljoin(str(client.base_url), payload["sources"][0]["url"]) == source["url"]
     assert escape(source["title"]) in page.text
     assert escape(source["location"]) in page.text
     parsed = urlsplit(source["url"])
