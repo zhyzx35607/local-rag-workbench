@@ -104,6 +104,8 @@ jobs:
         run: uv run --no-sync python scripts/smoke-audio-ingest.py
       - name: 验收扫描 PDF OCR 和页码引用
         run: uv run --no-sync python scripts/smoke_scanned_pdf.py
+      - name: 验收文件夹批量导入和新资料问答
+        run: uv run --no-sync python scripts/smoke_folder_import.py
       - name: 检查已安装命令
         run: uv run --no-sync local-rag --help
       - name: 检查批量答案命令

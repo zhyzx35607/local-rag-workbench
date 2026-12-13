@@ -350,7 +350,7 @@ function invalidateFolderImportPreview() {
   elements.folderImportPreview.hidden = true;
   elements.folderImportFiles.replaceChildren();
   elements.folderImportSummary.textContent = '';
-  elements.folderImportConfirm.disabled = true;
+  setButtonBusy(elements.folderImportConfirm, true, '确认并建立索引');
   elements.folderImportAsk.hidden = true;
 }
 
@@ -449,7 +449,6 @@ async function importFolderPreview() {
   elements.progressMessage.textContent = progressMessage;
   elements.importFeedback.hidden = true;
   elements.folderImportAsk.hidden = true;
-  elements.folderImportConfirm.disabled = true;
   setButtonBusy(elements.folderImportConfirm, true, '正在建立索引…');
   elements.importKind.disabled = true;
   elements.folderPath.disabled = true;
@@ -506,9 +505,8 @@ async function importFolderPreview() {
     if (version !== folderImportRequestVersion || state.collection !== currentCollection) return;
     await refreshStatus();
     await refreshDocuments();
-    if (currentCollection === state.collection) {
-      showPdfImportPreview(result.preview_documents, result.collection || state.collection);
-    }
+    if (version !== folderImportRequestVersion || state.collection !== currentCollection) return;
+    showPdfImportPreview(result.preview_documents, result.collection || state.collection);
     const resultsByPath = new Map((result.results || []).map((item) => [item.path, item]));
     const completedFiles = state.preview.files.map((file) => {
       if (file.status === 'unsupported') return { ...file, status: 'skipped', reason: '不支持的文件格式' };
@@ -1466,10 +1464,7 @@ function collectionChanged({ restore = false } = {}) {
   elements.compareSourcePicker.replaceChildren();
   elements.filterFile.replaceChildren(node('option', '', '所有文档'));
   elements.filterType.replaceChildren(node('option', '', '所有类型'));
-  elements.filterFile.value = '';
-  elements.filterType.value = '';
-  elements.filterAfter.value = '';
-  elements.filterBefore.value = '';
+  clearAnswerFilters();
   renderDocumentTagFilters([]);
   loadedDocuments = [];
   elements.offlineBundlePreviewButton.disabled = true;
@@ -2801,6 +2796,15 @@ function answerFilters(collection = currentCollection) {
   };
 }
 
+function clearAnswerFilters() {
+  elements.filterFile.value = '';
+  elements.filterType.value = '';
+  elements.filterAfter.value = '';
+  elements.filterBefore.value = '';
+  elements.filterDocumentTags.querySelectorAll('input[name="document-tag"]:checked')
+    .forEach((input) => { input.checked = false; });
+}
+
 function renderDocumentTagFilters(tags) {
   const selected = new Set(
     [...elements.filterDocumentTags.querySelectorAll('input[name="document-tag"]:checked')]
@@ -3167,6 +3171,9 @@ elements.ocrEnabled.addEventListener('change', () => {
 elements.folderImportConfirm.addEventListener('click', importFolderPreview);
 elements.folderImportAsk.addEventListener('click', () => {
   setWorkspaceView('workspace');
+  window.questionSourceFilters.restoreAll();
+  clearAnswerFilters();
+  if (inlineSelection) clearInlineSelection();
   elements.question.scrollIntoView({ behavior: 'smooth', block: 'center' });
   elements.question.focus({ preventScroll: true });
 });

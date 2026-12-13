@@ -92,6 +92,40 @@ async def check_scan_race(page: Page, folder: Path) -> None:
     print("扫描竞态通过：改路径立即恢复按钮；旧响应未覆盖预览或解锁新扫描。", flush=True)
 
 
+async def check_collection_switch(page: Page, folder: Path) -> None:
+    folder.mkdir()
+    shutil.copyfile(SAMPLES["退款须知.md"], folder / "退款须知.md")
+    scan = page.locator("#import-button")
+    confirm = page.locator("#folder-import-confirm")
+    await page.locator("#folder-path").fill(str(folder))
+    await scan.click()
+    await expect(confirm).to_be_enabled()
+    ready, release = asyncio.Event(), asyncio.Event()
+
+    async def delay_documents(route: Route) -> None:
+        response = await route.fetch()
+        ready.set()
+        await release.wait()
+        await route.fulfill(response=response)
+
+    await page.route("**/api/documents?collection=*", delay_documents, times=1)
+    try:
+        await confirm.click()
+        await asyncio.wait_for(ready.wait(), timeout=30)
+        await page.locator("#collection-select").select_option("default")
+    finally:
+        release.set()
+    await expect(scan).to_be_enabled()
+    await expect(page.locator("#folder-import-preview")).to_be_hidden()
+    await expect(page.locator("#folder-import-ask")).to_be_hidden()
+    await scan.click()
+    await expect(confirm).to_have_text("确认并建立索引")
+    await expect(confirm).to_be_enabled()
+    await confirm.click()
+    await expect(page.locator("#folder-import-summary")).to_contain_text("成功 1 个", timeout=30_000)
+    print("切库验证通过：旧结果未显示，新知识库可重新扫描并建立索引。", flush=True)
+
+
 async def ask_and_check_source(page: Page, question: str, expected: str, relative_path: str) -> None:
     await page.locator("#question").fill(question)
     async with page.expect_response("**/api/ask") as response_info:
@@ -128,14 +162,51 @@ async def ask_and_check_source(page: Page, question: str, expected: str, relativ
 
 
 async def browser_smoke(base_url: str, folder: Path) -> None:
+    browser_errors: list[str] = []
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(headless=True)
         try:
-            page = await browser.new_page()
+            context = await browser.new_context()
+            context.on("weberror", lambda event: browser_errors.append(f"pageerror: {event.error}"))
+            context.on(
+                "console",
+                lambda message: browser_errors.append(f"console.error: {message.text}")
+                if message.type == "error" else None,
+            )
+            context.on(
+                "response",
+                lambda response: browser_errors.append(f"HTTP {response.status}: {response.url}")
+                if response.status >= 500 else None,
+            )
+            page = await context.new_page()
             await page.goto(base_url, wait_until="domcontentloaded")
             await page.locator("#new-collection-name").fill(COLLECTION)
             await page.locator('#create-collection-form button[type="submit"]').click()
             await expect(page.locator("#collection-select")).to_have_value(COLLECTION)
+
+            await page.locator("#upload-file").set_input_files(
+                ROOT / "examples/question_source_filters/会议室使用须知.md"
+            )
+            await page.locator("#import-button").click()
+            await expect(page.locator("#import-feedback")).to_contain_text(
+                "已添加 1 份文档", timeout=30_000
+            )
+            await expect(page.locator("#import-button")).to_be_enabled()
+            old_document = page.locator(".document-row").filter(has_text="会议室使用须知.md")
+            await old_document.locator(".document-tag-input").fill("旧资料")
+            await old_document.locator(".document-tag-add").click()
+            await expect(old_document.locator(".document-tag-chip")).to_contain_text("旧资料")
+            await page.locator("#question-source-search").fill("会议室")
+            await page.locator("#question-source-options input").check()
+            await page.locator("#filter-file").select_option(label="会议室使用须知.md")
+            await page.locator("#filter-type").select_option("md")
+            await page.locator("#filter-after").fill("2999-12-31")
+            await page.locator("#filter-before").fill("2000-01-01")
+            await page.locator('#filter-document-tags input[name="document-tag"]').check()
+            await expect(page.locator("#question-source-summary")).to_contain_text(
+                "仅所选 1 份资料"
+            )
+
             await page.locator("#import-kind").select_option("folder")
             await check_scan_race(page, folder)
 
@@ -166,9 +237,23 @@ async def browser_smoke(base_url: str, folder: Path) -> None:
                     assert reason, (path, status)
             await expect(page.locator("#folder-import-confirm")).to_be_disabled()
             print("逐文件索引结果：" + json.dumps(rows, ensure_ascii=False), flush=True)
+            await expect(page.locator("#question-source-summary")).to_contain_text(
+                "仅所选 1 份资料"
+            )
             await page.locator("#folder-import-ask").click()
+            await expect(page.locator("#question-source-summary")).to_have_text(
+                "整个知识库 · 共 4 份资料"
+            )
+            for selector in (
+                "#question-source-search", "#filter-file", "#filter-type", "#filter-after", "#filter-before",
+            ):
+                await expect(page.locator(selector)).to_have_value("")
+            await expect(page.locator('#filter-document-tags input:checked')).to_have_count(0)
             for case in CASES:
                 await ask_and_check_source(page, *case)
+            await check_collection_switch(page, folder.parent / "切库验证")
+            assert not browser_errors, browser_errors
+            print("浏览器错误监测：" + json.dumps(browser_errors, ensure_ascii=False), flush=True)
         finally:
             await browser.close()
 

@@ -51,6 +51,14 @@
     });
   }
 
+  function restoreAll() {
+    selectedIds = null;
+    if (!root) return;
+    search.value = '';
+    renderChoices();
+    renderSelection();
+  }
+
   function renderChoices() {
     const query = search.value.trim().toLocaleLowerCase('zh-CN');
     const visible = documents.filter((document) => (
@@ -88,10 +96,7 @@
     restore = element('button', 'text-button question-source-restore', '恢复整个知识库');
     restore.id = 'question-source-restore';
     restore.type = 'button';
-    restore.addEventListener('click', () => {
-      selectedIds = null;
-      renderSelection();
-    });
+    restore.addEventListener('click', restoreAll);
     toolbar.append(summary, restore);
     selectedList = element('div', 'question-source-selected-list');
     search = element('input', 'question-source-search');
@@ -113,11 +118,7 @@
   function reset(nextCollection) {
     collection = nextCollection;
     documents = [];
-    selectedIds = null;
-    if (!root) return;
-    search.value = '';
-    renderChoices();
-    renderSelection();
+    restoreAll();
   }
 
   function setDocuments(nextDocuments, nextCollection) {
@@ -167,6 +168,7 @@
     mount,
     reset,
     setDocuments,
+    restoreAll,
     documentIds: () => selectedIds === null ? null : [...selectedIds],
     canSubmit,
     renderScope,
