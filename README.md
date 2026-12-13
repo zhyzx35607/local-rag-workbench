@@ -13,7 +13,9 @@ rag-workbench ask "退款规则是什么？" --collection demo --format json
 rag-workbench serve
 ```
 
-导入命令会创建 `demo` 集合并索引示例退款政策。再次运行会检查文件变化，只重新索引已更改的资料。支持 PDF、Markdown 和纯文本。可使用 `collection remove` 移除单份资料，使用 `collection list`、`rename` 和 `delete` 管理集合。
+导入命令会创建 `demo` 集合并索引仓库附带的中英文退款政策样例。再次运行会检查文件变化，只重新索引已更改的资料。支持 PDF、Markdown 和纯文本。可使用 `collection remove` 移除单份资料，使用 `collection list`、`rename` 和 `delete` 管理集合。
+
+`examples/docs/refund-policy.md` 同时包含英文原文和简体中文条款，因此快速开始中的中文问题可以检索到退款规则和引用。此样例不代表系统对其他资料提供通用的跨语言检索能力。
 
 开发时也可以不安装工具，直接通过 uv 运行：
 
