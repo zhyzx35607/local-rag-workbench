@@ -1,0 +1,5 @@
+{"时间": "2026-12-14T14:43:53.129488+00:00", "事件": "冒烟开始", "日志目录": "/data/factory-tmp/auto-20280318-rag-current-lint-recovery/ci-round3-python311-20261214T144050Z/current-lint-recovery-local", "资料说明": "两份原创虚构脱敏示例，不含真实个人或机构信息。"}
+{"时间": "2026-12-14T14:43:53.139580+00:00", "事件": "正式应用启动", "命令": ["/data/factory-tmp/auto-20280318-rag-current-lint-recovery/ci-round3-python311-20261214T144050Z/venv/bin/rag-workbench", "serve", "--no-browser", "--host", "127.0.0.1", "--port", "51953"], "资料库": "/data/factory-tmp/auto-20280318-rag-current-lint-recovery/ci-round3-python311-20261214T144050Z/current-lint-recovery-local/knowledge.sqlite3"}
+{"时间": "2026-12-14T14:43:58.320483+00:00", "事件": "链路验证通过", "导入资料数": 2, "限定问答数": 2, "实际模型请求数": 2, "来源页已打开": true, "回答质量验收": false}
+{"时间": "2026-12-14T14:43:58.709955+00:00", "事件": "正式应用已停止", "退出码": -15}
+{"时间": "2026-12-14T14:43:58.807803+00:00", "事件": "冒烟结束", "退出码": 0}

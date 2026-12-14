@@ -766,9 +766,11 @@ uv build
 
 ### CI 检查修复记录
 
-此前最近的失败运行是 [GitHub Actions #130](https://github.com/zhyzx35607/local-rag-workbench/actions/runs/49266471137)，失败提交完整 SHA 为 `4f434a83cca1949a67329290ef73828f1c39a732`，失败命令为 `uv run --no-sync ruff check .`。完整 Ruff 输出保存在 [`evidence/ci/49266471137-ruff.log`](evidence/ci/49266471137-ruff.log)。根因是 `scripts/smoke_directory_sync.py` 中目录同步断言被错放进 `verify_default_directory_import`，引用了该函数作用域中未定义的 `updated`、`added`、`unchanged` 和 `outside`，并令 `added` 变量未使用，合计触发 11 项 Ruff 错误。源码修复提交 `840f70b66a2d45b8331aec852917ba540599f837` 将同步断言归回 `verify_sync`，恢复默认目录导入函数的变量与断言；无需修改依赖。
+此前最近的失败运行是 [GitHub Actions #130](https://github.com/zhyzx35607/local-rag-workbench/actions/runs/49266471137)，失败提交完整 SHA 为 `4f434a83cca1949a67329290ef73828f1c39a732`，失败命令为 `uv run --no-sync ruff check .`。完整失败输出（全部 11 项 Ruff 诊断）保存在 [`evidence/ci/49266471137-ruff.log`](evidence/ci/49266471137-ruff.log)。根因是 `scripts/smoke_directory_sync.py` 中目录同步断言被错放进 `verify_default_directory_import`，引用了该函数作用域中未定义的 `updated`、`added`、`unchanged` 和 `outside`，并令 `added` 变量未使用，合计触发 11 项 Ruff 错误。源码修复提交 `840f70b66a2d45b8331aec852917ba540599f837` 将同步断言归回 `verify_sync`，恢复默认目录导入函数的变量与断言；这是源码作用域/断言位置错误，无需修改依赖。
 
-修复分支的 CI 运行 `scripts/smoke_current_lint_recovery.py`：通过正式 `rag-workbench serve` 入口导入两份虚构脱敏资料，对每份资料单独限定问题、检查实际模型 HTTP 请求未混入另一份资料，并打开并核对相应来源页。该工作流将 `run.jsonl`、`http.jsonl`、`model.jsonl` 和 `app.log` 作为 Actions artifact 上传，名称为 `current-lint-recovery-<run_id>-<run_attempt>`，以便按运行 SHA 下载完整日志。
+修复提交 `1ac4c4140dc3db32b48839df3e3ca3f2ed7b2956` 的 [push CI #135](https://github.com/zhyzx35607/local-rag-workbench/actions/runs/49315636469) 和 [PR CI #136](https://github.com/zhyzx35607/local-rag-workbench/actions/runs/49315650503) 均为 Success。CI 按 `.github/workflows/ci.yml` 执行完整验收，并上传名为 `current-lint-recovery-49315636469-1` 与 `current-lint-recovery-49315650503-1` 的完整链路日志 artifact。
+
+本地同一代码 SHA `1ac4c4140dc3db32b48839df3e3ca3f2ed7b2956` 的正式入口实跑日志保存在 [`evidence/ci/current-lint-recovery-1ac4c414/`](evidence/ci/current-lint-recovery-1ac4c414/)：[`run.jsonl`](evidence/ci/current-lint-recovery-1ac4c414/run.jsonl)、[`http.jsonl`](evidence/ci/current-lint-recovery-1ac4c414/http.jsonl)、[`model.jsonl`](evidence/ci/current-lint-recovery-1ac4c414/model.jsonl) 和 [`app.log`](evidence/ci/current-lint-recovery-1ac4c414/app.log)。日志记录通过正式 `rag-workbench serve` 入口导入两份原创虚构脱敏资料，分别限定范围提问，确认两次真实 HTTP 模型请求只携带所选资料，并成功打开对应来源页；脚本最终退出码为 0。该流程使用本地可控模型，只验收传输、资料范围和来源链路，不代表真实模型回答质量。工作流会将同样四份文件作为 Actions artifact 上传，名称格式为 `current-lint-recovery-<run_id>-<run_attempt>`。
 
 `smoke_inline_document_ask.py` 使用真实浏览器在临时数据库中导入 `examples/answer_export/退款须知.md`，验证选中原文提问、结合文档上下文追问、点击来源引用，以及返回并恢复原文选区。
 
