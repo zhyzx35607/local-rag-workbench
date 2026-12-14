@@ -55,8 +55,10 @@ def _extractive_answer(
         f"{turn['question']} {turn['answer']}"
         for turn in (history or [])[-3:]
     )
-    question_terms = set(_query_terms(f"{question} {prior_context}".lower()))
+    question_terms = set(_query_terms(question.lower()))
+    context_terms = set(_query_terms(prior_context.lower())) - question_terms
     chosen: list[str] = []
+    scored_passages = []
     for passage in passages[:4]:
         sentences = re.split(r"(?<=[。！？])|(?<=[.!?])\s+|\n+", passage.content.strip())
         scored = []
@@ -65,12 +67,24 @@ def _extractive_answer(
             if not sentence or re.match(r"^#{1,6}(?:\s|$)", sentence):
                 continue
             terms = set(_query_terms(sentence.lower()))
-            overlap = len(question_terms & terms)
-            scored.append((overlap, index, sentence))
-        best = sorted(scored, key=lambda item: (-item[0], item[1]))[:2]
-        chosen.extend(sentence for overlap, _, sentence in best if overlap > 0)
+            question_overlap = len(question_terms & terms)
+            context_overlap = len(context_terms & terms)
+            scored.append((question_overlap, context_overlap, index, sentence))
+        scored_passages.append(scored)
+    has_question_match = any(
+        question_overlap
+        for scored in scored_passages
+        for question_overlap, _, _, _ in scored
+    )
+    for scored in scored_passages:
+        if has_question_match:
+            best = sorted(scored, key=lambda item: (-item[0], item[2]))[:2]
+            chosen.extend(sentence for overlap, _, _, sentence in best if overlap > 0)
+        else:
+            best = sorted(scored, key=lambda item: (-item[1], item[2]))[:2]
+            chosen.extend(sentence for _, overlap, _, sentence in best if overlap > 0)
         if not chosen and best:
-            chosen.append(best[0][2])
+            chosen.append(best[0][3])
         if len(chosen) >= 3:
             break
     answer = " ".join(dict.fromkeys(chosen))
@@ -185,26 +199,45 @@ def answer_question(
     history: list[dict[str, str]] | None = None,
 ) -> dict[str, object]:
     turns = (history or [])[-8:]
-    retrieval_query = " ".join(
-        [
-            question,
-            *(
-                text
-                for turn in reversed(turns[-3:])
-                for text in (turn["answer"], turn["question"])
+    search_filters = {
+        "file": file,
+        "file_type": file_type,
+        "modified_after": modified_after,
+        "modified_before": modified_before,
+        "tags": document_tags,
+        "document_ids": document_ids,
+    }
+    current_passages = collection.search(question, limit=limit, **search_filters)
+    if turns:
+        retrieval_query = " ".join(
+            [
+                question,
+                *(
+                    text
+                    for turn in reversed(turns[-3:])
+                    for text in (turn["answer"], turn["question"])
+                ),
+            ]
+        )
+        contextual_passages = collection.search(
+            retrieval_query, limit=limit, **search_filters
+        )
+        current_terms = set(_query_terms(question.lower()))
+        current_ranks = {passage.id: index for index, passage in enumerate(current_passages)}
+        contextual_ranks = {
+            passage.id: index for index, passage in enumerate(contextual_passages)
+        }
+        candidates = {passage.id: passage for passage in (*current_passages, *contextual_passages)}
+        passages = sorted(
+            candidates.values(),
+            key=lambda passage: (
+                -len(current_terms & set(_query_terms(passage.content.lower()))),
+                current_ranks.get(passage.id, limit),
+                contextual_ranks.get(passage.id, limit),
             ),
-        ]
-    )
-    passages = collection.search(
-        retrieval_query,
-        limit=limit,
-        file=file,
-        file_type=file_type,
-        modified_after=modified_after,
-        modified_before=modified_before,
-        tags=document_tags,
-        document_ids=document_ids,
-    )
+        )[:limit]
+    else:
+        passages = current_passages
     selected_text = selected_text.strip() if selected_text else ""
     if selected_text and selected_passage is not None:
         selected_document_id = selected_passage.document_id

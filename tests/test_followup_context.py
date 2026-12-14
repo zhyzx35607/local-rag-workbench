@@ -21,6 +21,16 @@ def followup_client(tmp_path, monkeypatch):
             ("schedule.md", "# Model schedule\n\nLarkspur ZX17 follows Cobalt for scheduled work."),
             ("duration.md", "# Duration\n\nCobalt lasts 42 minutes."),
             ("building.md", "# Building access\n\nThe west staircase opens at sunrise."),
+            (
+                "trail-guide.txt",
+                "For a day hike, carry at least two liters of water per person.",
+            ),
+            (
+                "退款须知.md",
+                "未拆封商品自购买之日起 30 天内可申请退款。"
+                "退货前请保留订单号并联系客服。\n\n"
+                "因质量问题退货，由商家承担退货运费；其他退货由购买人承担运费。",
+            ),
         ):
             client.post(
                 "/api/upload",
@@ -88,6 +98,29 @@ def test_requests_without_history_do_not_inherit_previous_conversations(followup
         assert independent_request.json()["sources"] == []
         assert "Larkspur" not in independent_request.json()["answer"]
         assert "Cobalt" not in independent_request.json()["answer"]
+
+
+def test_current_topic_outweighs_retrieved_old_topic(followup_client):
+    client = followup_client
+    history = [{
+        "question": "未拆封商品最晚可以在购买后多少天申请退款？",
+        "answer": (
+            "未拆封商品自购买之日起 30 天内可申请退款。"
+            "因质量问题退货，由商家承担退货运费。"
+        ),
+    }]
+    response = client.post(
+        "/api/ask",
+        json={
+            "question": "How much water should each person carry for a day hike?",
+            "history": history,
+        },
+    )
+    response.raise_for_status()
+    answer = response.json()
+    assert "two liters of water per person" in answer["answer"]
+    assert "退款" not in answer["answer"]
+    assert answer["sources"][0]["title"] == "trail-guide.txt"
 
 
 def test_history_entities_aid_retrieval_without_becoming_source_evidence(followup_client):

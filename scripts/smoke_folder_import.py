@@ -31,6 +31,11 @@ CASES = (
     ("How much water should each person carry for a day hike?", "two liters of water per person", "trail-guide.txt"),
     ("What is the replacement filter part number?", "RF-2084", "手册/scanned-manual.pdf"),
 )
+FOLLOWUP_CASES = (
+    CASES[0],
+    ("那退货运费由谁承担？", "商家承担退货运费", "退款须知.md"),
+    ("那还有什么要注意？", "退货前请保留订单号并联系客服", "退款须知.md"),
+)
 
 
 def wait_for_server(server: subprocess.Popen, base_url: str, log_path: Path) -> None:
@@ -127,14 +132,47 @@ async def check_collection_switch(page: Page, folder: Path) -> None:
     print("切库验证通过：旧结果未显示，新知识库可重新扫描并建立索引。", flush=True)
 
 
-async def ask_and_check_source(page: Page, question: str, expected: str, relative_path: str) -> None:
+def write_evidence(path: Path, value: object) -> None:
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+async def ask(
+    page: Page,
+    question: str,
+    history: list[dict[str, str]],
+    evidence_dir: Path,
+    label: str,
+) -> dict:
     await page.locator("#question").fill(question)
     async with page.expect_response("**/api/ask") as response_info:
         await page.locator("#ask-button").click()
     response = await response_info.value
+    result = await response.json() if response.ok else await response.text()
+    request = response.request.post_data_json
+    write_evidence(evidence_dir / f"{label}.json", {
+        "request": request,
+        "status": response.status,
+        "response": result,
+    })
     assert response.ok, f"提问失败：HTTP {response.status}"
-    result = await response.json()
+    assert request["question"] == question and request["collection"] == COLLECTION, request
+    assert request["history"] == history, request
     assert result["mode"] == "extractive", result
+    await expect(page.locator("#answer-area .answer-text")).to_have_text(result["answer"])
+    await expect(page.locator("#answer-area a.source-card")).to_have_count(len(result["sources"]))
+    return result
+
+
+async def ask_and_check_source(
+    page: Page,
+    question: str,
+    expected: str,
+    relative_path: str,
+    history: list[dict[str, str]],
+    evidence_dir: Path,
+    label: str,
+) -> dict[str, str]:
+    result = await ask(page, question, history, evidence_dir, label)
     answer = page.locator("#answer-area .answer-text")
     await expect(answer).to_contain_text(expected)
     source = next(
@@ -149,9 +187,18 @@ async def ask_and_check_source(page: Page, question: str, expected: str, relativ
     async with page.expect_popup() as popup_info:
         await citation.click()
     reader = await popup_info.value
-    await expect(reader.locator("#annotation-source-text")).to_contain_text(expected)
+    source_text = reader.locator("#annotation-source-text")
+    await expect(source_text).to_contain_text(expected)
+    if relative_path.endswith(".pdf"):
+        await reader.locator('[data-source-view="text"]').click()
+    await expect(source_text).to_be_visible()
+    await source_text.screenshot(
+        path=evidence_dir / f"{label}-citation.png"
+    )
     await reader.close()
+    await page.locator("#answer-area").screenshot(path=evidence_dir / f"{label}-answer.png")
     print(json.dumps({
+        "request_history_turns": len(history),
         "question": question,
         "answer": await answer.inner_text(),
         "mode": result["mode"],
@@ -160,9 +207,52 @@ async def ask_and_check_source(page: Page, question: str, expected: str, relativ
         "excerpt": source["excerpt"],
         "citation_opened": True,
     }, ensure_ascii=False), flush=True)
+    return {"question": question, "answer": result["answer"]}
 
 
-async def browser_smoke(base_url: str, folder: Path) -> None:
+async def verify_empty_conversation(page: Page) -> None:
+    await expect(page.locator("#collection-select")).to_have_value(COLLECTION)
+    await expect(page.locator("#question")).to_have_value("")
+    await expect(page.locator("#conversation-status")).to_have_attribute("data-state", "new")
+    await expect(page.locator("#conversation-history")).to_be_hidden()
+    await expect(page.locator("#conversation-turns > li")).to_have_count(0)
+    await expect(page.locator("#answer-area .answer-placeholder")).to_be_visible()
+    await expect(page.locator("#answer-area .answer-text, #answer-area a.source-card")).to_have_count(0)
+
+
+async def check_followups_and_reset(page: Page, evidence_dir: Path) -> None:
+    await page.locator("#new-conversation-button").click()
+    await verify_empty_conversation(page)
+    history: list[dict[str, str]] = []
+    for index, case in enumerate(FOLLOWUP_CASES, start=1):
+        if history:
+            await page.locator("#answer-area .answer-follow-up").click()
+            await expect(page.locator("#question")).to_be_focused()
+        history.append(await ask_and_check_source(
+            page, *case, history, evidence_dir, f"followup-{index}"
+        ))
+        await expect(page.locator("#conversation-status")).to_contain_text(f"{index} 轮问答")
+    await page.locator("#conversation-history > summary").click()
+    await expect(page.locator("#conversation-turns .conversation-question")).to_have_text(
+        [turn["question"] for turn in history]
+    )
+    await expect(page.locator("#conversation-turns .conversation-answer")).to_have_text(
+        [turn["answer"] for turn in history]
+    )
+    await page.locator("#conversation-panel").screenshot(path=evidence_dir / "conversation-history.png")
+    await page.locator("#question").fill("待清除的草稿")
+    await page.locator("#new-conversation-button").click()
+    await verify_empty_conversation(page)
+    await page.screenshot(path=evidence_dir / "new-conversation.png", full_page=True)
+    result = await ask(page, FOLLOWUP_CASES[-1][0], [], evidence_dir, "after-reset")
+    assert result["sources"] == [], result
+    assert not any(term in result["answer"] for term in ("退款", "运费", "订单号")), result
+    await expect(page.locator("#answer-area .answer-follow-up-history")).to_have_count(0)
+    await page.locator("#answer-area").screenshot(path=evidence_dir / "after-reset-answer.png")
+    print("两轮追问及新会话通过：草稿、旧问答和引用均清空；同一含糊问题以空 history 提交且无旧答案或来源。", flush=True)
+
+
+async def browser_smoke(base_url: str, folder: Path, evidence_dir: Path) -> None:
     browser_errors: list[str] = []
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(headless=True)
@@ -223,6 +313,8 @@ async def browser_smoke(base_url: str, folder: Path) -> None:
                 assert status == ("不支持" if path.endswith(".csv") else "待导入"), (path, status)
             await expect(page.locator("#folder-path")).to_have_value("")
             await expect(page.locator("#ocr-enabled")).to_be_checked()
+            write_evidence(evidence_dir / "folder-preview.json", rows)
+            await page.locator("#folder-import-preview").screenshot(path=evidence_dir / "folder-preview.png")
             print("真实目录选择与递归预览：" + json.dumps(rows, ensure_ascii=False), flush=True)
 
             await page.locator("#folder-import-confirm").click()
@@ -237,6 +329,8 @@ async def browser_smoke(base_url: str, folder: Path) -> None:
                 if status != "已索引":
                     assert reason, (path, status)
             await expect(page.locator("#folder-import-confirm")).to_be_disabled()
+            write_evidence(evidence_dir / "folder-results.json", rows)
+            await page.locator("#folder-import-preview").screenshot(path=evidence_dir / "folder-results.png")
             print("逐文件索引结果：" + json.dumps(rows, ensure_ascii=False), flush=True)
             await expect(page.locator("#question-source-summary")).to_contain_text(
                 "仅所选 1 份资料"
@@ -250,54 +344,59 @@ async def browser_smoke(base_url: str, folder: Path) -> None:
             ):
                 await expect(page.locator(selector)).to_have_value("")
             await expect(page.locator('#filter-document-tags input:checked')).to_have_count(0)
-            for case in CASES:
-                await ask_and_check_source(page, *case)
+            history: list[dict[str, str]] = []
+            for index, case in enumerate(CASES, start=1):
+                history.append(await ask_and_check_source(
+                    page, *case, history, evidence_dir, f"new-document-{index}"
+                ))
+            await check_followups_and_reset(page, evidence_dir)
             await check_collection_switch(page, folder.parent / "切库验证")
             assert not browser_errors, browser_errors
             print("浏览器错误监测：" + json.dumps(browser_errors, ensure_ascii=False), flush=True)
         finally:
+            write_evidence(evidence_dir / "browser-errors.json", browser_errors)
             await browser.close()
 
 
 def main() -> int:
-    with tempfile.TemporaryDirectory(prefix="folder-import-smoke-") as temporary:
-        work = Path(temporary)
-        folder = work / "混合资料"
-        for relative_path, source in SAMPLES.items():
-            destination = folder / relative_path
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, destination)
-        (folder / "损坏.pdf").write_bytes(b"not a valid PDF")
-        (folder / "不支持.csv").write_text("item,value\nexample,1\n", encoding="utf-8")
-        environment = os.environ.copy()
-        environment["LOCAL_RAG_DB"] = str(work / "collection.sqlite3")
-        for name in (
-            "LOCAL_RAG_BASE_URL", "LOCAL_RAG_MODEL", "LOCAL_RAG_API_KEY",
-            "OPENAI_BASE_URL", "OPENAI_API_BASE", "OPENAI_MODEL", "OPENAI_API_KEY",
-        ):
-            environment.pop(name, None)
-        with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
-            port = listener.getsockname()[1]
-        base_url = f"http://127.0.0.1:{port}"
-        log_path = work / "uvicorn.log"
-        with log_path.open("w", encoding="utf-8") as log:
-            server = subprocess.Popen(
-                [sys.executable, "-m", "uvicorn", "local_rag.web:create_app", "--factory",
-                 "--host", "127.0.0.1", "--port", str(port)],
-                cwd=ROOT, env=environment, stdout=log, stderr=subprocess.STDOUT,
-            )
+    work = Path(tempfile.mkdtemp(prefix="folder-import-smoke-"))
+    print(f"验证记录与截图保存在 {work}", flush=True)
+    folder = work / "混合资料"
+    for relative_path, source in SAMPLES.items():
+        destination = folder / relative_path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, destination)
+    (folder / "损坏.pdf").write_bytes(b"not a valid PDF")
+    (folder / "不支持.csv").write_text("item,value\nexample,1\n", encoding="utf-8")
+    environment = os.environ.copy()
+    environment["LOCAL_RAG_DB"] = str(work / "collection.sqlite3")
+    for name in (
+        "LOCAL_RAG_BASE_URL", "LOCAL_RAG_MODEL", "LOCAL_RAG_API_KEY",
+        "OPENAI_BASE_URL", "OPENAI_API_BASE", "OPENAI_MODEL", "OPENAI_API_KEY",
+    ):
+        environment.pop(name, None)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    base_url = f"http://127.0.0.1:{port}"
+    log_path = work / "uvicorn.log"
+    with log_path.open("w", encoding="utf-8") as log:
+        server = subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "local_rag.web:create_app", "--factory",
+             "--host", "127.0.0.1", "--port", str(port)],
+            cwd=ROOT, env=environment, stdout=log, stderr=subprocess.STDOUT,
+        )
+        try:
+            wait_for_server(server, base_url, log_path)
+            asyncio.run(browser_smoke(base_url, folder, work))
+        finally:
+            server.terminate()
             try:
-                wait_for_server(server, base_url, log_path)
-                asyncio.run(browser_smoke(base_url, folder))
-            finally:
-                server.terminate()
-                try:
-                    server.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    server.kill()
-                    server.wait(timeout=5)
-    print("通过：真实文件夹导入、逐文件结果、三种资料的实际离线问答与引用原文。")
+                server.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                server.kill()
+                server.wait(timeout=5)
+    print("通过：真实文件夹导入、逐文件结果、三种资料的离线问答与原文、两轮追问和新会话隔离。")
     return 0
 
 
