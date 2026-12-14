@@ -65,3 +65,53 @@ def test_readme_chinese_refund_question_returns_chinese_citation(tmp_path: Path)
         and "30 天内" in source["excerpt"]
         for source in answer["sources"]
     )
+
+
+def test_cli_ask_limits_sources_to_selected_documents(tmp_path: Path) -> None:
+    database = tmp_path / "document-scope.sqlite3"
+    documents = tmp_path / "documents"
+    documents.mkdir()
+    (documents / "差旅制度.md").write_text(
+        "差旅住宿每日报销上限为 500 元。", encoding="utf-8"
+    )
+    (documents / "会议室须知.md").write_text(
+        "会议室预约需提前一天申请。", encoding="utf-8"
+    )
+    imported = _run_cli(database, "collection", "add", "demo", str(documents))
+    assert imported["imported"] == 2
+
+    answer = _run_cli(
+        database,
+        "ask",
+        "差旅住宿报销上限是多少？",
+        "--collection",
+        "demo",
+        "--source",
+        "差旅制度.md",
+        "--format",
+        "json",
+    )
+
+    assert "500 元" in answer["answer"]
+    assert answer["source_scope"]["mode"] == "selected"
+    assert answer["source_scope"]["document_count"] == 1
+    assert answer["source_scope"]["matched_document_ids"] == [answer["sources"][0]["document_id"]]
+    assert answer["source_scope"]["result_count"] == len(answer["sources"]) > 0
+    assert {source["title"] for source in answer["sources"]} == {"差旅制度.md"}
+
+    unmatched = _run_cli(
+        database,
+        "ask",
+        "差旅住宿报销上限是多少？",
+        "--collection",
+        "demo",
+        "--source",
+        "会议室须知.md",
+        "--format",
+        "json",
+    )
+
+    assert "选定资料范围内未找到匹配内容" in unmatched["answer"]
+    assert unmatched["sources"] == []
+    assert unmatched["source_scope"]["matched_document_ids"] == []
+    assert unmatched["source_scope"]["result_count"] == 0
