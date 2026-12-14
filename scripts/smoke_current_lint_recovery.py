@@ -318,14 +318,14 @@ def verify(
                 "问答来源不属于选定资料。",
             )
             require(
-                content.strip() in source.get("excerpt", ""),
+                selected_text in source.get("excerpt", ""),
                 "来源摘录与导入的原文不一致。",
             )
             source_url = source.get("url", "")
             require(source_url.startswith("/source/"), "问答没有返回正式来源入口。")
             page = html.unescape(client.request(source_url).decode("utf-8"))
             require(
-                title in page and content.strip() in page,
+                title in page and selected_text in page,
                 "实际打开的来源页与所选原文不一致。",
             )
         check_process(server)

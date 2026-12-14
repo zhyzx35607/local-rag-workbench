@@ -764,6 +764,10 @@ uv build
 
 `smoke_current_lint_recovery.py` 需要 `TMPDIR` 指向已存在且可写的临时目录。脚本启动真实工作台和本地可控的模型 HTTP 测试服务，在临时数据库中导入两份原创示例资料，验证限定范围的问答请求确实发送到模型接口、只包含选中资料，并能返回对应的真实来源页面。资料与完整日志均保留在 `TMPDIR` 下；可用 `--log-dir` 指定其中一个尚不存在的新目录。此流程只验证 HTTP 传输、资料范围和来源链路，不验收真实模型的回答质量。
 
+### CI 检查修复记录
+
+最新失败运行：[GitHub Actions #130](https://github.com/zhyzx35607/local-rag-workbench/actions/runs/49266471137)，失败提交完整 SHA 为 `4f434a83cca1949a67329290ef73828f1c39a732`，失败命令为 `uv run --no-sync ruff check .`。根因是 `scripts/smoke_directory_sync.py` 中目录同步断言被错放进 `verify_default_directory_import`，引用了该函数作用域中未定义的 `updated`、`added`、`unchanged` 和 `outside` 等变量，触发 Ruff 未定义名称检查。最小源码修复已由提交 `840f70b66a2d45b8331aec852917ba540599f837` 将同步断言归回 `verify_sync`，并恢复默认目录导入函数的变量与断言；该修复提交已纳入当前分支历史。
+
 `smoke_inline_document_ask.py` 使用真实浏览器在临时数据库中导入 `examples/answer_export/退款须知.md`，验证选中原文提问、结合文档上下文追问、点击来源引用，以及返回并恢复原文选区。
 
 2026-12-11 验证记录：选段提问相关测试 3 项通过；真实浏览器端到端冒烟通过两种选段问题，覆盖原文展示、上下文追问、来源点击及原选区恢复；Ruff 检查通过。脱敏与密钥扫描检查 Git 提交历史及工作区资料与代码均通过，未发现当前环境密钥原值。
