@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from rag_workbench.cli_i18n import ChineseArgumentParser as _ChineseArgumentParser
+from rag_workbench.folder_import import sync_folder
 from rag_workbench.question_source_filters import resolve_document_scope
 
 from .answer import answer_question
@@ -65,7 +66,7 @@ def _parser() -> argparse.ArgumentParser:
     serve_parser.add_argument("--port", type=int, default=8000, help="监听端口")
     serve_parser.add_argument("--no-browser", action="store_true", help="启动后不自动打开浏览器")
 
-    import_parser = commands.add_parser("import", help="将 PDF、Markdown、文本文件或目录导入默认资料集")
+    import_parser = commands.add_parser("import", help="导入文档或重新同步目录到默认资料集（移除目录中已删除的资料）")
     import_parser.add_argument("path", type=Path)
 
     search_parser = commands.add_parser("search", help="在默认资料集中检索原文片段")
@@ -117,7 +118,7 @@ def _parser() -> argparse.ArgumentParser:
     collection_commands.add_parser("list", help="以 JSON 列出资料集")
     create_parser = collection_commands.add_parser("create", help="创建空资料集")
     create_parser.add_argument("name")
-    add_parser = collection_commands.add_parser("add", help="向资料集导入或更新资料")
+    add_parser = collection_commands.add_parser("add", help="向资料集导入文档或重新同步目录（移除目录中已删除的资料）")
     add_parser.add_argument("name")
     add_parser.add_argument("path", type=Path)
     remove_parser = collection_commands.add_parser("remove", help="从资料集中移除一份资料")
@@ -415,7 +416,8 @@ def main(argv: list[str] | None = None) -> None:
                 threading.Timer(0.8, lambda: webbrowser.open(url)).start()
             uvicorn.run(create_app(), host=args.host, port=args.port)
         elif args.command == "import":
-            result = import_path(database, args.path)
+            importer = sync_folder if args.path.expanduser().is_dir() else import_path
+            result = importer(database, args.path)
             print(json.dumps(result, indent=2))
         elif args.command == "search":
             query = " ".join(args.query)
@@ -480,7 +482,8 @@ def main(argv: list[str] | None = None) -> None:
                     if current:
                         print(f"[{completed}/{total}] 已处理 {current}", file=sys.stderr, flush=True)
 
-                result = import_path(
+                importer = sync_folder if args.path.expanduser().is_dir() else import_path
+                result = importer(
                     _collection(database, args.name), args.path, report_progress
                 )
                 print(json.dumps(result, indent=2))

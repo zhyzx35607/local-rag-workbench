@@ -501,6 +501,11 @@
           <input id="ocr-enabled" type="checkbox" aria-describedby="ocr-note" checked>
           <span>使用本地 OCR 识别扫描版 PDF 页面</span>
         </label>
+        <label class="ocr-toggle" id="directory-sync-controls" for="directory-sync-enabled" hidden>
+          <input id="directory-sync-enabled" type="checkbox" aria-describedby="directory-sync-note" checked>
+          <span>同步服务器文件夹（删除源文件时也移除对应索引）</span>
+        </label>
+        <p class="ocr-note" id="directory-sync-note" role="status" hidden>取消勾选可仅导入或更新文件，不移除已删除文件的索引；浏览器选择的本地文件夹始终只上传所选文件。</p>
         <p class="ocr-note" id="ocr-note" role="status">OCR 使用本机 Tesseract 及可选 Python 软件包 pytesseract 和 pypdfium2。</p>
         <div class="import-progress" id="import-progress" hidden aria-live="polite">
           <span class="progress-spinner" aria-hidden="true"></span>

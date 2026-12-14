@@ -30,7 +30,7 @@ from .document_compare import compare_documents
 from rag_workbench.document_compare import compare_document_versions
 from .ingest import import_path, ocr_status
 from .storage import Collection, passage_json
-from rag_workbench.folder_import import import_folder, preview_folder
+from rag_workbench.folder_import import import_folder, preview_folder, sync_folder
 from rag_workbench.answer_export import render_answer_markdown
 from rag_workbench.source_pack import render_source_pack_markdown
 from rag_workbench.library_catalog import render_catalog_html
@@ -81,10 +81,11 @@ class FolderPreviewRequest(BaseModel):
     path: str = Field(min_length=1)
     collection: str = "default"
     ocr: bool = False
+    sync: bool = False
 
 
 class FolderImportRequest(FolderPreviewRequest):
-    files: list[str] = Field(min_length=1)
+    files: list[str] | None = None
 
 
 class ObsidianImportRequest(BaseModel):
@@ -1228,7 +1229,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         selected = get_collection(request.collection)
         try:
             return {
-                **preview_folder(request.path, selected, ocr=request.ocr),
+                **preview_folder(request.path, selected, ocr=request.ocr, sync=request.sync),
                 "collection": request.collection,
             }
         except (OSError, ValueError) as error:
@@ -1237,9 +1238,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def import_document_folder(
         selected: Collection,
         path: str | Path,
-        relative_files: list[str],
+        relative_files: list[str] | None,
         collection_name: str,
         ocr: bool,
+        sync: bool = False,
     ) -> dict[str, object]:
         def update_progress(current: str, completed: int, total: int) -> None:
             with progress_lock:
@@ -1257,14 +1259,25 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     ocr_pages=ocr_pages,
                 )
 
-        result = import_folder(
-            selected,
-            path,
-            files=relative_files,
-            on_progress=update_progress,
-            ocr=ocr,
-            on_page_progress=update_page_progress,
-        )
+        if sync:
+            result = sync_folder(
+                selected,
+                path,
+                on_progress=update_progress,
+                ocr=ocr,
+                on_page_progress=update_page_progress,
+            )
+        else:
+            if relative_files is None:
+                raise ValueError("导入文件夹时必须提供文件清单。")
+            result = import_folder(
+                selected,
+                path,
+                files=relative_files,
+                on_progress=update_progress,
+                ocr=ocr,
+                on_page_progress=update_page_progress,
+            )
         result = imported_pdf_documents(selected, collection_name, path, result)
         result["collection"] = collection_name
         nonlocal last_import
@@ -1283,7 +1296,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 active=True,
                 current="",
                 completed=0,
-                total=len(request.files),
+                total=len(request.files or []),
                 collection=request.collection,
                 page=0,
                 page_total=0,
@@ -1299,6 +1312,42 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 request.files,
                 request.collection,
                 request.ocr,
+                request.sync,
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        finally:
+            with progress_lock:
+                progress["active"] = False
+
+    @app.post("/api/directory-sync")
+    async def synchronize_document_directory(
+        request: FolderPreviewRequest,
+    ) -> dict[str, object]:
+        with progress_lock:
+            if progress["active"]:
+                raise HTTPException(status_code=409, detail="已有导入任务正在进行。")
+            progress.update(
+                active=True,
+                current="",
+                completed=0,
+                total=0,
+                collection=request.collection,
+                page=0,
+                page_total=0,
+                searchable_pages=0,
+                ocr_pages=0,
+            )
+        try:
+            selected = get_collection(request.collection)
+            return await run_in_threadpool(
+                import_document_folder,
+                selected,
+                request.path,
+                None,
+                request.collection,
+                request.ocr,
+                True,
             )
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
