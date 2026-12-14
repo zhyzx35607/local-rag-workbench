@@ -4,28 +4,45 @@
 
 ## 快速开始
 
-需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在仓库根目录安装命令行工具，导入仓库附带的退款政策样例、尝试提问并启动网页工作台：
+需要 Python 3.10 或更新版本，以及可用的 `venv` 和 `pip`。以下命令适用于 Bash 等兼容 shell，请在仓库根目录执行，并保持在同一个终端中操作。先把 `TMPDIR` 设置为仓库以外的临时目录；命令会在其中创建全新的虚拟环境、样例副本和数据库，不使用已有环境或默认知识库。
 
 ```sh
-uv tool install .
-rag-workbench collection add demo ./examples/docs
-rag-workbench ask "退款规则是什么？" --collection demo --format json
-rag-workbench serve
+: "${TMPDIR:?请先设置 TMPDIR 为仓库以外的临时目录}"
+mkdir -p "$TMPDIR"
+export TMPDIR
+workdir=$(mktemp -d "$TMPDIR/rag-workbench-start.XXXXXX")
+python3 -m venv "$workdir/venv"
+. "$workdir/venv/bin/activate"
+export PIP_CACHE_DIR="$workdir/pip-cache"
+export PYTHONPYCACHEPREFIX="$workdir/pycache"
+python -m pip install .
+
+export LOCAL_RAG_DB="$workdir/collection.sqlite3"
+unset LOCAL_RAG_BASE_URL LOCAL_RAG_MODEL LOCAL_RAG_API_KEY
+unset OPENAI_BASE_URL OPENAI_API_BASE OPENAI_MODEL OPENAI_API_KEY
+mkdir -p "$workdir/docs"
+cp examples/docs/refund-policy.md "$workdir/docs/"
+rag-workbench collection add demo "$workdir/docs/refund-policy.md"
+rag-workbench documents --collection demo
+rag-workbench ask "退款规则是什么？" --collection demo --source refund-policy.md --format json
+rag-workbench serve --no-browser --host 127.0.0.1 --port 8000
 ```
 
-导入命令会创建 `demo` 集合并索引仓库附带的中英文退款政策样例。再次运行会检查文件变化，只重新索引已更改的资料。支持 PDF、Markdown 和纯文本。可使用 `collection remove` 移除单份资料，使用 `collection list`、`rename` 和 `delete` 管理集合。
+导入命令会创建 `demo` 集合并索引退款政策样例。提问命令通过 `--source` 只检索这份资料；JSON 中应看到 `mode: "extractive"`、`source_scope.mode: "selected"` 以及非空的 `sources`。每条来源包含资料名称、原文摘录、位置和可打开的 `url`。这里刻意清除了模型配置，先验证无需外部模型的本地摘录问答，而不是模型生成。
 
-`examples/docs/refund-policy.md` 同时包含英文原文和简体中文条款，因此快速开始中的中文问题可以检索到退款规则和引用。此样例不代表系统对其他资料提供通用的跨语言检索能力。
+服务启动后，在浏览器打开 `http://127.0.0.1:8000`，选择 `demo` 知识库，在“本次提问资料”中勾选 `refund-policy.md`，再问“退款规则是什么？”。检查“实际检索范围”和来源卡片，点击回答引用打开原文，核对普通退货的 30 天期限。CLI 返回的来源地址是相对路径，也可在服务地址后拼接该 `url` 打开。若 8000 端口已被占用，可将 `--port` 改为其他空闲端口，并使用对应浏览器地址。
 
-开发时也可以不安装工具，直接通过 uv 运行：
+`examples/docs/refund-policy.md` 同时包含英文原文和简体中文条款，因此上述中文问题可以检索到退款规则和引用；这不代表对其他资料提供通用的跨语言检索能力。支持导入 PDF、Markdown 和纯文本；再次导入同一文件只会重新索引已变更的内容。可使用 `collection remove` 移除单份资料，使用 `collection list`、`rename` 和 `delete` 管理集合。
+
+停止服务时按 `Ctrl+C`。临时数据只保留在 `$workdir` 中；不再需要时，可在同一终端退出虚拟环境并清理：
 
 ```sh
-uv sync
-uv run rag-workbench collection list
-uv run rag-workbench serve
+deactivate
+rm -rf -- "$workdir"
+unset LOCAL_RAG_DB PIP_CACHE_DIR PYTHONPYCACHEPREFIX
 ```
 
-浏览器工作台默认位于 `http://127.0.0.1:8000`。默认数据库保存在 `~/.local/share/local-rag/`。设置 `LOCAL_RAG_DB` 可指定其他 SQLite 文件，适合临时验收或隔离不同工作区。
+如已安装 [uv](https://docs.astral.sh/uv/)，也可将安装步骤替换为 `uv pip install --python "$workdir/venv/bin/python" .`。后文保留 `uv run` 示例；沿用上述已激活的虚拟环境时，直接执行去掉 `uv run` 前缀后的命令即可，无需创建仓库内的 `.venv`。浏览器工作台默认位于 `http://127.0.0.1:8000`；未设置 `LOCAL_RAG_DB` 时，数据库默认保存在 `~/.local/share/local-rag/collection.sqlite3`。
 
 ### 只在选定资料中提问
 
@@ -722,6 +739,7 @@ uv run rag-workbench faq build --collection faq-demo --questions examples/faq/qu
 uv run pytest -q
 uv run ruff check .
 uv run python scripts/smoke_workflow.py
+uv run python scripts/smoke_current_lint_recovery.py
 uv run python scripts/faq_workflow.py
 uv run python scripts/compare_walkthrough.py
 uv run python scripts/smoke_document_compare.py
@@ -743,6 +761,8 @@ uv build
 ```
 
 `smoke_workflow.py` 会创建临时目录和数据库，导入资料、按集合与来源筛选提问、更新并重新索引资料、移除资料，并检查返回的引用。对照冒烟脚本会单独报告模型是否完成真实调用验收。
+
+`smoke_current_lint_recovery.py` 需要 `TMPDIR` 指向已存在且可写的临时目录。脚本启动真实工作台和本地可控的模型 HTTP 测试服务，在临时数据库中导入两份原创示例资料，验证限定范围的问答请求确实发送到模型接口、只包含选中资料，并能返回对应的真实来源页面。资料与完整日志均保留在 `TMPDIR` 下；可用 `--log-dir` 指定其中一个尚不存在的新目录。此流程只验证 HTTP 传输、资料范围和来源链路，不验收真实模型的回答质量。
 
 `smoke_inline_document_ask.py` 使用真实浏览器在临时数据库中导入 `examples/answer_export/退款须知.md`，验证选中原文提问、结合文档上下文追问、点击来源引用，以及返回并恢复原文选区。
 
