@@ -3597,7 +3597,9 @@ elements.askForm.addEventListener('submit', async (event) => {
     };
     currentAnswerForExport = answerForExport;
     const exportRow = node('div', 'answer-export-row');
-    const markdownButton = node('button', 'button button-outline answer-export-button', '下载 Markdown 阅读稿');
+    const previewButton = node('button', 'button button-outline answer-export-button', '预览 Markdown 答案卡');
+    previewButton.type = 'button';
+    const markdownButton = node('button', 'button button-outline answer-export-button', '下载 Markdown 答案卡');
     markdownButton.type = 'button';
     const docxButton = node('button', 'button button-outline answer-docx-export-button', '下载 Word 文档');
     docxButton.type = 'button';
@@ -3719,16 +3721,54 @@ elements.askForm.addEventListener('submit', async (event) => {
     });
     const addToFaqBookFeedback = node('span', 'answer-export-feedback');
     addToFaqBookFeedback.setAttribute('role', 'status');
+    const previewFeedback = node('span', 'answer-export-feedback answer-preview-feedback');
+    previewFeedback.setAttribute('role', 'status');
+    const markdownPreview = node('section', 'answer-markdown-preview');
+    markdownPreview.hidden = true;
+    markdownPreview.setAttribute('aria-label', 'Markdown 答案卡预览');
+    markdownPreview.append(node('h3', '', 'Markdown 答案卡预览'));
+    const markdownPreviewText = node('pre', 'answer-markdown-preview-content');
+    markdownPreview.append(markdownPreviewText);
     const markdownFeedback = node('span', 'answer-export-feedback');
     markdownFeedback.setAttribute('role', 'status');
     const docxFeedback = node('span', 'answer-export-feedback');
     docxFeedback.setAttribute('role', 'status');
+    previewButton.addEventListener('click', async () => {
+      if (currentAnswerForExport !== answerForExport || currentCollection !== collection || previewButton.disabled) return;
+      previewButton.disabled = true;
+      previewButton.textContent = '正在生成预览…';
+      previewFeedback.textContent = '';
+      delete previewFeedback.dataset.kind;
+      markdownPreview.hidden = true;
+      markdownPreviewText.textContent = '';
+      try {
+        const response = await fetch('/api/answer-preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(answerForExport),
+        });
+        if (!response.ok) throw new Error('预览请求失败');
+        const payload = await response.json();
+        if (!payload || typeof payload.markdown !== 'string') throw new Error('预览内容无效');
+        if (currentAnswerForExport !== answerForExport || currentCollection !== collection || revision !== collectionRevision) return;
+        markdownPreviewText.textContent = payload.markdown;
+        markdownPreview.hidden = false;
+        previewFeedback.textContent = '预览已生成。';
+      } catch {
+        if (currentAnswerForExport !== answerForExport || currentCollection !== collection || revision !== collectionRevision) return;
+        previewFeedback.textContent = 'Markdown 答案卡预览失败，请稍后重试。';
+        previewFeedback.dataset.kind = 'error';
+      } finally {
+        previewButton.disabled = false;
+        previewButton.textContent = '预览 Markdown 答案卡';
+      }
+    });
     async function downloadAnswer(format, button, feedback) {
       if (currentAnswerForExport !== answerForExport || currentCollection !== collection || button.disabled) return;
       const isDocx = format === 'docx';
-      const idleLabel = isDocx ? '下载 Word 文档' : '下载 Markdown 阅读稿';
+      const idleLabel = isDocx ? '下载 Word 文档' : '下载 Markdown 答案卡';
       button.disabled = true;
-      button.textContent = isDocx ? '正在生成 Word 文档…' : '正在准备阅读稿…';
+      button.textContent = isDocx ? '正在生成 Word 文档…' : '正在准备答案卡…';
       feedback.textContent = '';
       delete feedback.dataset.kind;
       try {
@@ -3753,7 +3793,7 @@ elements.askForm.addEventListener('submit', async (event) => {
         link.click();
         link.remove();
         window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
-        feedback.textContent = isDocx ? '已下载 Word 文档。' : '已下载 Markdown 阅读稿。';
+        feedback.textContent = isDocx ? '已下载 Word 文档。' : '已下载 Markdown 答案卡。';
       } catch (error) {
         feedback.textContent = error.message;
         feedback.dataset.kind = 'error';
@@ -3763,6 +3803,7 @@ elements.askForm.addEventListener('submit', async (event) => {
       }
     }
 
+    exportRow.append(previewButton, previewFeedback);
     markdownButton.addEventListener('click', () => downloadAnswer('markdown', markdownButton, markdownFeedback));
     docxButton.addEventListener('click', () => downloadAnswer('docx', docxButton, docxFeedback));
     addToFaqBookButton.addEventListener('click', () => {
@@ -3775,6 +3816,7 @@ elements.askForm.addEventListener('submit', async (event) => {
     });
     exportRow.append(markdownButton, docxButton, chatPinButton, bookmarkButton, noteSaveButton, addToFaqBookButton, chatPinFeedback, bookmarkFeedback, addToFaqBookFeedback, markdownFeedback, docxFeedback);
     content.append(exportRow);
+    content.append(markdownPreview);
     content.append(noteForm, noteFeedback);
     if (answer.answer?.trim()) content.append(createAnswerShareControls(answerForExport));
     if (inlineSelection) {

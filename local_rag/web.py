@@ -2099,6 +2099,15 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "sources": sources,
         }, str(http_request.base_url)
 
+    @app.post("/api/answer-preview")
+    def preview_answer(payload: AnswerExportRequest, http_request: Request) -> dict[str, str]:
+        _selected, session, base_url = verified_answer_export(payload, http_request)
+        try:
+            markdown = render_answer_markdown(session, base_url=base_url)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return {"markdown": markdown}
+
     @app.post("/api/answer-export")
     def export_answer(payload: AnswerExportRequest, http_request: Request) -> Response:
         selected, session, base_url = verified_answer_export(payload, http_request)

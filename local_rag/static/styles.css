@@ -827,6 +827,10 @@ input::placeholder, textarea::placeholder { color: #a1aaa3; }
 .answer-export-button { min-height: 34px; }
 .answer-export-feedback { color: #6f7d73; font-size: 10px; line-height: 1.4; }
 .answer-export-feedback[data-kind="error"] { color: #a74338; }
+.answer-markdown-preview { margin-top: 14px; padding: 14px; border: 1px solid #dfe7df; border-radius: 7px; background: #fff; }
+.answer-markdown-preview[hidden] { display: none; }
+.answer-markdown-preview h3 { margin: 0 0 10px; color: #52675a; font-size: 11px; }
+.answer-markdown-preview-content { max-height: 480px; margin: 0; overflow: auto; color: #44534a; font: 11px/1.65 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .answer-share-row [hidden] { display: none; }
 .answer-error { color: #a74338; font-size: 11px; line-height: 1.5; }
 
