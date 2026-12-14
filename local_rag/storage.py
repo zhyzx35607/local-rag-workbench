@@ -63,6 +63,7 @@ class Passage:
     page: int | None = None
     region: dict[str, float] | None = None
     metadata: dict[str, Any] | None = None
+    document_id: int | None = None
 
 
 class Collection:
@@ -798,7 +799,7 @@ class Collection:
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
             rows = connection.execute(
-                """SELECT p.id,d.title,p.content,p.location,p.page_number,p.region_json,d.metadata_json,
+                """SELECT p.id,d.id AS document_id,d.title,p.content,p.location,p.page_number,p.region_json,d.metadata_json,
                           d.path,d.file_type,d.modified_at,c.name
                    FROM passages p JOIN documents d ON d.id=p.document_id
                    JOIN collections c ON c.id=d.collection_id
@@ -811,7 +812,7 @@ class Collection:
                 location=row["location"], path=row["path"], file_type=row["file_type"],
                 modified_at=row["modified_at"], collection=row["name"],
                 page=row["page_number"], region=json.loads(row["region_json"]) if row["region_json"] else None,
-                metadata=json.loads(row["metadata_json"]),
+                metadata=json.loads(row["metadata_json"]), document_id=row["document_id"],
             )
             for row in rows
         ]
@@ -904,7 +905,7 @@ class Collection:
             parameters.append(max(1, min(limit, 50)))
             rows = connection.execute(
                 f"""
-                SELECT p.id, d.title, d.path, d.file_type, d.modified_at, c.name AS collection,
+                SELECT p.id, d.id AS document_id, d.title, d.path, d.file_type, d.modified_at, c.name AS collection,
                        p.content, p.location, p.page_number, p.region_json, d.metadata_json,
                        bm25(passages_fts) AS rank
                 FROM passages_fts
@@ -932,6 +933,7 @@ class Collection:
                 page=row["page_number"],
                 region=json.loads(row["region_json"]) if row["region_json"] else None,
                 metadata=json.loads(row["metadata_json"]),
+                document_id=row["document_id"],
             )
             for row in rows
         ]
@@ -940,7 +942,7 @@ class Collection:
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
             row = connection.execute(
-                """SELECT p.id,d.title,p.content,p.location,p.page_number,p.region_json,d.metadata_json,
+                """SELECT p.id,d.id AS document_id,d.title,p.content,p.location,p.page_number,p.region_json,d.metadata_json,
                           d.path,d.file_type,d.modified_at,c.name
                    FROM passages p JOIN documents d ON d.id=p.document_id
                    JOIN collections c ON c.id=d.collection_id
@@ -956,6 +958,7 @@ class Collection:
             page=row["page_number"],
             region=json.loads(row["region_json"]) if row["region_json"] else None,
             metadata=json.loads(row["metadata_json"]),
+            document_id=row["document_id"],
         )
 
     def page_passages(self, path: str | Path, page: int) -> list[Passage]:
@@ -964,7 +967,7 @@ class Collection:
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
             rows = connection.execute(
-                """SELECT p.id,d.title,p.content,p.location,p.page_number,p.region_json,d.metadata_json,
+                """SELECT p.id,d.id AS document_id,d.title,p.content,p.location,p.page_number,p.region_json,d.metadata_json,
                           d.path,d.file_type,d.modified_at,c.name
                    FROM passages p JOIN documents d ON d.id=p.document_id
                    JOIN collections c ON c.id=d.collection_id
@@ -979,6 +982,7 @@ class Collection:
                 modified_at=row["modified_at"], collection=row["name"],
                 page=row["page_number"], region=json.loads(row["region_json"]) if row["region_json"] else None,
                 metadata=json.loads(row["metadata_json"]),
+                document_id=row["document_id"],
             )
             for row in rows
         ]
@@ -994,6 +998,7 @@ def passage_json(passage: Passage, excerpt_limit: int = 480) -> dict[str, Any]:
         url += f"?collection={quote(passage.collection)}"
     return {
         "id": passage.id,
+        "document_id": passage.document_id,
         "document": passage.document,
         "title": passage.title,
         "file": passage.path,

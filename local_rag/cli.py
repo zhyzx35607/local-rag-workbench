@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from rag_workbench.cli_i18n import ChineseArgumentParser as _ChineseArgumentParser
+from rag_workbench.question_source_filters import resolve_document_scope
 
 from .answer import answer_question
 from .document_compare import compare_documents
@@ -27,6 +28,22 @@ def _print_answer(result: dict[str, object]) -> None:
     print(f"{label}:\n{result['answer']}")
     if result.get("notice"):
         print(f"\n{result['notice']}")
+    scope = result.get("source_scope")
+    if isinstance(scope, dict):
+        documents = scope.get("documents", [])
+        document_count = scope.get("document_count", len(documents))
+        if scope.get("mode") == "all":
+            print(f"\n检索范围：整个知识库（{document_count} 份资料）")
+        else:
+            titles = [document["title"] for document in documents if document.get("title")]
+            selected = "、".join(titles) if titles else "无资料"
+            print(f"\n检索范围：仅所选 {document_count} 份资料（{selected}）")
+        matched_count = len(scope.get("matched_document_ids", []))
+        result_count = scope.get("result_count", 0)
+        if matched_count:
+            print(f"命中来源：{matched_count} 份资料，{result_count} 个原文片段")
+        else:
+            print("命中来源：当前范围内没有匹配的原文片段")
     for index, source in enumerate(result.get("sources", []), start=1):
         print(f"[{index}] {source['title']} · {source['location']} · {source['url']}")
 
@@ -58,6 +75,10 @@ def _parser() -> argparse.ArgumentParser:
     ask_parser.add_argument("question", nargs="+")
     ask_parser.add_argument("--collection", help="资料集名称")
     ask_parser.add_argument("--format", choices=("text", "json"), default="text", help="输出格式")
+    ask_parser.add_argument(
+        "--source", action="append", default=[],
+        help="仅检索指定资料标题或路径，可重复选择多份资料",
+    )
     ask_parser.add_argument("--file", help="仅检索指定文件名或路径")
     ask_parser.add_argument("--type", dest="file_type", help="仅检索指定扩展名，例如 md 或 pdf")
     ask_parser.add_argument("--after", "--modified-after", dest="modified_after", help="仅包含此日期或之后修改的文件（YYYY-MM-DD）")
@@ -412,14 +433,24 @@ def main(argv: list[str] | None = None) -> None:
                 collection_name = question_parts[0]
                 question_parts = question_parts[1:]
             collection = _collection(database, collection_name)
+            document_ids = _selected_document_ids(collection, args.source)
+            source_scope = resolve_document_scope(collection, document_ids)
             result = answer_question(
                 collection,
                 " ".join(question_parts),
+                document_ids=document_ids,
                 file=args.file,
                 file_type=args.file_type,
                 modified_after=args.modified_after,
                 modified_before=args.modified_before,
             )
+            source_scope["matched_document_ids"] = list(dict.fromkeys(
+                source["document_id"]
+                for source in result.get("sources", [])
+                if source.get("document_id") is not None
+            ))
+            source_scope["result_count"] = len(result.get("sources", []))
+            result["source_scope"] = source_scope
             if args.format == "json":
                 session = {
                     **result,
