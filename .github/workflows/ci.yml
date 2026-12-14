@@ -89,6 +89,8 @@ jobs:
         run: uv run --no-sync python scripts/smoke_question_source_filters.py --retrieval-only
       - name: 验收浏览器限定资料提问和实际来源
         run: uv run --no-sync python scripts/smoke_document_scope.py
+      - name: 验收同轮追问上下文和来源定位
+        run: uv run --no-sync python scripts/smoke_followup_context.py
       - name: 验收原文批注和问答来源回看
         run: uv run --no-sync python scripts/smoke_source_annotations.py
       - name: 检查学习卡创建帮助

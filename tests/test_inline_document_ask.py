@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from local_rag.web import create_app
@@ -166,3 +167,45 @@ def test_selected_question_uses_document_context_and_keeps_selection_for_followu
     assert followup_answer["selection"]["text"] == selected_text
     assert followup_answer["selection"]["source_url"] == first_answer["selection"]["source_url"]
     assert followup_answer["sources"][0]["id"] == selected_passage.id
+
+
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {"file": "another-policy.md"},
+        {"file_type": "pdf"},
+        {"modified_after": "9999-12-31"},
+        {"modified_before": "1900-01-01"},
+    ],
+)
+def test_selected_question_rejects_passage_outside_document_filters(
+    tmp_path, monkeypatch, filters
+):
+    for name in (
+        "LOCAL_RAG_BASE_URL",
+        "OPENAI_BASE_URL",
+        "OPENAI_API_BASE",
+        "LOCAL_RAG_API_KEY",
+        "OPENAI_API_KEY",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    client = TestClient(create_app(tmp_path / "collection.sqlite3"))
+    client.post(
+        "/api/upload?filename=refund-policy.md&ocr=false", content=SAMPLE.read_bytes()
+    ).raise_for_status()
+    passage = client.app.state.collection.document_passages(
+        client.get("/api/documents").json()["documents"][0]["id"]
+    )[0]
+
+    response = client.post(
+        "/api/ask",
+        json={
+            "question": "Explain this passage.",
+            "selected_text": passage.content[:30],
+            "selected_passage_id": passage.id,
+            **filters,
+        },
+    )
+
+    assert response.status_code == 400
+    assert "当前筛选范围" in response.json()["detail"]

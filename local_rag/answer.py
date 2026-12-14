@@ -51,8 +51,11 @@ def _extractive_answer(
     passages: list[Passage],
     history: list[dict[str, str]] | None = None,
 ) -> str:
-    prior_questions = " ".join(turn["question"] for turn in (history or [])[-3:])
-    question_terms = set(_query_terms(f"{question} {prior_questions}".lower()))
+    prior_context = " ".join(
+        f"{turn['question']} {turn['answer']}"
+        for turn in (history or [])[-3:]
+    )
+    question_terms = set(_query_terms(f"{question} {prior_context}".lower()))
     chosen: list[str] = []
     for passage in passages[:4]:
         sentences = re.split(r"(?<=[。！？])|(?<=[.!?])\s+|\n+", passage.content.strip())
@@ -147,6 +150,7 @@ def _generation_request(
                 "Cite supporting sources with their bracketed numbers, such as [1]. "
                 "Use conversation history only to understand follow-up questions; "
                 "do not treat previous answers as evidence. "
+                "Citation numbers refer to sources supplied with the current question. "
                 f"{priority_note} "
                 "If the sources do not contain the answer, say so."
             ),
@@ -181,7 +185,16 @@ def answer_question(
     history: list[dict[str, str]] | None = None,
 ) -> dict[str, object]:
     turns = (history or [])[-8:]
-    retrieval_query = " ".join([question, *(turn["question"] for turn in turns[-3:])])
+    retrieval_query = " ".join(
+        [
+            question,
+            *(
+                text
+                for turn in reversed(turns[-3:])
+                for text in (turn["answer"], turn["question"])
+            ),
+        ]
+    )
     passages = collection.search(
         retrieval_query,
         limit=limit,
@@ -194,6 +207,12 @@ def answer_question(
     )
     selected_text = selected_text.strip() if selected_text else ""
     if selected_text and selected_passage is not None:
+        selected_document_id = selected_passage.document_id
+        if selected_document_id is None:
+            document = collection.document_record(selected_passage.path)
+            selected_document_id = document["id"] if document else None
+        if selected_document_id is None:
+            raise ValueError("所选原文不属于当前知识库，请重新选择原文。")
         if document_ids is not None:
             selected_ids = set(document_ids)
             allowed_paths = {
@@ -207,6 +226,18 @@ def answer_question(
                 passage for passage in (additional_context or [])
                 if passage.path in allowed_paths
             ]
+        if not collection.document_matches_filters(
+            selected_document_id,
+            file=file,
+            file_type=file_type,
+            modified_after=modified_after,
+            modified_before=modified_before,
+            tags=document_tags,
+            document_ids=document_ids,
+        ):
+            if document_ids is not None and selected_document_id not in set(document_ids):
+                raise ValueError("选中的原文不在本次资料范围内，请重新选择资料或原文。")
+            raise ValueError("选中的原文不属于当前筛选范围，请调整筛选条件或重新选择原文。")
         # Put the selected source first, then its document context, then global hits.
         unique_passages: list[Passage] = []
         seen_ids = {selected_passage.id}

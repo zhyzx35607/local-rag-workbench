@@ -20,7 +20,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFi
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from starlette.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, StrictInt
+from pydantic import BaseModel, Field, StrictInt, field_validator
 from starlette.background import BackgroundTask
 
 from .answer import answer_question
@@ -122,8 +122,13 @@ class BatchDocumentTagsRequest(DocumentTagsRequest):
 
 
 class SelectionAskTurn(BaseModel):
-    question: str = Field(max_length=2000)
-    answer: str = Field(max_length=20000)
+    question: str = Field(min_length=1, max_length=2000)
+    answer: str = Field(min_length=1, max_length=20000)
+
+    @field_validator("question", "answer", mode="before")
+    @classmethod
+    def strip_text(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
 
 
 class AskRequest(BaseModel):
@@ -2014,8 +2019,6 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     document_ids=scope["document_ids"],
                 )
             else:
-                if request.history:
-                    raise HTTPException(status_code=400, detail="继续追问时请保留最初选中的原文。")
                 if request.selected_start_offset is not None or request.selected_end_offset is not None:
                     raise HTTPException(status_code=400, detail="原文选区位置无效，请重新选择。")
                 result = answer_question(
@@ -2023,6 +2026,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     modified_after=request.modified_after, modified_before=request.modified_before,
                     document_tags=request.document_tags,
                     document_ids=scope["document_ids"],
+                    history=[turn.model_dump() for turn in request.history],
                 )
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
