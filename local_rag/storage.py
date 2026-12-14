@@ -860,6 +860,57 @@ class Collection:
     def search_document(self, document_id: int, query: str, limit: int = 8) -> list[Passage]:
         return self._search(query, limit, document_id=document_id)
 
+    def document_matches_filters(
+        self,
+        document_id: int,
+        *,
+        file: str | None = None,
+        file_type: str | None = None,
+        modified_after: str | None = None,
+        modified_before: str | None = None,
+        tags: list[str] | None = None,
+        document_ids: list[int] | None = None,
+    ) -> bool:
+        """Return whether a document belongs to the supplied search scope."""
+        if document_ids is not None and document_id not in document_ids:
+            return False
+        where = ["d.id = ?", "d.collection_id = ?"]
+        parameters: list[object] = [document_id]
+        with self._connect() as connection:
+            parameters.append(self._collection_id(connection))
+            if file:
+                file_path = Path(file).expanduser()
+                file_value = file_path.as_posix()
+                canonical_path = (
+                    str(file_path.resolve())
+                    if file_path.is_absolute() or len(file_path.parts) > 1
+                    else file
+                )
+                escaped_file = file_value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                where.append("(d.path = ? OR d.title = ? OR d.path LIKE ? ESCAPE '\\')")
+                parameters.extend([canonical_path, file, f"%/{escaped_file}"])
+            if file_type:
+                where.append("d.file_type = ?")
+                parameters.append(file_type.lower().lstrip("."))
+            if modified_after:
+                where.append("date(d.modified_at) >= date(?)")
+                parameters.append(modified_after)
+            if modified_before:
+                where.append("date(d.modified_at) <= date(?)")
+                parameters.append(modified_before)
+            normalized_tags = self._normalize_tags(tags or [])
+            if normalized_tags:
+                placeholders = ",".join("?" for _ in normalized_tags)
+                where.append(
+                    f"EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id=d.id "
+                    f"AND dt.tag IN ({placeholders}))"
+                )
+                parameters.extend(normalized_tags)
+            return connection.execute(
+                f"SELECT 1 FROM documents d WHERE {' AND '.join(where)} LIMIT 1",
+                parameters,
+            ).fetchone() is not None
+
     def _search(
         self,
         query: str,
@@ -878,7 +929,7 @@ class Collection:
         terms = _query_terms(query)
         if not terms:
             return []
-        match = " OR ".join(f'"{term}"' for term in terms[:20])
+        match = " OR ".join(f'"{term}"' for term in terms[:80])
         parameters: list[object] = [match]
         where = ["passages_fts MATCH ?", "d.collection_id = ?"]
         with self._connect() as connection:

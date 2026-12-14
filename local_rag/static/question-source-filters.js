@@ -8,6 +8,7 @@
   let selectedList;
   let choices;
   let restore;
+  let selectionKey;
 
   function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -49,6 +50,11 @@
     choices.querySelectorAll('input').forEach((input) => {
       input.checked = selectedIds?.has(Number(input.value)) || false;
     });
+    const nextSelectionKey = JSON.stringify(all ? null : [...selectedIds].sort((a, b) => a - b));
+    if (nextSelectionKey !== selectionKey) {
+      selectionKey = nextSelectionKey;
+      window.dispatchEvent(new Event('questionsourceschange'));
+    }
   }
 
   function restoreAll() {

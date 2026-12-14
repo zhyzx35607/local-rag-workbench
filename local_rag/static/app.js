@@ -101,6 +101,13 @@ const elements = {
   filterDocumentTags: document.querySelector('#filter-document-tags'),
   askButton: document.querySelector('#ask-button'),
   answerArea: document.querySelector('#answer-area'),
+  newConversationButton: document.querySelector('#new-conversation-button'),
+  conversationStatus: document.querySelector('#conversation-status'),
+  conversationContext: document.querySelector('#conversation-context'),
+  conversationHint: document.querySelector('#conversation-hint'),
+  conversationHistory: document.querySelector('#conversation-history'),
+  conversationHistorySummary: document.querySelector('#conversation-history-summary'),
+  conversationTurns: document.querySelector('#conversation-turns'),
   knowledgeBaseCompareEnabled: document.querySelector('#knowledge-base-compare-enabled'),
   knowledgeBaseComparePicker: document.querySelector('#knowledge-base-compare-picker'),
   knowledgeBaseCompareOptions: document.querySelector('#knowledge-base-compare-options'),
@@ -227,7 +234,11 @@ let inlineSelection = (() => {
     }
     : null;
 })();
-let inlineHistory = [];
+const conversationContextLimit = 8;
+let conversationTurns = [];
+let conversationBusy = false;
+let conversationNotice = '';
+let conversationScopeKey = null;
 let comparisonBusy = false;
 let comparisonMatrixOpenRequest = 0;
 let comparisonMatrixListRequest = 0;
@@ -635,18 +646,108 @@ async function importFolderPreview() {
 
 function askButtonLabel() {
   if (inlineSelection) return '针对选中内容提问';
-  return elements.knowledgeBaseCompareEnabled.checked ? '比较回答' : '提问';
+  if (elements.knowledgeBaseCompareEnabled.checked) return '比较回答';
+  return conversationTurns.length ? '继续追问' : '提问';
 }
 
-function clearInlineSelection() {
+function renderAnswerPlaceholder() {
+  const placeholder = node('div', 'answer-placeholder');
+  const spark = node('span', 'answer-spark', '✳');
+  spark.setAttribute('aria-hidden', 'true');
+  placeholder.append(spark, node('p', '', '答案会显示在这里，并附上来源原文片段的链接。'));
+  elements.answerArea.replaceChildren(placeholder);
+}
+
+function questionScopeKey() {
+  const filters = answerFilters();
+  return JSON.stringify({
+    ...filters,
+    document_tags: filters.document_tags.sort(),
+    document_ids: window.questionSourceFilters.documentIds()?.sort((a, b) => a - b) ?? null,
+  });
+}
+
+function renderConversation() {
+  const comparing = elements.knowledgeBaseCompareEnabled.checked;
+  const count = conversationTurns.length;
+  const status = comparing ? '多知识库比较' : count ? `当前会话 · ${count} 轮问答` : '新会话';
+  elements.conversationStatus.textContent = `${status}${conversationBusy ? (comparing ? ' · 正在比较…' : ' · 正在回答…') : ''}`;
+  elements.conversationStatus.dataset.state = conversationBusy ? 'busy' : count ? 'active' : 'new';
+  const documentIds = window.questionSourceFilters.documentIds();
+  elements.conversationContext.textContent = comparing
+    ? '各知识库分别回答同一个问题。'
+    : `${currentCollection} · ${inlineSelection ? '围绕选中的原文' : documentIds === null ? '整个知识库' : `仅所选 ${documentIds.length} 份资料`}`;
+  const contextTurns = conversationTurns.slice(-conversationContextLimit);
+  const contextTruncated = contextTurns.some((turn) => [...turn.question].length > 2000 || [...turn.answer].length > 20000);
+  const contextHint = comparing
+    ? '每次比较独立提问。关闭比较后可开始普通问答会话。'
+    : `可直接继续追问；接下来的问题会结合最近 ${conversationContextLimit} 轮问答。刷新页面或新建会话后清空。${contextTruncated ? '较长问答用于追问时会截断至问题 2000 字、答案 20000 字，完整内容仍可在会话记录中查看。' : ''}`;
+  elements.conversationHint.textContent = [conversationNotice, contextHint].filter(Boolean).join(' ');
+  elements.question.placeholder = count ? '继续追问，例如：它的具体要求是什么？' : '你想了解什么？';
+  elements.conversationHistory.hidden = !count;
+  elements.conversationHistorySummary.textContent = `查看本次会话 · ${count} 轮问答`;
+  elements.conversationTurns.replaceChildren(...conversationTurns.map((turn, index) => {
+    const item = node('li', 'conversation-turn');
+    item.append(
+      node('span', 'conversation-turn-number', `第 ${index + 1} 轮`),
+      node('strong', 'conversation-question', turn.question),
+      node('p', 'conversation-answer', turn.answer),
+    );
+    if (turn.sources.length) {
+      const sources = node('ul', 'conversation-sources');
+      turn.sources.forEach((source, sourceIndex) => {
+        const entry = node('li');
+        const link = node('a', 'conversation-source-link', `[${sourceIndex + 1}] ${source.title || source.document || '原文片段'} · ${formatLocation(source.location)}`);
+        link.href = window.localRagSourceUrl(source, turn.collection);
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        entry.append(link);
+        sources.append(entry);
+      });
+      item.append(sources);
+    }
+    return item;
+  }));
+}
+
+function resetConversation({ clearQuestion = true, clearSelection = true, notice = '', focus = false } = {}) {
+  askRequestVersion += 1;
+  conversationTurns = [];
+  conversationBusy = false;
+  conversationNotice = notice;
+  currentAnswerForExport = null;
+  if (clearQuestion) elements.question.value = '';
+  if (clearSelection) removeInlineSelection();
+  conversationScopeKey = questionScopeKey();
+  elements.conversationHistory.open = false;
+  renderConversation();
+  renderAnswerPlaceholder();
+  setButtonBusy(elements.askButton, false, askButtonLabel());
+  if (focus) elements.question.focus({ preventScroll: true });
+}
+
+function resetConversationForScope() {
+  const scope = questionScopeKey();
+  if (!elements.knowledgeBaseCompareEnabled.checked && conversationScopeKey !== null && scope !== conversationScopeKey) {
+    resetConversation({ clearQuestion: false, notice: '提问范围已更改，已开始新会话。' });
+    return;
+  }
+  conversationScopeKey = scope;
+  renderConversation();
+}
+
+function removeInlineSelection() {
   inlineSelection = null;
-  inlineHistory = [];
   const url = new URL(window.location.href);
   for (const key of ['inline_ask', 'selected_text', 'selected_passage_id', 'source_url']) {
     url.searchParams.delete(key);
   }
   window.history.replaceState(null, '', url);
   renderInlineSelection();
+}
+
+function clearInlineSelection() {
+  resetConversation({ clearQuestion: false, notice: '已清除选段，已开始新会话。' });
 }
 
 function renderInlineSelection() {
@@ -724,12 +825,8 @@ function updateKnowledgeBaseCompareMode() {
   elements.askEvidenceFilters.hidden = enabled;
   elements.questionSourceFilters.hidden = enabled;
   elements.questionSourceFilters.querySelector('fieldset').disabled = enabled;
-  if (enabled && inlineSelection) clearInlineSelection();
   if (enabled === wasEnabled) return;
-  askRequestVersion += 1;
-  currentAnswerForExport = null;
-  elements.answerArea.replaceChildren();
-  setButtonBusy(elements.askButton, false, askButtonLabel());
+  resetConversation({ clearQuestion: false });
 }
 
 function renderKnowledgeBaseComparison(comparison) {
@@ -1512,12 +1609,12 @@ elements.pdfPreviewPage.addEventListener('change', () => {
 });
 
 function collectionChanged({ restore = false } = {}) {
+  const initialLoad = collectionRevision === 0;
   invalidateFolderImportPreview();
   window.questionSourceFilters.reset(currentCollection);
   collectionRevision += 1;
   documentRequestVersion += 1;
   searchRequestVersion += 1;
-  askRequestVersion += 1;
   showPdfImportPreview([], currentCollection);
   obsidianRequestVersion += 1;
   obsidianPreviewState = null;
@@ -1571,16 +1668,8 @@ function collectionChanged({ restore = false } = {}) {
   elements.compareFeedback.hidden = true;
   updateCompareAvailability();
   refreshComparisonMatrices().catch((error) => showComparisonFeedback(error.message, 'error'));
-  elements.answerArea.replaceChildren();
   setButtonBusy(elements.searchButton, false, '搜索');
-  setButtonBusy(elements.askButton, false, askButtonLabel());
-  showEmpty(elements.searchResults, '搜索已导入的原文片段', '结果会显示原始文档中的位置。');
-  const answerPlaceholder = node('div', 'answer-placeholder');
-  answerPlaceholder.append(
-    node('span', 'answer-spark', '✳'),
-    node('p', '', '答案会显示在这里，并附上来源原文片段的链接。'),
-  );
-  elements.answerArea.append(answerPlaceholder);
+  resetConversation({ clearSelection: !initialLoad });
   showEmpty(elements.searchResults, '搜索已导入的原文片段', '结果会显示原始文档中的位置。');
   window.dispatchEvent(new CustomEvent('collectionchange', { detail: { collection: currentCollection, restore } }));
 }
@@ -2851,6 +2940,7 @@ async function refreshDocuments() {
   });
   elements.filterFile.value = documents.some((document) => (document.path || document.title) === previousFile) ? previousFile : '';
   elements.filterType.value = typeValues.includes(previousType) ? previousType : '';
+  resetConversationForScope();
 
   renderDocumentList(documents);
   updateCompareAvailability();
@@ -3255,7 +3345,7 @@ elements.folderImportAsk.addEventListener('click', () => {
   setWorkspaceView('workspace');
   window.questionSourceFilters.restoreAll();
   clearAnswerFilters();
-  if (inlineSelection) clearInlineSelection();
+  resetConversation();
   elements.question.scrollIntoView({ behavior: 'smooth', block: 'center' });
   elements.question.focus({ preventScroll: true });
 });
@@ -3407,8 +3497,14 @@ elements.searchForm.addEventListener('submit', async (event) => {
   }
 });
 
+elements.newConversationButton.addEventListener('click', () => resetConversation({ focus: true }));
+elements.askEvidenceFilters.addEventListener('change', resetConversationForScope);
+window.addEventListener('questionsourceschange', resetConversationForScope);
+
 elements.askForm.addEventListener('submit', async (event) => {
   event.preventDefault();
+  if (conversationBusy) return;
+  resetConversationForScope();
   const question = elements.question.value.trim();
   if (!question) return;
   const compareKnowledgeBases = elements.knowledgeBaseCompareEnabled.checked;
@@ -3420,8 +3516,17 @@ elements.askForm.addEventListener('submit', async (event) => {
   if (!compareKnowledgeBases && !window.questionSourceFilters.canSubmit()) return;
   const collection = currentCollection;
   const revision = collectionRevision;
+  const selection = inlineSelection ? { ...inlineSelection } : null;
+  const history = conversationTurns.slice(-conversationContextLimit).map((turn) => ({
+    question: [...turn.question].slice(0, 2000).join(''),
+    answer: [...turn.answer].slice(0, 20000).join(''),
+  }));
   const requestVersion = ++askRequestVersion;
+  conversationScopeKey = compareKnowledgeBases ? null : questionScopeKey();
+  conversationBusy = true;
+  conversationNotice = '';
   currentAnswerForExport = null;
+  renderConversation();
   setButtonBusy(elements.askButton, true, '正在思考…');
   elements.answerArea.replaceChildren(node('div', 'loading-state', '正在查找相关原文片段…'));
   try {
@@ -3442,23 +3547,22 @@ elements.askForm.addEventListener('submit', async (event) => {
         question,
         ...answerFilters(collection),
         document_ids: window.questionSourceFilters.documentIds(),
-        ...(inlineSelection ? {
-          selected_text: inlineSelection.text,
-          selected_passage_id: inlineSelection.passage_id,
-          selected_start_offset: inlineSelection.start_offset,
-          selected_end_offset: inlineSelection.end_offset,
-          history: inlineHistory.slice(-8),
+        history,
+        ...(selection ? {
+          selected_text: selection.text,
+          selected_passage_id: selection.passage_id,
+          selected_start_offset: selection.start_offset,
+          selected_end_offset: selection.end_offset,
         } : {}),
       }),
     });
     if (collection !== currentCollection || revision !== collectionRevision || requestVersion !== askRequestVersion) return;
     const content = document.createElement('div');
-    const followUpHistory = inlineHistory.slice(-8);
-    if (inlineSelection && followUpHistory.length) {
+    if (history.length) {
       const earlier = node('details', 'answer-follow-up-history');
-      earlier.append(node('summary', '', `已结合 ${followUpHistory.length} 轮先前问答`));
+      earlier.append(node('summary', '', `已结合 ${history.length} 轮先前问答`));
       const turns = node('ol', 'answer-follow-up-turns');
-      followUpHistory.forEach((turn) => {
+      history.forEach((turn) => {
         const item = node('li');
         item.append(node('strong', '', turn.question), node('p', '', turn.answer));
         turns.append(item);
@@ -3819,16 +3923,16 @@ elements.askForm.addEventListener('submit', async (event) => {
     content.append(markdownPreview);
     content.append(noteForm, noteFeedback);
     if (answer.answer?.trim()) content.append(createAnswerShareControls(answerForExport));
-    if (inlineSelection) {
-      const followUp = node('button', 'button button-outline answer-selection-follow-up', '继续追问');
-      followUp.type = 'button';
-      followUp.addEventListener('click', () => {
-        elements.question.focus({ preventScroll: true });
-        elements.question.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      });
-      content.append(followUp);
-      inlineHistory = [...inlineHistory, { question, answer: answer.answer || '' }].slice(-8);
-    }
+    const followUp = node('button', 'button button-outline answer-follow-up', '继续追问');
+    if (selection) followUp.classList.add('answer-selection-follow-up');
+    followUp.type = 'button';
+    followUp.addEventListener('click', () => {
+      if (elements.question.value.trim() === question) elements.question.value = '';
+      elements.question.focus({ preventScroll: true });
+      elements.question.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    content.append(followUp);
+    conversationTurns = [...conversationTurns, { question, answer: answer.answer || '', sources, collection }];
     elements.answerArea.replaceChildren(content);
     window.dispatchEvent(new CustomEvent('answerready', {
       detail: {
@@ -3842,11 +3946,16 @@ elements.askForm.addEventListener('submit', async (event) => {
     }));
   } catch (error) {
     if (collection === currentCollection && revision === collectionRevision && requestVersion === askRequestVersion) {
+      conversationNotice = conversationTurns.length ? '本轮提问失败；已完成的问答仍可用于继续追问。' : '本轮提问失败，请重试。';
       const message = node('p', 'answer-error', error.message);
       elements.answerArea.replaceChildren(message);
     }
   } finally {
-    if (requestVersion === askRequestVersion) setButtonBusy(elements.askButton, false, askButtonLabel());
+    if (requestVersion === askRequestVersion) {
+      conversationBusy = false;
+      renderConversation();
+      setButtonBusy(elements.askButton, false, askButtonLabel());
+    }
   }
 });
 

@@ -1,31 +1,115 @@
 # 本地资料问答工作台
 
-本地资料问答工作台可在本机导入 PDF、Markdown 和纯文本资料，通过关键词检索、问答和可点击引用查阅原文。同一问题可同时检索多个知识库，并排查看各库回答与出处，比较资料覆盖情况。有用的回答可收藏为问答笔记，保存原问题、回答与出处，重启后仍可搜索回看；也可预览并下载保留引用和原文摘录的 Markdown 答案卡，或下载可编辑的 Word 文档。资料、索引与笔记默认保存在本机。配置模型服务后，可使用 OpenAI 兼容接口或 Ollama 生成回答。
+本地资料问答工作台可在本机导入 PDF、Markdown 和纯文本资料，通过关键词检索、连续问答和可点击引用查阅原文。同一问题可同时检索多个知识库，并排查看各库回答与出处，比较资料覆盖情况。有用的回答可收藏为问答笔记，保存原问题、回答与出处，重启后仍可搜索回看；也可预览并下载保留引用和原文摘录的 Markdown 答案卡，或下载可编辑的 Word 文档。资料、索引与笔记默认保存在本机。未配置模型时可使用检索与摘录式回答；配置模型服务后，可使用 OpenAI 兼容接口或 Ollama 生成回答。
 
 ## 快速开始
 
-需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在仓库根目录安装命令行工具，导入仓库附带的退款政策样例、尝试提问并启动网页工作台：
+### 从没有开发环境的电脑开始
+
+项目需要 Git、[uv](https://docs.astral.sh/uv/) 和 Python 3.10 或更新版本。下面让 uv 安装 Python 3.12，无需预先安装系统 Python。已有 Git 和 uv 时可直接跳到“获取项目”。
+
+**macOS**：先安装 Git 命令行工具；若系统弹出安装窗口，完成后再继续。
 
 ```sh
-uv tool install .
-rag-workbench collection add demo ./examples/docs
-rag-workbench ask "退款规则是什么？" --collection demo --format json
-rag-workbench serve
+xcode-select --install
+curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-导入命令会创建 `demo` 集合并索引仓库附带的中英文退款政策样例。再次运行会检查文件变化，只重新索引已更改的资料。支持 PDF、Markdown 和纯文本。可使用 `collection remove` 移除单份资料，使用 `collection list`、`rename` 和 `delete` 管理集合。
-
-`examples/docs/refund-policy.md` 同时包含英文原文和简体中文条款，因此快速开始中的中文问题可以检索到退款规则和引用。此样例不代表系统对其他资料提供通用的跨语言检索能力。
-
-开发时也可以不安装工具，直接通过 uv 运行：
+**Ubuntu / Debian**：
 
 ```sh
-uv sync
-uv run rag-workbench collection list
+sudo apt-get update
+sudo apt-get install -y git curl ca-certificates
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+**Windows PowerShell**：
+
+```powershell
+winget install --id Git.Git -e --source winget
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+其他系统可按 [Git 安装说明](https://git-scm.com/downloads)和 [uv 安装说明](https://docs.astral.sh/uv/getting-started/installation/)操作。安装后重新打开终端，确认 `git --version` 和 `uv --version` 都能运行。
+
+**获取项目**：以下命令在 macOS、Linux 终端和 Windows PowerShell 中都可使用。
+
+```sh
+git clone https://github.com/zhyzx35607/local-rag-workbench.git
+cd local-rag-workbench
+uv python install 3.12
+uv sync --python 3.12
+```
+
+安装过程需要网络下载 Python 和依赖。后续命令均在仓库根目录执行；项目使用 uv 管理虚拟环境，无需手动激活。普通文本资料的导入、检索和摘录式回答不需要模型密钥、浏览器测试组件或 OCR；扫描 PDF 的依赖见[扫描 PDF 与 OCR](#扫描-pdf-与-ocr)。
+
+### 启动并完成第一次问答
+
+先导入仓库附带的退款政策样例，再启动网页工作台：
+
+```sh
+uv run rag-workbench collection add demo ./examples/docs
 uv run rag-workbench serve
 ```
 
-浏览器工作台默认位于 `http://127.0.0.1:8000`。默认数据库保存在 `~/.local/share/local-rag/`。设置 `LOCAL_RAG_DB` 可指定其他 SQLite 文件，适合临时验收或隔离不同工作区。
+浏览器会自动打开 `http://127.0.0.1:8000`；若没有打开，可手动访问该地址。选择 `demo` 知识库，在“提出问题”中输入“退款规则是什么？”，提交后查看回答与引用，点击来源核对原文。运行服务的终端需要保持打开；按 `Ctrl+C` 停止，之后再次执行 `uv run rag-workbench serve` 即可启动，已导入资料仍然保留。
+
+导入命令会创建 `demo` 集合并索引仓库附带的中英文退款政策样例。再次运行会检查文件变化，只重新索引已更改的资料；目录同步还会移除该目录内已删除文件的旧索引，详见[文件夹批量导入](#文件夹批量导入)。`examples/docs/refund-policy.md` 同时包含英文原文和简体中文条款，因此上述中文问题可以检索到退款规则和引用。此样例不代表系统对其他资料提供通用的跨语言检索能力。
+
+也可直接在终端提问，或用启动参数改变网页入口：
+
+```sh
+uv run rag-workbench ask "退款规则是什么？" --collection demo --format json
+uv run rag-workbench serve --no-browser
+uv run rag-workbench serve --host 127.0.0.1 --port 8001 --no-browser
+```
+
+后两条是替代启动方式，任选一条运行；使用 `--port 8001` 时访问 `http://127.0.0.1:8001`。只想快速打开带内置资料的默认知识库，也可运行 `uv run rag-workbench serve --demo`。
+
+默认数据库为用户主目录下的 `~/.local/share/local-rag/collection.sqlite3`。设置 `LOCAL_RAG_DB` 可指定其他 SQLite 文件，适合隔离工作区；导入和启动服务时需使用同一个设置。例如，macOS / Linux 使用 `export LOCAL_RAG_DB=./demo.sqlite3`，Windows PowerShell 使用 `$env:LOCAL_RAG_DB="./demo.sqlite3"`，然后再执行上面的导入和启动命令。
+
+### 连续追问与新建会话
+
+普通单库问答会保留当前页面中的此前问答，后续问题可以承接同一话题。用一份简短的中文资料试用：
+
+```sh
+uv run rag-workbench collection add followup-demo examples/answer_export/退款须知.md
+uv run rag-workbench serve
+```
+
+1. 在网页选择 `followup-demo`，提问“未拆封商品购买后多少天内可以申请退款？”，核对回答引用中的“30 天”。
+2. 点击“继续追问”，输入“那退货运费由谁承担？”。工作台会结合此前问答理解当前问题，并从当前知识库重新检索依据；核对引用中的质量问题与其他退货两种运费规则。
+3. 查看页面显示的问答轮数，并展开此前问答回看问题和回答。在当前回答旁点击引用，可打开对应原文。
+4. 开始新话题时点击“新建会话”。此前问题、答案和引用会从当前会话清除，下一次提问从空白会话开始。
+
+页面可回看当前会话的全部问答，每次追问仅将最近 8 轮作为历史上下文。会话只保存在当前页面内存中。刷新页面、切换知识库或改变提问范围会重置会话；进入知识库对比模式也会清除普通问答的追问历史。需要长期保留的回答请使用[问答收藏](#收藏问答并整理成知识笔记)或[答案卡导出](#预览与下载-markdown-答案卡)。新建会话不会删除已导入资料或已保存笔记。命令行的每次 `ask` 调用独立提问。
+
+此前问答用于理解追问，不能代替当前资料证据。每轮答案仍应以当前范围内的引用原文为准；资料未命中时应查看空结果提示。未配置模型时可使用本地摘录式回答；要获得模型组织的多轮回答，请先[配置模型服务](#配置模型服务)。
+
+检索会同时查询当前问题和带历史的扩展问题，并优先当前问题命中的资料与句子，避免旧话题压过当前问题的新资料。
+
+可运行 `uv run python scripts/smoke_followup_context.py` 验证普通连续追问和会话重置；依赖安装与其他流程见[验证](#验证)。
+
+### 常用命令
+
+下列命令均在仓库根目录执行。将 `资料集名称`、`资料路径` 等替换为自己的值；知识库空间和命令行资料集是同一个概念。
+
+| 用途 | 命令 |
+| --- | --- |
+| 查看命令帮助 | `uv run rag-workbench --help` |
+| 启动工作台 | `uv run rag-workbench serve` |
+| 列出知识库 | `uv run rag-workbench collection list` |
+| 创建知识库 | `uv run rag-workbench collection create 资料集名称` |
+| 导入文件或同步目录 | `uv run rag-workbench collection add 资料集名称 资料路径` |
+| 查看知识库中的文档 | `uv run rag-workbench documents --collection 资料集名称` |
+| 提问并显示引用 | `uv run rag-workbench ask "你的问题" --collection 资料集名称` |
+| 只在指定资料中提问 | `uv run rag-workbench ask "你的问题" --collection 资料集名称 --source 文件名或路径` |
+| 搜索默认知识库 | `uv run rag-workbench search "关键词"` |
+| 移除知识库中的一份资料 | `uv run rag-workbench collection remove 资料集名称 资料路径` |
+| 重命名知识库 | `uv run rag-workbench collection rename 资料集名称 新名称` |
+| 删除知识库 | `uv run rag-workbench collection delete 资料集名称` |
+
+`rag-workbench` 与 `local-rag` 是同一程序的两个入口。若希望在仓库外直接使用 `rag-workbench`，可在仓库根目录执行 `uv tool install .`；本文命令统一使用 `uv run`，便于直接运行当前检出的代码。
 
 ### 只在选定资料中提问
 
@@ -188,14 +272,14 @@ uv run rag-workbench serve
 命令行 `compare-sources` 仍适合一次性生成不需保存编辑的对照结果。先导入资料并查看编号：
 
 ```sh
-rag-workbench collection add plans ./examples/source_compare
-rag-workbench documents --collection plans
+uv run rag-workbench collection add plans ./examples/source_compare
+uv run rag-workbench documents --collection plans
 ```
 
 随后将资料编号作为重复的 `--document` 参数传入，并可重复指定比较维度：
 
 ```sh
-rag-workbench compare-sources --collection plans \
+uv run rag-workbench compare-sources --collection plans \
   --document DOCUMENT_ID_1 --document DOCUMENT_ID_2 \
   --question "这些方案的费用和限制有什么不同？" \
   --dimension 费用 --dimension 使用限制 \
@@ -239,7 +323,7 @@ uv run rag-workbench serve
 也可以通过命令行导出。`--out` 指定静态站点目录，`--archive` 指定可分享的 ZIP 文件路径。使用 `--preview` 可以只查看将要打包的文档和问答：
 
 ```sh
-rag-workbench offline-bundle export \
+uv run rag-workbench offline-bundle export \
   --collection answer-demo \
   --out build/answer-demo-offline \
   --archive build/answer-demo-offline.zip
@@ -248,7 +332,7 @@ rag-workbench offline-bundle export \
 导出前可先查看预览数据：
 
 ```sh
-rag-workbench offline-bundle export --collection answer-demo --preview
+uv run rag-workbench offline-bundle export --collection answer-demo --preview
 ```
 
 需要单独查看静态站点时解压压缩包，并直接打开入口文件：
@@ -308,7 +392,7 @@ uv run local-rag ask "饮水点在哪里？"
 提问时可按文件名、扩展名和文件修改日期缩小检索范围：
 
 ```sh
-rag-workbench ask demo "退款规则是什么？" --file refund-policy.md --type md --after 2025-01-01 --before 2025-12-31 --format json
+uv run rag-workbench ask "退款规则是什么？" --collection demo --file refund-policy.md --type md --after 2025-01-01 --before 2025-12-31 --format json
 ```
 
 ## 文档标签与限定问答
@@ -417,8 +501,8 @@ uv run python scripts/smoke-answer-doc-export.py
 命令行也可以将 JSON 问答结果导出为 Markdown，适合保存回答和原文摘录。此方式保留 JSON 中的出处路径；若要直接点击链接回到正在运行的工作台，请从浏览器回答页预览或下载答案卡，链接会使用工作台地址并指向对应知识库空间。
 
 ```sh
-rag-workbench ask "未拆封商品购买后多少天内可以申请退款？" --collection answer-demo --format json > answer.json
-rag-workbench answer-export answer.json --out answer.md
+uv run rag-workbench ask "未拆封商品购买后多少天内可以申请退款？" --collection answer-demo --format json > answer.json
+uv run rag-workbench answer-export answer.json --out answer.md
 ```
 
 ### 收藏问答并快速回看
@@ -563,8 +647,8 @@ uv run --no-sync python scripts/smoke_knowledge_base_compare.py
 命令行支持同样的精确计算：
 
 ```sh
-rag-workbench table-query examples/table_explorer/expenses.xlsx --sheet Expenses --operation sum --metric Amount --filter Category=Travel
-rag-workbench table-query examples/table_explorer/sales.xlsx --sheet Sales --operation sum --metric Revenue --group-by Region --out sales-by-region.csv
+uv run rag-workbench table-query examples/table_explorer/expenses.xlsx --sheet Expenses --operation sum --metric Amount --filter Category=Travel
+uv run rag-workbench table-query examples/table_explorer/sales.xlsx --sheet Sales --operation sum --metric Revenue --group-by Region --out sales-by-region.csv
 ```
 
 使用 `--operation rows` 导出筛选后的记录。重复传入 `--filter` 可组合条件，支持 `Amount>=100` 这样的比较和 `Category is blank` 这样的空单元格判断。`examples/table_explorer/` 中包含多工作表的费用与销售工作簿。运行 `uv run python scripts/smoke-table-explorer.py` 可验证命令行计算、集合导入、筛选、分组汇总、来源定位和 CSV 下载。
@@ -578,10 +662,10 @@ rag-workbench table-query examples/table_explorer/sales.xlsx --sheet Sales --ope
 命令行可以从所选资料生成卡组，并继续练习或导出：
 
 ```sh
-rag-workbench study create --collection demo --source refund-policy.md --topic "退款资格与处理时间" --count 8
-rag-workbench study practice DECK_ID --collection demo
-rag-workbench study export DECK_ID --collection demo --format tsv --out refund-cards.tsv
-rag-workbench study export DECK_ID --collection demo --format markdown --out refund-cards.md
+uv run rag-workbench study create --collection demo --source refund-policy.md --topic "退款资格与处理时间" --count 8
+uv run rag-workbench study practice DECK_ID --collection demo
+uv run rag-workbench study export DECK_ID --collection demo --format tsv --out refund-cards.tsv
+uv run rag-workbench study export DECK_ID --collection demo --format markdown --out refund-cards.md
 ```
 
 重复传入 `--source` 可选择多份资料。Anki TSV 使用 UTF-8，包含问题和答案列，答案附带原文链接。已删除卡片不会出现在导出结果中。`examples/study_cards/water_cycle.md` 是一份小型示例资料。运行 `uv run python scripts/smoke-study-cards.py` 可验证资料导入、卡组保存、编辑、练习、来源跳转和导出。
@@ -633,16 +717,27 @@ uv run python scripts/smoke_scanned_pdf.py --require-llm
 
 ## 配置模型服务
 
-配置 OpenAI 兼容接口或 Ollama 接口后，工作台可以生成回答。使用 Ollama 时，先启动服务并下载模型，然后设置：
+未配置模型时，工作台仍可导入、检索并根据原文生成摘录式回答。配置 OpenAI 兼容接口或 Ollama 接口后，可由模型组织回答。使用 Ollama 时，先启动服务并下载模型，然后在启动工作台的终端中设置：
 
 ```sh
 export LOCAL_RAG_BASE_URL=http://127.0.0.1:11434/v1
 export LOCAL_RAG_MODEL=llama3.2
 ```
 
-需要身份验证的服务还需设置 `LOCAL_RAG_API_KEY`。也支持 `OPENAI_BASE_URL`、`OPENAI_MODEL` 和 `OPENAI_API_KEY`。如需使用 Ollama 原生接口，可将 `LOCAL_RAG_BASE_URL` 指向 `http://127.0.0.1:11434`。
+Windows PowerShell 使用：
+
+```powershell
+$env:LOCAL_RAG_BASE_URL="http://127.0.0.1:11434/v1"
+$env:LOCAL_RAG_MODEL="llama3.2"
+```
+
+然后在同一终端执行 `uv run rag-workbench serve`。已经运行的服务需先按 `Ctrl+C` 停止，再从已设置变量的终端重新启动。
+
+需要身份验证的服务还需设置 `LOCAL_RAG_API_KEY`。也支持 `OPENAI_BASE_URL`（或 `OPENAI_API_BASE`）、`OPENAI_MODEL` 和 `OPENAI_API_KEY`，同类配置以 `LOCAL_RAG_*` 为先。如需使用 Ollama 原生接口，可将 `LOCAL_RAG_BASE_URL` 指向 `http://127.0.0.1:11434`。
 
 使用托管的 OpenAI 兼容服务时，将 `LOCAL_RAG_MODEL` 或 `OPENAI_MODEL` 设置为账户可用的模型 ID。若配置了 API 密钥但未指定模型，默认使用 `gpt-4o-mini`，个别服务提供商可能不支持该模型。
+
+模型请求会向所配置的服务发送当前问题、问答历史和本轮检索片段；资料索引与笔记仍保存在本地数据库。模型服务调用失败时，工作台可退回摘录式回答并显示提示；验证模型连接时请核对回答模式和提示，不能仅凭收到回答判断模型已正常调用。
 
 ## 批量问答
 
@@ -654,7 +749,7 @@ uv run batch-answers run examples/batch_answers/questions.yaml \
   --export /tmp/batch-answers.html
 ```
 
-缺少相关证据的问题会标记为未回答。支持导出 `.md`、`.csv` 和 `.html`。Markdown 与 HTML 会链接到本地来源文件，并在适用时提供 PDF 页码链接。可通过 `batch-answers list --collection demo` 查看运行记录，通过 `batch-answers rerun RUN_ID QUESTION_NUMBER --collection demo` 重新回答单个问题，也可通过 `batch-answers export RUN_ID --collection demo --format html --out answers.html` 导出已有结果。
+缺少相关证据的问题会标记为未回答。支持导出 `.md`、`.csv` 和 `.html`。Markdown 与 HTML 会链接到本地来源文件，并在适用时提供 PDF 页码链接。可通过 `uv run batch-answers list --collection demo` 查看运行记录，通过 `uv run batch-answers rerun RUN_ID QUESTION_NUMBER --collection demo` 重新回答单个问题，也可通过 `uv run batch-answers export RUN_ID --collection demo --format html --out answers.html` 导出已有结果。
 
 运行 `uv run python scripts/smoke_batch_answers.py` 可在临时数据库中执行命令行端到端流程并生成 HTML 报告。浏览器工作台的“批量问答”视图支持上传 `.yaml`、`.yml` 或 `.json` 问题集，查看已保存运行记录、重新回答单个问题，并下载 Markdown、CSV 或 HTML。
 
@@ -715,49 +810,73 @@ uv run rag-workbench faq build --collection faq-demo --questions examples/faq/qu
 
 ## 验证
 
-运行测试、端到端流程与构建：
+### 基础命令行冒烟
+
+在仓库根目录执行，无需浏览器、OCR 或模型服务，也无需事先启动工作台：
+
+```sh
+uv sync
+uv run python scripts/smoke_workflow.py
+uv run python scripts/smoke_directory_sync.py
+```
+
+两项流程均使用临时资料和独立数据库。`smoke_workflow.py` 覆盖导入、按集合与来源筛选提问、更新重新索引、移除资料及引用检查；`smoke_directory_sync.py` 覆盖目录增删改同步和目录、知识库之间的隔离，结束后清理临时数据。
+
+### 普通连续追问的浏览器冒烟
+
+首次运行浏览器流程前安装 Chromium；以后可直接运行脚本：
+
+```sh
+uv run playwright install chromium
+uv run python scripts/smoke_followup_context.py
+```
+
+Linux 若提示缺少浏览器系统依赖，可使用 `uv run playwright install --with-deps chromium` 安装。脚本会自行启动服务、使用独立临时数据库，并通过真实浏览器建库、导入资料、连续提问和核对引用，无需模型或 OCR 配置。它还会检查会话回看、新建会话和新浏览器上下文的隔离，以及浏览器控制台、页面和网络请求错误。
+
+脚本将日志、请求与响应 JSON、截图保留在系统临时目录下的 `followup-context-smoke-*` 目录；设置了 `TMPDIR` 时使用该位置，实际路径会在运行结果中显示。
+
+### 开发检查与功能专项
+
+完整开发检查：
 
 ```sh
 uv run pytest -q
 uv run ruff check .
-uv run python scripts/smoke_workflow.py
+uv run python scripts/check_secrets.py
+uv build
+```
+
+以下专项流程按需运行。浏览器流程需先安装 Chromium；文件夹混合资料和扫描 PDF 流程还需按[扫描 PDF 与 OCR](#扫描-pdf-与-ocr)安装 Tesseract 及 `eng`、`chi_sim` 语言数据。学习卡片流程默认需要可用模型服务；各对照脚本会单独报告是否完成模型真实调用验收，`--retrieval-only` 仅检查检索流程。
+
+```sh
 uv run python scripts/faq_workflow.py
 uv run python scripts/compare_walkthrough.py
 uv run python scripts/smoke_document_compare.py
 uv run python scripts/smoke_library_catalog.py
 uv run python scripts/smoke_knowledge_archive.py
-uv run python scripts/smoke_folder_import.py
+uv run --extra ocr python scripts/smoke_folder_import.py
 uv run python scripts/smoke_knowledge_base_compare.py
 uv run python scripts/smoke_source_compare.py
 uv run python scripts/smoke_comparison_matrices.py --retrieval-only
 uv run python scripts/smoke-study-cards.py
 uv run python scripts/smoke-table-explorer.py
-uv run python scripts/smoke_scanned_pdf.py
+uv run --extra ocr python scripts/smoke_scanned_pdf.py
 uv run python scripts/smoke_chat_pins.py
 uv run python scripts/smoke_answer_bookmarks.py
 uv run python scripts/smoke_inline_document_ask.py
 uv run python scripts/smoke_source_annotations.py
-uv run python scripts/check_secrets.py
-uv build
 ```
-
-`smoke_workflow.py` 会创建临时目录和数据库，导入资料、按集合与来源筛选提问、更新并重新索引资料、移除资料，并检查返回的引用。对照冒烟脚本会单独报告模型是否完成真实调用验收。
 
 `smoke_inline_document_ask.py` 使用真实浏览器在临时数据库中导入 `examples/answer_export/退款须知.md`，验证选中原文提问、结合文档上下文追问、点击来源引用，以及返回并恢复原文选区。
 
-2026-12-11 验证记录：选段提问相关测试 3 项通过；真实浏览器端到端冒烟通过两种选段问题，覆盖原文展示、上下文追问、来源点击及原选区恢复；Ruff 检查通过。脱敏与密钥扫描检查 Git 提交历史及工作区资料与代码均通过，未发现当前环境密钥原值。
-
-2026-12-11 原文批注验收：`uv run --no-sync pytest -q` 退出码为 0，101 项通过；`uv run python scripts/smoke_source_annotations.py` 退出码为 0。真实浏览器冒烟通过真实应用上传样例、选中文本新增批注、编辑与删除、问答来源卡片回看，以及重启后读取持久化批注并跳回高亮原文。
-
 ### 本地文件夹导入验证
 
-在仓库根目录执行以下命令，可验证递归同步、未变化跳过、内容变化更新和源文件删除清理，无需浏览器、OCR 或模型服务。资料和 `LOCAL_RAG_DB` 指向的数据库均放在临时目录，退出子 shell 时自动清理，不会修改默认知识库或当前 shell 的数据库设置。
+在 macOS / Linux 终端的仓库根目录执行以下命令，可验证递归同步、未变化跳过、内容变化更新和源文件删除清理，无需浏览器、OCR 或模型服务。资料和 `LOCAL_RAG_DB` 指向的数据库均放在临时目录，退出子 shell 时自动清理，不会修改默认知识库或当前 shell 的数据库设置。Windows 用户可直接运行下方的 `smoke_directory_sync.py`。
 
 ```sh
 (
   set -eu
-  : "${TMPDIR:?请先设置 TMPDIR 为临时目录}"
-  workdir=$(mktemp -d "$TMPDIR/rag-directory-sync.XXXXXX")
+  workdir=$(mktemp -d "${TMPDIR:-/tmp}/rag-directory-sync.XXXXXX")
   trap 'rm -rf "$workdir"' EXIT
   export LOCAL_RAG_DB="$workdir/collection.sqlite3"
   mkdir -p "$workdir/docs/nested"
@@ -789,23 +908,6 @@ uv run --extra ocr playwright install chromium
 uv run --extra ocr python scripts/smoke_folder_import.py
 ```
 
-脚本在临时目录中复制混合资料并创建独立数据库，启动真实工作台，验证文件夹选择、递归预览、逐文件结果、离线问答和引用原文；结束时关闭服务并清理临时目录，不会修改默认知识库。以下保留已有验收记录。
-
-2026-12-11 使用真实浏览器与应用入口完成文件夹导入冒烟。命令 `uv run --no-sync python scripts/smoke_folder_import.py` 退出码为 0。脚本通过 Chromium 的本地文件夹选择器导入混合资料目录，扫描预览列出 Markdown、TXT、PDF 和不支持的 CSV。嵌套扫描版 PDF 通过 OCR 解析。批量索引结果为成功 3 份、跳过 1 份、失败 1 份。不支持的 CSV 被跳过，损坏 PDF 单独失败，其他三份资料均已索引。
-
-导入后在真实问答页面提出三道问题，并打开引用核验原文。退款问题回答“未拆封商品自购买之日起 30 天内可申请退款”，引用 `退款须知.md` 第 4 行；徒步问题回答每人每天至少携带两升水，引用 `trail-guide.txt` 第 1 行；滤芯问题回答更换件编号为 `RF-2084`，引用嵌套扫描 PDF 第 2 页 OCR。三问均由本地离线 `extractive` 模式回答。
-
-相关回归与代码检查均通过：
-
-```text
-uv run --no-sync pytest -q tests/test_folder_import.py tests/test_local_workflow.py tests/test_collections.py tests/test_ocr_web.py
-退出码 0，14 passed in 36.79s
-
-uv run --no-sync ruff check .
-退出码 0，All checks passed!
-
-uv run --no-sync python scripts/check_secrets.py
-退出码 0，Git 提交历史与工作区检查通过，未发现当前环境密钥原值。
-```
+脚本在临时目录中复制混合资料并创建独立数据库，启动真实工作台，验证文件夹选择、递归预览、逐文件结果、三类资料的离线问答和引用原文、两轮追问以及新会话隔离；结束时关闭服务，不会修改默认知识库。请求/响应 JSON、服务日志与截图会保留在运行时打印的 `folder-import-smoke-*` 目录，便于复核。
 
 本 README 正文使用简体中文。

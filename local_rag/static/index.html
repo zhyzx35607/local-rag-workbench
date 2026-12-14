@@ -800,7 +800,17 @@
               <p class="eyebrow">向资料集提问</p>
               <h2 id="ask-title">提出问题</h2>
             </div>
+            <button class="button button-outline new-conversation-button" id="new-conversation-button" type="button">新建会话</button>
           </div>
+          <section id="conversation-panel" class="conversation-panel" aria-label="当前问答会话">
+            <p id="conversation-status" class="conversation-status" role="status" aria-live="polite">新会话</p>
+            <p id="conversation-context" class="conversation-context"></p>
+            <p id="conversation-hint" class="conversation-hint">可直接继续追问；接下来的问题会结合最近 8 轮问答。刷新页面或新建会话后清空。</p>
+            <details id="conversation-history" class="conversation-history" hidden>
+              <summary id="conversation-history-summary">查看本次会话</summary>
+              <ol id="conversation-turns" class="conversation-turns"></ol>
+            </details>
+          </section>
           <form id="ask-form" class="ask-form">
             <label class="visually-hidden" for="question">问题</label>
             <textarea id="question" name="question" rows="3" placeholder="你想了解什么？" required></textarea>
