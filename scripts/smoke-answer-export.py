@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""通过真实浏览器验证回答阅读稿下载及原文出处回跳。"""
+"""通过真实浏览器验证 Markdown 答案卡下载及原文出处回跳。"""
 
 from __future__ import annotations
 
 import os
 import re
-import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from urllib.error import URLError
@@ -20,8 +20,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = ROOT / "examples" / "answer_export" / "退款须知.md"
-WORK = ROOT / ".tmp" / "answer-export-smoke"
-COLLECTION = "阅读稿冒烟验证"
+COLLECTION = "答案卡冒烟验证"
 QUESTION = "未拆封商品购买后多少天内可以申请退款？"
 EXPECTED_LOCATION = "Heading: 退款须知 › 申请期限 · line 4"
 EXPECTED_EXCERPT = "未拆封商品自购买之日起 30 天内可申请退款。退货前请保留订单号并联系客服。"
@@ -53,13 +52,12 @@ def main() -> int:
     if not SAMPLE.is_file():
         raise FileNotFoundError(f"找不到样例资料：{SAMPLE}")
 
-    shutil.rmtree(WORK, ignore_errors=True)
-    WORK.mkdir(parents=True)
+    work = Path(tempfile.mkdtemp(prefix="answer-export-smoke-"))
     port = available_port()
     base_url = f"http://127.0.0.1:{port}"
-    log_path = WORK / "uvicorn.log"
+    log_path = work / "uvicorn.log"
     environment = os.environ.copy()
-    environment["LOCAL_RAG_DB"] = str(WORK / "collection.sqlite3")
+    environment["LOCAL_RAG_DB"] = str(work / "collection.sqlite3")
     for name in (
         "LOCAL_RAG_BASE_URL", "LOCAL_RAG_MODEL", "LOCAL_RAG_API_KEY",
         "OPENAI_BASE_URL", "OPENAI_API_BASE", "OPENAI_MODEL", "OPENAI_API_KEY",
@@ -109,11 +107,11 @@ def main() -> int:
                 source_title = page.locator(".source-card .result-document").first.inner_text()
 
                 # 点击问答卡片的导出入口，并核对实际下载文件。
-                page.locator("#question").fill("尚未提交的新问题，不应改变已有回答的阅读稿。")
+                page.locator("#question").fill("尚未提交的新问题，不应改变已有回答的答案卡。")
                 with page.expect_response("**/api/answer-export") as response_info:
                     with page.expect_download(timeout=15_000) as download_info:
-                        page.get_by_role("button", name="下载 Markdown 阅读稿", exact=True).click()
-                downloaded = WORK / "阅读稿.md"
+                        page.get_by_role("button", name="下载 Markdown 答案卡", exact=True).click()
+                downloaded = work / "答案卡.md"
                 download = download_info.value
                 assert download.suggested_filename == "answer-note.md"
                 download.save_as(downloaded)
@@ -141,12 +139,12 @@ def main() -> int:
                     ),
                     None,
                 )
-                assert source_entry, "阅读稿没有将资料位置链接到预期出处"
+                assert source_entry, "答案卡没有将资料位置链接到预期出处"
                 citation_number, _, source_url, location = source_entry
                 assert (
                     f"[{citation_number}] [{source_title}](<{source_url}>) — {location}\n\n"
                     f"> {EXPECTED_EXCERPT}"
-                ) in markdown, "阅读稿摘录与对应出处不一致或未包含完整原文"
+                ) in markdown, "答案卡摘录与对应出处不一致或未包含完整原文"
                 parsed = urlparse(source_url)
                 assert parsed.netloc == urlparse(base_url).netloc
                 assert parse_qs(parsed.query).get("collection") == [COLLECTION]
@@ -173,7 +171,7 @@ def main() -> int:
                 wrong_space_url = parsed._replace(query=urlencode({"collection": "default"})).geturl()
                 assert page.request.get(wrong_space_url).status == 404
 
-                page.screenshot(path=str(WORK / "回答页面.png"), full_page=True)
+                page.screenshot(path=str(work / "回答页面.png"), full_page=True)
                 page.locator("#collection-select").select_option("default")
                 page.wait_for_function(
                     "document.querySelectorAll('.answer-text, .answer-export-button').length === 0"
@@ -188,7 +186,7 @@ def main() -> int:
                 server.kill()
                 server.wait(timeout=5)
 
-    print(f"已通过真实页面导入、提问并下载阅读稿：{downloaded}")
+    print(f"已通过真实页面导入、提问并下载 Markdown 答案卡：{downloaded}")
     print(f"已打开并核对同一资料空间的出处：{source_url}")
     print("已核对切换资料空间后清除旧回答及其导出入口。")
     return 0

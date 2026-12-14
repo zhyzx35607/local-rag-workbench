@@ -339,7 +339,10 @@ def main() -> None:
         flush=True,
     )
 
-    with tempfile.TemporaryDirectory(prefix=".audio-ingest-smoke-", dir=ROOT / "scripts") as temporary_directory:
+    with tempfile.TemporaryDirectory(
+        prefix="audio-ingest-smoke-",
+        dir=os.environ.get("TMPDIR") or None,
+    ) as temporary_directory:
         temporary_path = Path(temporary_directory)
         database_path = temporary_path / "collections.sqlite3"
         environment = clean_environment(database_path, cache_root)

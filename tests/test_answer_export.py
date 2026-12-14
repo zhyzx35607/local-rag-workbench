@@ -35,6 +35,12 @@ def test_answer_export_downloads_reading_note_with_openable_source(tmp_path, col
     assert answer["sources"][0]["content_sha256"] == hashlib.sha256(
         excerpt.encode("utf-8")
     ).hexdigest()
+    preview_response = client.post(
+        "/api/answer-preview",
+        json={"question": question, "collection": collection, **answer},
+    )
+    preview_response.raise_for_status()
+    preview_markdown = preview_response.json()["markdown"]
 
     response = client.post(
         "/api/answer-export",
@@ -57,6 +63,11 @@ def test_answer_export_downloads_reading_note_with_openable_source(tmp_path, col
     assert parsed.scheme == "http"
     assert parse_qs(parsed.query)["collection"] == [collection]
     assert answer["answer"] in markdown.replace(f"](<{source_url}>)", "]")
+    assert answer["answer"] in preview_markdown.replace(f"](<{source_url}>)", "]")
+    assert f"> {excerpt}" in preview_markdown
+    location = answer["sources"][0]["location"]
+    assert location
+    assert location in preview_markdown
     source_page = client.get(source_url)
     source_page.raise_for_status()
     assert excerpt in source_page.text
@@ -78,6 +89,12 @@ def test_answer_export_downloads_reading_note_with_openable_source(tmp_path, col
     )
     assert stale_export.status_code == 400
     assert "回答出处已过期" in stale_export.json()["detail"]
+    stale_preview = client.post(
+        "/api/answer-preview",
+        json={"question": question, "collection": collection, **answer},
+    )
+    assert stale_preview.status_code == 400
+    assert "回答出处已过期" in stale_preview.json()["detail"]
     for source in answer["sources"]:
         source.pop("content_sha256", None)
     legacy_stale_export = client.post(
