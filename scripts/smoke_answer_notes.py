@@ -4,10 +4,10 @@
 from __future__ import annotations
 
 import os
-import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from urllib.error import URLError
@@ -19,7 +19,6 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = ROOT / "examples" / "answer_export" / "退款须知.md"
-WORK = ROOT / ".tmp" / "answer-notes-smoke"
 COLLECTION = "引用笔记冒烟验证"
 QUESTION = "未拆封商品购买后多少天内可以申请退款？"
 SELECTED_EXCERPT = "未拆封商品自购买之日起 30 天内可申请退款。"
@@ -71,25 +70,39 @@ def stop_server(server: subprocess.Popen[bytes]) -> None:
         server.wait(timeout=5)
 
 
-def main() -> int:
-    if not SAMPLE.is_file():
-        raise FileNotFoundError(f"找不到样例资料：{SAMPLE}")
-
-    shutil.rmtree(WORK, ignore_errors=True)
-    WORK.mkdir(parents=True)
+def run_smoke(work: Path) -> None:
     port = available_port()
     base_url = f"http://127.0.0.1:{port}"
-    log_path = WORK / "uvicorn.log"
+    log_path = work / "uvicorn.log"
     environment = os.environ.copy()
-    environment["LOCAL_RAG_DB"] = str(WORK / "collection.sqlite3")
+    environment["LOCAL_RAG_DB"] = str(work / "collection.sqlite3")
     for name in (
         "LOCAL_RAG_BASE_URL", "LOCAL_RAG_MODEL", "LOCAL_RAG_API_KEY",
         "OPENAI_BASE_URL", "OPENAI_API_BASE", "OPENAI_MODEL", "OPENAI_API_KEY",
     ):
         environment.pop(name, None)
 
-    downloaded = WORK / "问答笔记.md"
+    downloaded = work / "问答笔记.md"
     source_url = ""
+    console_errors: list[str] = []
+    page_errors: list[str] = []
+    http_5xx: list[str] = []
+
+    def observe_page(page) -> None:
+        page.on(
+            "console",
+            lambda message: console_errors.append(message.text)
+            if message.type == "error"
+            else None,
+        )
+        page.on("pageerror", lambda error: page_errors.append(str(error)))
+        page.on(
+            "response",
+            lambda response: http_5xx.append(f"{response.status} {response.url}")
+            if response.status >= 500
+            else None,
+        )
+
     with log_path.open("w", encoding="utf-8") as log:
         server = start_server(port, environment, log)
         try:
@@ -98,6 +111,8 @@ def main() -> int:
                 browser = playwright.chromium.launch(headless=True)
                 context = browser.new_context(accept_downloads=True)
                 page = context.new_page()
+                observe_page(page)
+                page.on("popup", observe_page)
                 page.goto(base_url, wait_until="domcontentloaded")
                 page.locator("#ask-form").wait_for(state="visible")
 
@@ -186,18 +201,31 @@ def main() -> int:
                 with page.expect_popup() as source_popup:
                     source_link.click()
                 source_page = source_popup.value
+                observe_page(source_page)
                 source_page.wait_for_url("**/source/**")
                 assert SAMPLE.name in source_page.title()
                 assert SELECTED_EXCERPT in source_page.locator(".source-transcript pre").inner_text()
                 assert source_page.locator(".source-location").is_visible()
                 assert parse_qs(urlparse(source_page.url).query).get("collection") == [COLLECTION]
                 source_page.close()
+                assert not console_errors, f"浏览器 console.error：{console_errors}"
+                assert not page_errors, f"浏览器页面异常：{page_errors}"
+                assert not http_5xx, f"HTTP 5xx 响应：{http_5xx}"
                 browser.close()
         finally:
             stop_server(server)
 
-    print(f"已通过真实页面完成导入、提问、选择引用、保存、搜索、标题编辑和 Markdown 导出：{downloaded}")
+    print("已通过真实页面完成导入、提问、选择引用、保存、搜索、标题编辑、来源定位和 Markdown 导出")
+    print(f"已核对导出文件：{downloaded.name}；浏览器错误、页面异常和 HTTP 5xx 均为 0")
     print(f"笔记来源可定位到：{source_url}")
+
+
+def main() -> int:
+    if not SAMPLE.is_file():
+        raise FileNotFoundError(f"找不到样例资料：{SAMPLE}")
+
+    with tempfile.TemporaryDirectory(prefix="answer-notes-smoke-") as temporary_dir:
+        run_smoke(Path(temporary_dir))
     return 0
 
 
