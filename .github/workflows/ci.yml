@@ -112,6 +112,8 @@ jobs:
         run: uv run --no-sync python scripts/smoke_scanned_pdf.py
       - name: 验收文件夹批量导入和新资料问答
         run: uv run --no-sync python scripts/smoke_folder_import.py
+      - name: 验收单文件失败后的批量导入恢复和新资料问答
+        run: uv run --no-sync python scripts/smoke_current_pytest_recovery.py
       - name: 验收资料目录同步和问答更新
         run: uv run --no-sync python scripts/smoke_directory_sync.py
       - name: 检查已安装命令

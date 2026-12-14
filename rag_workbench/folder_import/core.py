@@ -36,6 +36,56 @@ def _folder_files(folder: Path) -> list[Path]:
     return sorted(files)
 
 
+def _path_contains_symlink(folder: Path, path: Path) -> bool:
+    try:
+        relative = path.relative_to(folder)
+    except ValueError:
+        return False
+
+    current = folder
+    for part in relative.parts:
+        current /= part
+        try:
+            mode = current.lstat().st_mode
+        except (FileNotFoundError, NotADirectoryError):
+            return False
+        if stat.S_ISLNK(mode):
+            return True
+    return False
+
+
+def _selected_relative_paths(
+    files: Sequence[str | os.PathLike[str]],
+) -> list[Path]:
+    if isinstance(files, (str, bytes, os.PathLike)):
+        raise ValueError("导入文件必须使用文件夹内的相对路径清单")
+    try:
+        entries = iter(files)
+    except TypeError as error:
+        raise ValueError("导入文件必须使用文件夹内的相对路径清单") from error
+
+    selected: list[Path] = []
+    seen: set[str] = set()
+    for relative in entries:
+        if isinstance(relative, bytes) or not isinstance(relative, (str, os.PathLike)):
+            raise ValueError("导入文件必须使用文件夹内的相对路径")
+        try:
+            value = os.fspath(relative)
+        except TypeError as error:
+            raise ValueError("导入文件必须使用文件夹内的相对路径") from error
+        if not isinstance(value, str):
+            raise ValueError("导入文件必须使用文件夹内的相对路径")
+
+        path = Path(value)
+        if not value or path.is_absolute() or ".." in path.parts or path == Path("."):
+            raise ValueError("导入文件必须使用文件夹内的相对路径")
+        normalized = path.as_posix()
+        if normalized not in seen:
+            seen.add(normalized)
+            selected.append(path)
+    return selected
+
+
 def _deleted_files(folder: Path, collection: Collection) -> list[dict[str, Any]]:
     files: list[dict[str, Any]] = []
     for document in collection.documents():
@@ -110,7 +160,9 @@ def preview_folder(
             "reason": "待导入",
         }
         try:
-            if path.is_symlink():
+            if path.is_symlink() and sync and not path.resolve().is_relative_to(folder):
+                item.update(status="unsupported", reason="跳过指向文件夹外的符号链接")
+            elif path.is_symlink():
                 item.update(status="unsupported", reason="不支持符号链接，已跳过")
             elif sync and not path.resolve().is_relative_to(folder):
                 item.update(status="unsupported", reason="跳过指向文件夹外的符号链接")
@@ -147,7 +199,10 @@ def preview_folder(
         "folder_name": folder.name,
         "files": files,
         "total": len(files),
-        "supported": sum(item["suffix"] in SUPPORTED_SUFFIXES for item in files),
+        "supported": sum(
+            item["suffix"] in SUPPORTED_SUFFIXES and item["status"] != "unsupported"
+            for item in files
+        ),
         "skipped": sum(item["status"] in {"unchanged", "unsupported"} for item in files),
         "failed": sum(item["status"] == "failed" for item in files),
         "pending": sum(item["status"] in {"new", "update", "deleted"} for item in files),
@@ -170,7 +225,7 @@ def import_folder(
     on_progress: Callable[[str, int, int], None] | None = None,
     *,
     ocr: bool = False,
-    files: Sequence[str] | None = None,
+    files: Sequence[str | os.PathLike[str]] | None = None,
     on_page_progress: Callable[[str, int, int, int, int], None] | None = None,
 ) -> dict[str, Any]:
     """导入预览中的相对路径清单，返回每份资料的成功、跳过或失败结果。"""
@@ -178,12 +233,7 @@ def import_folder(
     if files is None:
         selected = _folder_files(folder)
     else:
-        selected = []
-        for relative in dict.fromkeys(files):
-            path = Path(relative)
-            if path.is_absolute() or ".." in path.parts or path == Path("."):
-                raise ValueError("导入文件必须使用文件夹内的相对路径")
-            selected.append(folder / path)
+        selected = [folder / path for path in _selected_relative_paths(files)]
 
     imported = unchanged = skipped = failed = passage_count = 0
     errors: list[dict[str, str]] = []
@@ -198,7 +248,7 @@ def import_folder(
             if path.suffix.lower() not in SUPPORTED_SUFFIXES:
                 skipped += 1
                 item.update(status="skipped", reason="不支持的文件格式")
-            elif path.is_symlink() or not path.resolve().is_relative_to(folder):
+            elif _path_contains_symlink(folder, path) or not path.resolve().is_relative_to(folder):
                 skipped += 1
                 item.update(status="skipped", reason="不支持文件夹内的符号链接")
             elif not path.is_file():
@@ -296,7 +346,11 @@ def sync_folder(
                 deleted += 1
                 item.update(status="deleted", reason="源文件已删除，已移除索引")
             else:
-                if path.is_symlink() or not path.resolve().is_relative_to(folder) or not path.is_file():
+                if (
+                    _path_contains_symlink(folder, path)
+                    or not path.resolve().is_relative_to(folder)
+                    or not path.is_file()
+                ):
                     raise ValueError("源文件已移走或超出同步目录，请重新扫描")
                 existing = collection.document_record(path)
                 result = import_path(collection, path, ocr=ocr, on_page_progress=on_page_progress)
