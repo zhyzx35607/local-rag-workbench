@@ -7,6 +7,63 @@ from rag_workbench.folder_import import import_folder, preview_folder, sync_fold
 from rag_workbench.folder_import import core as folder_import_core
 
 
+def test_import_selected_paths_accepts_pathlike_values_and_deduplicates_normalized_paths(tmp_path):
+    folder = tmp_path / "documents"
+    folder.mkdir()
+    source = folder / "guide.txt"
+    source.write_text("The pathselectionmarker is imported once.", encoding="utf-8")
+    collection = Collection(tmp_path / "knowledge.sqlite3")
+
+    result = import_folder(
+        collection,
+        folder,
+        files=[Path("guide.txt"), Path("./guide.txt"), "guide.txt"],
+    )
+
+    assert result["imported"] == 1
+    assert result["results"] == [
+        {
+            "path": "guide.txt",
+            "passages": 1,
+            "status": "success",
+            "reason": "已导入并建立索引",
+        }
+    ]
+    with pytest.raises(ValueError, match="相对路径清单"):
+        import_folder(collection, folder, files=Path("guide.txt"))
+
+
+def test_nested_symlinks_are_not_imported_and_are_excluded_from_supported_count(tmp_path):
+    folder = tmp_path / "documents"
+    target_directory = folder / "real"
+    target_directory.mkdir(parents=True)
+    target = target_directory / "guide.txt"
+    target.write_text("The symlinktargetmarker must not be imported through aliases.", encoding="utf-8")
+    nested_link = folder / "alias"
+    nested_link.symlink_to(target_directory, target_is_directory=True)
+    file_link = folder / "alias.txt"
+    file_link.symlink_to(target)
+    collection = Collection(tmp_path / "knowledge.sqlite3")
+
+    preview = preview_folder(folder, collection, sync=True)
+    preview_rows = {row["path"]: row for row in preview["files"]}
+    assert preview["supported"] == 1
+    assert preview_rows["alias"]["status"] == "unsupported"
+    assert preview_rows["alias.txt"]["status"] == "unsupported"
+
+    result = import_folder(
+        collection,
+        folder,
+        files=[Path("alias/guide.txt"), Path("alias.txt")],
+    )
+
+    assert result["imported"] == 0
+    assert result["skipped"] == 2
+    assert result["failed"] == 0
+    assert [row["status"] for row in result["results"]] == ["skipped", "skipped"]
+    assert collection.counts()["documents"] == 0
+
+
 def test_sync_reports_changes_and_limits_deletion_to_folder_and_collection(tmp_path):
     database_path = tmp_path / "knowledge.sqlite3"
     folder = tmp_path / "library"

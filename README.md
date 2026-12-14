@@ -68,6 +68,10 @@ uv run rag-workbench serve --host 127.0.0.1 --port 8001 --no-browser
 
 默认数据库为用户主目录下的 `~/.local/share/local-rag/collection.sqlite3`。设置 `LOCAL_RAG_DB` 可指定其他 SQLite 文件，适合隔离工作区；导入和启动服务时需使用同一个设置。例如，macOS / Linux 使用 `export LOCAL_RAG_DB=./demo.sqlite3`，Windows PowerShell 使用 `$env:LOCAL_RAG_DB="./demo.sqlite3"`，然后再执行上面的导入和启动命令。
 
+### 冷启动、重启与数据位置
+
+新终端或重启电脑后，先进入仓库根目录，并重新设置之前使用的同一个 `LOCAL_RAG_DB` 路径。需要同步目录时，按需再次执行目录导入命令，然后再运行 `uv run rag-workbench serve` 或 `uv run rag-workbench ask ...`。按 `Ctrl+C` 停止工作台或重启服务不会删除 SQLite 数据；如果改用了另一个数据库路径，工作台会连接到新的空数据库，看起来就像资料丢失，因此导入和查询必须使用相同的路径。
+
 ### 连续追问与新建会话
 
 普通单库问答会保留当前页面中的此前问答，后续问题可以承接同一话题。用一份简短的中文资料试用：
@@ -153,6 +157,19 @@ uv run rag-workbench collection add folder-demo ./examples/docs
 ```
 
 目录参数会执行同步：新增文件会建立索引，内容变化的文件会更新，未变化的文件会跳过，源目录中已删除的文件会从当前资料集中移除。`imported` 是新增与更新文件数之和，`added`、`updated`、`deleted` 分别统计新增、更新和删除；`unchanged` 统计未变化文件，`removed` 统计实际移除的资料，`errors` 列出包含相对路径与原因的逐文件失败。其余不支持的格式会跳过，单文件解析失败不会阻断其他文件。同步只清理当前资料集中位于指定目录内、且已从源目录删除的资料；不会影响该目录以外的资料或其他资料集。同步由每次命令显式触发，不会持续监控目录。
+
+#### 单文件失败后的修复与重试
+
+同一批次中一个文件解析失败不会阻断其他文件；成功文件会先完成索引并可立即检索。修复失败文件后，无需清空知识库，重新执行同一目录导入即可：内容未变化的成功文件会报告 `unchanged`，修复后的文件会根据此前是否已有成功索引报告 `added` 或 `updated`。例如可用相对路径 `.tmp/recovery-demo` 复现并重试：
+
+```sh
+mkdir -p .tmp/recovery-demo
+printf '这份资料可以正常检索。\n' > .tmp/recovery-demo/ok.txt
+: > .tmp/recovery-demo/broken.txt
+uv run rag-workbench collection add recovery-demo .tmp/recovery-demo
+printf '修复后的资料内容。\n' > .tmp/recovery-demo/broken.txt
+uv run rag-workbench collection add recovery-demo .tmp/recovery-demo
+```
 
 #### 网页入口
 
@@ -821,6 +838,16 @@ uv run python scripts/smoke_directory_sync.py
 ```
 
 两项流程均使用临时资料和独立数据库。`smoke_workflow.py` 覆盖导入、按集合与来源筛选提问、更新重新索引、移除资料及引用检查；`smoke_directory_sync.py` 覆盖目录增删改同步和目录、知识库之间的隔离，结束后清理临时数据。
+
+### 单文件失败后的恢复冒烟
+
+运行以下命令验证批量导入在一个文件失败后仍会继续处理其他文件，并立即完成问答：
+
+```sh
+uv run python scripts/smoke_current_pytest_recovery.py
+```
+
+脚本使用临时资料和独立数据库，不会修改默认知识库。当前流程已验证 2 个文件成功导入、1 个空文件失败；成功资料仍可立即被问答检索，并返回正确来源。
 
 ### 普通连续追问的浏览器冒烟
 
