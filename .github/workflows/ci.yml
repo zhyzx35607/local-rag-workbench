@@ -2,7 +2,7 @@ name: 持续集成
 
 on:
   push:
-    branches: [main]
+    branches: [main, ai/auto-20280318-rag-current-lint-recovery]
   pull_request:
     branches: [main]
 
@@ -37,6 +37,19 @@ jobs:
         run: uv run --no-sync python scripts/check_secrets.py
       - name: 安装 Chromium 浏览器
         run: uv run --no-sync playwright install --with-deps chromium
+      - name: 验收正式入口资料限定问答和来源链路
+        env:
+          TMPDIR: ${{ runner.temp }}
+          CURRENT_LINT_RECOVERY_LOG_DIR: ${{ runner.temp }}/current-lint-recovery-${{ github.run_id }}-${{ github.run_attempt }}
+        run: uv run --no-sync python scripts/smoke_current_lint_recovery.py --log-dir "$CURRENT_LINT_RECOVERY_LOG_DIR"
+      - name: 上传资料问答链路完整日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: current-lint-recovery-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/current-lint-recovery-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: warn
+          retention-days: 30
       - name: 验收多知识库并排问答和原文定位
         run: uv run --no-sync python scripts/smoke_knowledge_base_compare.py
       - name: 验收可编辑术语表

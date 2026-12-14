@@ -766,7 +766,9 @@ uv build
 
 ### CI 检查修复记录
 
-最新失败运行：[GitHub Actions #130](https://github.com/zhyzx35607/local-rag-workbench/actions/runs/49266471137)，失败提交完整 SHA 为 `4f434a83cca1949a67329290ef73828f1c39a732`，失败命令为 `uv run --no-sync ruff check .`。根因是 `scripts/smoke_directory_sync.py` 中目录同步断言被错放进 `verify_default_directory_import`，引用了该函数作用域中未定义的 `updated`、`added`、`unchanged` 和 `outside` 等变量，触发 Ruff 未定义名称检查。最小源码修复已由提交 `840f70b66a2d45b8331aec852917ba540599f837` 将同步断言归回 `verify_sync`，并恢复默认目录导入函数的变量与断言；该修复提交已纳入当前分支历史。
+此前最近的失败运行是 [GitHub Actions #130](https://github.com/zhyzx35607/local-rag-workbench/actions/runs/49266471137)，失败提交完整 SHA 为 `4f434a83cca1949a67329290ef73828f1c39a732`，失败命令为 `uv run --no-sync ruff check .`。完整 Ruff 输出保存在 [`evidence/ci/49266471137-ruff.log`](evidence/ci/49266471137-ruff.log)。根因是 `scripts/smoke_directory_sync.py` 中目录同步断言被错放进 `verify_default_directory_import`，引用了该函数作用域中未定义的 `updated`、`added`、`unchanged` 和 `outside`，并令 `added` 变量未使用，合计触发 11 项 Ruff 错误。源码修复提交 `840f70b66a2d45b8331aec852917ba540599f837` 将同步断言归回 `verify_sync`，恢复默认目录导入函数的变量与断言；无需修改依赖。
+
+修复分支的 CI 运行 `scripts/smoke_current_lint_recovery.py`：通过正式 `rag-workbench serve` 入口导入两份虚构脱敏资料，对每份资料单独限定问题、检查实际模型 HTTP 请求未混入另一份资料，并打开并核对相应来源页。该工作流将 `run.jsonl`、`http.jsonl`、`model.jsonl` 和 `app.log` 作为 Actions artifact 上传，名称为 `current-lint-recovery-<run_id>-<run_attempt>`，以便按运行 SHA 下载完整日志。
 
 `smoke_inline_document_ask.py` 使用真实浏览器在临时数据库中导入 `examples/answer_export/退款须知.md`，验证选中原文提问、结合文档上下文追问、点击来源引用，以及返回并恢复原文选区。
 

@@ -1,0 +1,130 @@
+F841 Local variable `added` is assigned to but never used
+   --> scripts/smoke_directory_sync.py:123:5
+    |
+121 |     removed = nested / "待删除.txt"
+122 |     unchanged = folder / "保持不变.txt"
+123 |     added = nested / "新增资料.md"
+    |     ^^^^^
+124 |     outside = work / "同步资料-外部" / "独立资料.md"
+125 |     outside.parent.mkdir()
+    |
+help: Remove assignment to unused variable `added`
+    |
+122 |     unchanged = folder / "保持不变.txt"
+    -     added = nested / "新增资料.md"
+123 +     nested / "新增资料.md"
+124 |     outside = work / "同步资料-外部" / "独立资料.md"
+    |
+note: This is an unsafe fix and may change runtime behavior
+
+F821 Undefined name `updated`
+   --> scripts/smoke_directory_sync.py:200:5
+    |
+198 |     )
+199 |
+200 |     updated.write_text(f"# 更新须知\n\nThe replacement access code is {NEW_TOKEN}.\n", encoding="utf-8")
+    |     ^^^^^^^
+201 |     removed.unlink()
+202 |     added.write_text(f"# 新增资料\n\nThe new access code is {ADDED_TOKEN}.\n", encoding="utf-8")
+    |
+
+F821 Undefined name `added`
+   --> scripts/smoke_directory_sync.py:202:5
+    |
+200 |     updated.write_text(f"# 更新须知\n\nThe replacement access code is {NEW_TOKEN}.\n", encoding="utf-8")
+201 |     removed.unlink()
+202 |     added.write_text(f"# 新增资料\n\nThe new access code is {ADDED_TOKEN}.\n", encoding="utf-8")
+    |     ^^^^^
+203 |     sync_directory(
+204 |         environment,
+    |
+
+F821 Undefined name `updated`
+   --> scripts/smoke_directory_sync.py:215:42
+    |
+213 |         documents=4,
+214 |     )
+215 |     check_search(environment, NEW_TOKEN, updated)
+    |                                          ^^^^^^^
+216 |     check_search(environment, ADDED_TOKEN, added)
+217 |     check_search(environment, UNCHANGED_TOKEN, unchanged)
+    |
+
+F821 Undefined name `added`
+   --> scripts/smoke_directory_sync.py:216:44
+    |
+214 |     )
+215 |     check_search(environment, NEW_TOKEN, updated)
+216 |     check_search(environment, ADDED_TOKEN, added)
+    |                                            ^^^^^
+217 |     check_search(environment, UNCHANGED_TOKEN, unchanged)
+218 |     check_search(environment, OLD_TOKEN, None)
+    |
+
+F821 Undefined name `unchanged`
+   --> scripts/smoke_directory_sync.py:217:48
+    |
+215 |     check_search(environment, NEW_TOKEN, updated)
+216 |     check_search(environment, ADDED_TOKEN, added)
+217 |     check_search(environment, UNCHANGED_TOKEN, unchanged)
+    |                                                ^^^^^^^^^
+218 |     check_search(environment, OLD_TOKEN, None)
+219 |     check_search(environment, REMOVED_TOKEN, None)
+    |
+
+F821 Undefined name `outside`
+   --> scripts/smoke_directory_sync.py:220:46
+    |
+218 |     check_search(environment, OLD_TOKEN, None)
+219 |     check_search(environment, REMOVED_TOKEN, None)
+220 |     check_search(environment, OUTSIDE_TOKEN, outside)
+    |                                              ^^^^^^^
+221 |     check_search(environment, REMOVED_TOKEN, removed, collection="default")
+222 |     check_search(environment, NEW_TOKEN, None, collection="default")
+    |
+
+F821 Undefined name `updated`
+   --> scripts/smoke_directory_sync.py:238:18
+    |
+236 |     )
+237 |
+238 |     for path in (updated, unchanged, added):
+    |                  ^^^^^^^
+239 |         path.unlink()
+240 |     sync_directory(
+    |
+
+F821 Undefined name `unchanged`
+   --> scripts/smoke_directory_sync.py:238:27
+    |
+236 |     )
+237 |
+238 |     for path in (updated, unchanged, added):
+    |                           ^^^^^^^^^
+239 |         path.unlink()
+240 |     sync_directory(
+    |
+
+F821 Undefined name `added`
+   --> scripts/smoke_directory_sync.py:238:38
+    |
+236 |     )
+237 |
+238 |     for path in (updated, unchanged, added):
+    |                                      ^^^^^
+239 |         path.unlink()
+240 |     sync_directory(
+    |
+
+F821 Undefined name `outside`
+   --> scripts/smoke_directory_sync.py:266:46
+    |
+264 |     for token in (OLD_TOKEN, NEW_TOKEN, REMOVED_TOKEN, UNCHANGED_TOKEN, ADDED_TOKEN):
+265 |         check_search(environment, token, None)
+266 |     check_search(environment, OUTSIDE_TOKEN, outside)
+    |                                              ^^^^^^^
+267 |     check_search(environment, REMOVED_TOKEN, removed, collection="default")
+    |
+
+Found 11 errors.
+1 unsafe fix available with `--fix --unsafe-fixes`.
