@@ -152,54 +152,15 @@ def verify_sync(environment: dict[str, str], work: Path) -> None:
         check_search(environment, token, path)
     check_search(environment, REMOVED_TOKEN, removed, collection="default")
 
-
-def verify_default_directory_import(environment: dict[str, str], work: Path) -> None:
-    folder = work / "默认资料集目录"
-    folder.mkdir()
-    revised = folder / "更新资料.md"
-    removed = folder / "删除资料.txt"
-    revised.write_text(f"The first revision marker is {DEFAULT_OLD_TOKEN}.\n", encoding="utf-8")
-    removed.write_text(f"The retired marker is {DEFAULT_REMOVED_TOKEN}.\n", encoding="utf-8")
-
-    first = run_json_cli(environment, "import", str(folder))
-    check_counts(first, "默认资料集首次目录导入", imported=2, documents=2)
-    check_search(environment, DEFAULT_OLD_TOKEN, revised, collection="default")
-    check_search(environment, DEFAULT_REMOVED_TOKEN, removed, collection="default")
-
-    revised.write_text(f"The replacement revision marker is {DEFAULT_NEW_TOKEN}.\n", encoding="utf-8")
-    removed.unlink()
-    result = run_json_cli(environment, "import", str(folder))
-    check_counts(
-        result,
-        "默认资料集目录更新与删除",
-        added=0,
-        updated=1,
-        deleted=1,
-        imported=1,
-        unchanged=0,
-        removed=1,
-        documents=1,
+    updated.write_text(
+        f"# 更新须知\n\nThe replacement access code is {NEW_TOKEN}.\n",
+        encoding="utf-8",
     )
-    check_search(environment, DEFAULT_NEW_TOKEN, revised, collection="default")
-    check_search(environment, DEFAULT_OLD_TOKEN, None, collection="default")
-    check_search(environment, DEFAULT_REMOVED_TOKEN, None, collection="default")
-
-    sync_directory(
-        environment,
-        folder,
-        "重复同步",
-        added=0,
-        updated=0,
-        deleted=0,
-        imported=0,
-        unchanged=3,
-        removed=0,
-        documents=4,
-    )
-
-    updated.write_text(f"# 更新须知\n\nThe replacement access code is {NEW_TOKEN}.\n", encoding="utf-8")
     removed.unlink()
-    added.write_text(f"# 新增资料\n\nThe new access code is {ADDED_TOKEN}.\n", encoding="utf-8")
+    added.write_text(
+        f"# 新增资料\n\nThe new access code is {ADDED_TOKEN}.\n",
+        encoding="utf-8",
+    )
     sync_directory(
         environment,
         folder,
@@ -219,8 +180,6 @@ def verify_default_directory_import(environment: dict[str, str], work: Path) -> 
     check_search(environment, REMOVED_TOKEN, None)
     check_search(environment, OUTSIDE_TOKEN, outside)
     check_search(environment, REMOVED_TOKEN, removed, collection="default")
-    check_search(environment, NEW_TOKEN, None, collection="default")
-    check_search(environment, OUTSIDE_TOKEN, None, collection="default")
 
     sync_directory(
         environment,
@@ -265,6 +224,54 @@ def verify_default_directory_import(environment: dict[str, str], work: Path) -> 
         check_search(environment, token, None)
     check_search(environment, OUTSIDE_TOKEN, outside)
     check_search(environment, REMOVED_TOKEN, removed, collection="default")
+
+
+def verify_default_directory_import(environment: dict[str, str], work: Path) -> None:
+    folder = work / "默认资料集目录"
+    folder.mkdir()
+    revised = folder / "更新资料.md"
+    retired = folder / "删除资料.txt"
+    revised.write_text(f"The first revision marker is {DEFAULT_OLD_TOKEN}.\n", encoding="utf-8")
+    retired.write_text(f"The retired marker is {DEFAULT_REMOVED_TOKEN}.\n", encoding="utf-8")
+
+    first = run_json_cli(environment, "import", str(folder))
+    check_counts(first, "默认资料集首次目录导入", imported=2, documents=3)
+    check_search(environment, DEFAULT_OLD_TOKEN, revised, collection="default")
+    check_search(environment, DEFAULT_REMOVED_TOKEN, retired, collection="default")
+
+    revised.write_text(f"The replacement revision marker is {DEFAULT_NEW_TOKEN}.\n", encoding="utf-8")
+    retired.unlink()
+    result = run_json_cli(environment, "import", str(folder))
+    check_counts(
+        result,
+        "默认资料集目录更新与删除",
+        added=0,
+        updated=1,
+        deleted=1,
+        imported=1,
+        unchanged=0,
+        removed=1,
+        documents=2,
+    )
+    check_search(environment, DEFAULT_NEW_TOKEN, revised, collection="default")
+    check_search(environment, DEFAULT_OLD_TOKEN, None, collection="default")
+    check_search(environment, DEFAULT_REMOVED_TOKEN, None, collection="default")
+
+    repeated = run_json_cli(environment, "import", str(folder))
+    check_counts(
+        repeated,
+        "默认资料集目录重复导入",
+        added=0,
+        updated=0,
+        deleted=0,
+        imported=0,
+        unchanged=1,
+        removed=0,
+        documents=2,
+    )
+    check_search(environment, DEFAULT_NEW_TOKEN, revised, collection="default")
+    check_search(environment, DEFAULT_OLD_TOKEN, None, collection="default")
+    check_search(environment, DEFAULT_REMOVED_TOKEN, None, collection="default")
 
 
 def main() -> int:

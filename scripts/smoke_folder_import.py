@@ -118,6 +118,7 @@ async def check_collection_switch(page: Page, folder: Path) -> None:
     await expect(scan).to_be_enabled()
     await expect(page.locator("#folder-import-preview")).to_be_hidden()
     await expect(page.locator("#folder-import-ask")).to_be_hidden()
+    await page.locator("#directory-sync-enabled").uncheck()
     await scan.click()
     await expect(confirm).to_have_text("确认并建立索引")
     await expect(confirm).to_be_enabled()
