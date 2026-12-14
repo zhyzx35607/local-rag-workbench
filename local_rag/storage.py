@@ -507,13 +507,30 @@ class Collection:
         with self._connect() as connection:
             collection_id = self._collection_id(connection)
             document = self._find_document(connection, collection_id, path)
-            passage_ids = connection.execute(
-                "SELECT id FROM passages WHERE document_id = ?", (document["id"],)
-            ).fetchall()
-            connection.executemany(
-                "DELETE FROM passages_fts WHERE rowid = ?", [(row["id"],) for row in passage_ids]
-            )
-            connection.execute("DELETE FROM documents WHERE id = ?", (document["id"],))
+            return self._remove_document_record(connection, document)
+
+    def remove_document_by_stored_path(self, path: str) -> dict[str, Any]:
+        with self._connect() as connection:
+            collection_id = self._collection_id(connection)
+            document = connection.execute(
+                "SELECT id,path,title FROM documents WHERE collection_id = ? AND path = ?",
+                (collection_id, path),
+            ).fetchone()
+            if document is None:
+                return {"removed": 0, "path": path, "title": ""}
+            return self._remove_document_record(connection, document)
+
+    @staticmethod
+    def _remove_document_record(
+        connection: sqlite3.Connection, document: sqlite3.Row
+    ) -> dict[str, Any]:
+        passage_ids = connection.execute(
+            "SELECT id FROM passages WHERE document_id = ?", (document["id"],)
+        ).fetchall()
+        connection.executemany(
+            "DELETE FROM passages_fts WHERE rowid = ?", [(row["id"],) for row in passage_ids]
+        )
+        connection.execute("DELETE FROM documents WHERE id = ?", (document["id"],))
         return {"removed": 1, "path": document["path"], "title": document["title"]}
 
     def _find_document(

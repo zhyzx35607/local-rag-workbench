@@ -52,19 +52,41 @@ uv run rag-workbench serve
 
 ### 文件夹批量导入
 
-在资料导入区域选择“文件夹”，可一次加入整个资料目录。支持 PDF（`.pdf`）、Markdown（`.md`、`.markdown`）和纯文本（`.txt`），会递归扫描子文件夹。启动工作台后，按以下步骤操作。
+可从命令行同步本地资料目录，也可在网页中一次导入整个资料目录。支持 PDF（`.pdf`）、Markdown（`.md`、`.markdown`）和纯文本（`.txt`），会递归扫描子文件夹。
+
+#### 命令行入口
+
+导入默认资料集：
+
+```sh
+uv run rag-workbench import ./examples/docs
+```
+
+导入指定资料集（不存在时会自动创建）：
+
+```sh
+uv run rag-workbench collection add folder-demo ./examples/docs
+```
+
+目录参数会执行同步：新增文件会建立索引，内容变化的文件会更新，未变化的文件会跳过，源目录中已删除的文件会从当前资料集中移除。`imported` 是新增与更新文件数之和，`added`、`updated`、`deleted` 分别统计新增、更新和删除；`unchanged` 统计未变化文件，`removed` 统计实际移除的资料，`errors` 列出包含相对路径与原因的逐文件失败。其余不支持的格式会跳过，单文件解析失败不会阻断其他文件。同步只清理当前资料集中位于指定目录内、且已从源目录删除的资料；不会影响该目录以外的资料或其他资料集。同步由每次命令显式触发，不会持续监控目录。
+
+#### 网页入口
+
+在资料导入区域选择“文件夹”，可预览后批量导入电脑上的文件夹，或同步工作台所在电脑上的目录。启动工作台后，按以下步骤操作。
 
 ```sh
 uv run rag-workbench serve
 ```
 
 1. 在浏览器打开 `http://127.0.0.1:8000`，选择目标知识库空间，也可先新建一个空间。
-2. 在“导入类型”中选择“文件夹”，点击“选择本地文件夹”选择电脑上的资料目录。也可在路径输入框填写工作台所在电脑上的目录路径。
-3. 选择本地文件夹后会自动预览；填写路径时需点击“扫描文件夹”。检查清单中的相对路径、格式、大小和状态，确认将要加入的资料。
-4. 点击“确认并建立索引”，等待批量处理完成。结果会逐文件显示成功、跳过或失败及对应原因，单个文件解析失败后会继续处理其余文件。
+2. 在“导入类型”中选择“文件夹”，点击“选择本地文件夹”选择电脑上的资料目录（只上传所选文件，不会删除已有索引）。也可填写工作台所在电脑上的目录路径；默认勾选“同步服务器文件夹”，取消勾选则仅导入或更新文件，不移除已删除文件的索引。
+3. 选择本地文件夹后会自动预览；填写路径时需点击“扫描文件夹”。检查清单中的相对路径、格式、大小和状态；启用服务器目录同步时，预览还会显示新增、更新、删除和未变文件。
+4. 同步时点击“确认并同步”，其余情况点击“确认并建立索引”，等待批量处理完成。结果会逐文件显示成功、跳过或失败；服务器目录同步还会显示新增、更新、删除和未变数量。单个文件解析失败后会继续处理其余文件。
 5. 点击“进入知识库问答”，系统会恢复当前知识库的全部资料并清除此前的文件、类型、日期和标签筛选；随后即可围绕新资料提问，并从回答引用打开原文核对。
 
 相同路径且内容未变的已索引资料会跳过，内容发生变化的资料会重新建立索引。不支持的文件格式会列为跳过项目。扫描版 PDF 可使用导入区域的本地 OCR 选项，安装方式见下方“扫描 PDF 与 OCR”。
+
+选择本地文件夹或取消服务器目录同步勾选时均为非删除式导入，不会清理已删除源文件的旧索引。启用服务器目录同步并确认后，才会移除当前知识库中位于该目录范围内、但已从源目录删除的资料，不影响目录范围外的资料或其他知识库。服务器目录同步和命令行同步都由用户显式触发，不会持续监控目录；单文件导入仍是非删除式导入。可按[本地文件夹导入验证](#本地文件夹导入验证)中的临时目录示例检查命令行同步行为。
 
 ### 导入 Obsidian 笔记库
 
@@ -729,6 +751,46 @@ uv build
 2026-12-11 原文批注验收：`uv run --no-sync pytest -q` 退出码为 0，101 项通过；`uv run python scripts/smoke_source_annotations.py` 退出码为 0。真实浏览器冒烟通过真实应用上传样例、选中文本新增批注、编辑与删除、问答来源卡片回看，以及重启后读取持久化批注并跳回高亮原文。
 
 ### 本地文件夹导入验证
+
+在仓库根目录执行以下命令，可验证递归同步、未变化跳过、内容变化更新和源文件删除清理，无需浏览器、OCR 或模型服务。资料和 `LOCAL_RAG_DB` 指向的数据库均放在临时目录，退出子 shell 时自动清理，不会修改默认知识库或当前 shell 的数据库设置。
+
+```sh
+(
+  set -eu
+  : "${TMPDIR:?请先设置 TMPDIR 为临时目录}"
+  workdir=$(mktemp -d "$TMPDIR/rag-directory-sync.XXXXXX")
+  trap 'rm -rf "$workdir"' EXIT
+  export LOCAL_RAG_DB="$workdir/collection.sqlite3"
+  mkdir -p "$workdir/docs/nested"
+  printf '退款申请期限为 30 天。\n' > "$workdir/docs/refund.md"
+  printf '周一至周五提供支持。\n' > "$workdir/docs/nested/support.txt"
+  uv run rag-workbench collection add folder-demo "$workdir/docs"
+  uv run rag-workbench collection add folder-demo "$workdir/docs"
+  printf '退款申请期限为 45 天。\n' > "$workdir/docs/refund.md"
+  uv run rag-workbench collection add folder-demo "$workdir/docs"
+  rm "$workdir/docs/nested/support.txt"
+  uv run rag-workbench collection add folder-demo "$workdir/docs"
+)
+```
+
+四次 JSON 结果应依次为：首次同步 `added: 2, updated: 0, deleted: 0, unchanged: 0`；重复同步 `added: 0, updated: 0, deleted: 0, unchanged: 2`；修改后同步 `added: 0, updated: 1, deleted: 0, unchanged: 1`；删除 `support.txt` 后同步 `added: 0, updated: 0, deleted: 1, unchanged: 1, removed: 1`。`imported` 始终等于 `added + updated`，`documents` 依次为 `2`、`2`、`2`、`1`，`errors` 均为空列表。
+
+真实命令行的目录隔离和完整增删改同步可额外运行：
+
+```sh
+uv run python scripts/smoke_directory_sync.py
+```
+
+该脚本使用临时资料目录与数据库，通过真实命令行验证新增、重复同步、更新、删除清理、清空目录及目录和资料集隔离，并核对检索来源与旧内容不再命中；结束后自动清理临时数据，无需启动服务。
+
+完整网页冒烟还需 Chromium 和本地 OCR 依赖。先按[扫描 PDF 与 OCR](#扫描-pdf-与-ocr)安装 Tesseract 及 `eng`、`chi_sim` 语言数据，再运行：
+
+```sh
+uv run --extra ocr playwright install chromium
+uv run --extra ocr python scripts/smoke_folder_import.py
+```
+
+脚本在临时目录中复制混合资料并创建独立数据库，启动真实工作台，验证文件夹选择、递归预览、逐文件结果、离线问答和引用原文；结束时关闭服务并清理临时目录，不会修改默认知识库。以下保留已有验收记录。
 
 2026-12-11 使用真实浏览器与应用入口完成文件夹导入冒烟。命令 `uv run --no-sync python scripts/smoke_folder_import.py` 退出码为 0。脚本通过 Chromium 的本地文件夹选择器导入混合资料目录，扫描预览列出 Markdown、TXT、PDF 和不支持的 CSV。嵌套扫描版 PDF 通过 OCR 解析。批量索引结果为成功 3 份、跳过 1 份、失败 1 份。不支持的 CSV 被跳过，损坏 PDF 单独失败，其他三份资料均已索引。
 

@@ -153,3 +153,53 @@ def test_web_folder_import_answers_and_single_file_import_still_works(tmp_path, 
         )
         single_answer.raise_for_status()
         assert "LANTERN-73" in single_answer.json()["answer"]
+
+
+def test_generic_api_import_directory_does_not_remove_missing_documents(tmp_path):
+    database_path = tmp_path / "knowledge.sqlite3"
+    folder = tmp_path / "library"
+    folder.mkdir()
+    source = folder / "retired.txt"
+    source.write_text("The retainedmarker belongs to the imported directory.", encoding="utf-8")
+
+    with TestClient(create_app(database_path)) as client:
+        imported = client.post("/api/import", json={"path": str(folder)})
+        imported.raise_for_status()
+        assert imported.json()["imported"] == 1
+
+        source.unlink()
+        repeated = client.post("/api/import", json={"path": str(folder)})
+        repeated.raise_for_status()
+        assert repeated.json()["removed"] == 0
+
+    assert Collection(database_path).search("retainedmarker")
+
+
+def test_web_directory_sync_removes_deleted_documents(tmp_path):
+    database_path = tmp_path / "knowledge.sqlite3"
+    folder = tmp_path / "library"
+    folder.mkdir()
+    retired = folder / "retired.txt"
+    retired.write_text("The retiredapimarker is no longer current.", encoding="utf-8")
+
+    with TestClient(create_app(database_path)) as client:
+        initial = client.post("/api/directory-sync", json={"path": str(folder)})
+        initial.raise_for_status()
+        assert (initial.json()["added"], initial.json()["deleted"]) == (1, 0)
+
+        retired.unlink()
+        (folder / "current.txt").write_text(
+            "The currentapimarker is now indexed.", encoding="utf-8"
+        )
+        updated = client.post("/api/directory-sync", json={"path": str(folder)})
+        updated.raise_for_status()
+
+    result = updated.json()
+    assert (result["added"], result["deleted"], result["imported"], result["removed"]) == (
+        1,
+        1,
+        1,
+        1,
+    )
+    assert Collection(database_path).search("retiredapimarker") == []
+    assert Collection(database_path).search("currentapimarker")
