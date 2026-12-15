@@ -4,6 +4,7 @@ from docx import Document
 from fastapi.testclient import TestClient
 
 from local_rag.web import create_app
+from rag_workbench.answer_doc_export import render_answer_docx
 
 
 def test_answer_docx_download_preserves_question_lists_and_clickable_sources(
@@ -90,3 +91,112 @@ def test_answer_docx_download_preserves_question_lists_and_clickable_sources(
         ))
         source_page.raise_for_status()
         assert source["excerpt"] in source_page.text
+
+
+def test_answer_docx_matches_explicit_citation_numbers_and_file_basename():
+    payload = render_answer_docx(
+        {
+            "question": "查看哪份指南？",
+            "answer": "请查看浇水指南。[4]",
+            "sources": [
+                {
+                    "citation_number": 9,
+                    "file": "archive/unrelated.md",
+                    "url": "/source/unrelated",
+                    "location": "标题：无关内容",
+                    "excerpt": "不应导出的内容",
+                },
+                {
+                    "citation_number": 4,
+                    "file": "manuals/garden-guide.pdf",
+                    "url": "/source/garden-guide",
+                    "location": "标题：浇水 · 第 2 页",
+                    "excerpt": "沿根区缓慢浇水。",
+                },
+            ],
+        },
+        base_url="https://example.test/",
+    )
+
+    document = Document(BytesIO(payload))
+    text = "\n".join(paragraph.text for paragraph in document.paragraphs)
+    source_targets = {
+        relation.target_ref
+        for relation in document.part.rels.values()
+        if relation.is_external
+    }
+
+    assert "请查看浇水指南。[4]" in text
+    assert "garden-guide.pdf" in text
+    assert "标题：浇水 · 第 2 页" in text
+    assert "沿根区缓慢浇水。" in text
+    assert "unrelated.md" not in text
+    assert "不应导出的内容" not in text
+    assert source_targets == {"https://example.test/source/garden-guide"}
+
+
+def test_answer_docx_with_no_citations_does_not_attach_retrieved_sources():
+    payload = render_answer_docx(
+        {
+            "question": "结论是什么？",
+            "answer": "当前回答没有引用编号。",
+            "sources": [
+                {
+                    "title": "未引用指南",
+                    "url": "https://example.test/source/unused",
+                    "excerpt": "不应导出的原文。",
+                },
+            ],
+        }
+    )
+
+    document = Document(BytesIO(payload))
+    text = "\n".join(paragraph.text for paragraph in document.paragraphs)
+    source_targets = {
+        relation.target_ref
+        for relation in document.part.rels.values()
+        if relation.is_external
+    }
+
+    assert "本条回答未附原文出处。" in text
+    assert "未引用指南" not in text
+    assert "不应导出的原文。" not in text
+    assert not source_targets
+
+
+def test_extractive_answer_docx_keeps_literal_number_and_all_sources():
+    payload = render_answer_docx(
+        {
+            "question": "文档中的编号是什么？",
+            "answer": "文档中把这项写成 [1]。",
+            "mode": "extractive",
+            "sources": [
+                {
+                    "title": "第一份资料",
+                    "url": "https://example.test/source/1",
+                    "excerpt": "第一项内容",
+                },
+                {
+                    "title": "第二份资料",
+                    "url": "https://example.test/source/2",
+                    "excerpt": "第二项内容",
+                },
+            ],
+        }
+    )
+
+    document = Document(BytesIO(payload))
+    text = "\n".join(paragraph.text for paragraph in document.paragraphs)
+    source_targets = {
+        relation.target_ref
+        for relation in document.part.rels.values()
+        if relation.is_external
+    }
+
+    assert "文档中把这项写成 [1]。" in text
+    assert "第一份资料" in text and "第二份资料" in text
+    assert "第一项内容" in text and "第二项内容" in text
+    assert source_targets == {
+        "https://example.test/source/1",
+        "https://example.test/source/2",
+    }

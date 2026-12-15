@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import posixpath
 import re
 from collections.abc import Mapping
 from typing import Any
@@ -19,6 +20,48 @@ _INLINE_MARKDOWN = re.compile(
 )
 _CITATION = re.compile(r"^\[(\d+)\]$")
 _LINK = re.compile(r"^\[([^\]]+)\]\((?:<([^>]+)>|([^)]+))\)$")
+
+
+def _citation_number(source: Mapping[str, Any], index: int) -> int:
+    number = source.get("citation_number")
+    if isinstance(number, int) and not isinstance(number, bool) and number > 0:
+        return number
+    return index
+
+
+def _cited_sources(
+    answer: str, sources: list[Mapping[str, Any]], *, include_all: bool
+) -> list[tuple[int, Mapping[str, Any]]]:
+    numbered_sources = [
+        (_citation_number(source, index), source)
+        for index, source in enumerate(sources, start=1)
+    ]
+    if include_all:
+        return numbered_sources
+
+    citation_numbers = {
+        int(match.group(1)) for match in re.finditer(r"\[(\d+)\]", answer)
+    }
+    return sorted(
+        (
+            (number, source)
+            for number, source in numbered_sources
+            if number in citation_numbers
+        ),
+        key=lambda citation: citation[0],
+    )
+
+
+def _source_title(source: Mapping[str, Any], number: int) -> str:
+    title = source.get("title") or source.get("document") or source.get("file")
+    if not title:
+        title = source.get("filename")
+    if not title:
+        return f"出处 {number}"
+    value = str(title).strip()
+    if source.get("title") or source.get("document") or source.get("filename"):
+        return value
+    return posixpath.basename(value.replace("\\", "/")) or value
 
 
 def _set_font(run: Any, *, east_asia: str = "宋体") -> None:
@@ -177,19 +220,12 @@ def render_answer_docx(session: Mapping[str, Any], base_url: str = "") -> bytes:
     if not isinstance(raw_sources, list):
         raise ValueError("回答的原文出处必须是列表。")
     sources = [source for source in raw_sources if isinstance(source, Mapping)]
-    cited_numbers = {
-        int(match.group(1))
-        for match in re.finditer(r"\[(\d+)\]", answer)
-        if 1 <= int(match.group(1)) <= len(sources)
-    }
     # 提取式答案可能引用原文里的方括号编号，不能把它误认作问答引用。
     is_extractive = session.get("mode") == "extractive"
-    if is_extractive or not cited_numbers:
-        cited_numbers = set(range(1, len(sources) + 1))
-    cited_sources = [(index, sources[index - 1]) for index in sorted(cited_numbers)]
+    cited_sources = _cited_sources(answer, sources, include_all=is_extractive)
     citation_urls = {
-        index: urljoin(base_url, str(source.get("url") or "").strip())
-        for index, source in cited_sources
+        number: urljoin(base_url, str(source.get("url") or "").strip())
+        for number, source in cited_sources
         if str(source.get("url") or "").strip()
     }
 
@@ -239,12 +275,12 @@ def render_answer_docx(session: Mapping[str, Any], base_url: str = "") -> bytes:
         paragraph = document.add_paragraph("本条回答未附原文出处。")
         for run in paragraph.runs:
             _set_font(run)
-    for index, source in cited_sources:
-        title_text = str(source.get("title") or source.get("document") or f"出处 {index}")
+    for number, source in cited_sources:
+        title_text = _source_title(source, number)
         location = str(source.get("location") or "").strip()
-        url = citation_urls.get(index, "")
+        url = citation_urls.get(number, "")
         paragraph = document.add_paragraph(style="Heading 2")
-        _set_font(paragraph.add_run(f"[{index}] "))
+        _set_font(paragraph.add_run(f"[{number}] "))
         if url:
             _add_hyperlink(paragraph, title_text, url)
         else:

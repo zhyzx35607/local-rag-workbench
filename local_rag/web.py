@@ -7,6 +7,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import threading
 import zipfile
@@ -70,6 +71,32 @@ def _catalog_summary(document: dict[str, object]) -> str:
     if len(summary) > 800:
         return summary[:800].rstrip() + "…"
     return summary
+
+
+def _cited_answer_sources(
+    answer: str, mode: str, sources: list[dict[str, object]]
+) -> list[dict[str, object]]:
+    if mode == "extractive":
+        return sources
+
+    cited_numbers = {
+        int(match.group(1)) for match in re.finditer(r"\[(\d+)\]", answer)
+    }
+    if not cited_numbers:
+        return []
+
+    selected_sources = []
+    for index, source in enumerate(sources, start=1):
+        citation_number = source.get("citation_number")
+        if (
+            not isinstance(citation_number, int)
+            or isinstance(citation_number, bool)
+            or citation_number < 1
+        ):
+            citation_number = index
+        if citation_number in cited_numbers:
+            selected_sources.append(source)
+    return selected_sources
 
 
 class ImportRequest(BaseModel):
@@ -2108,11 +2135,20 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(error)) from error
 
     def verified_answer_export(
-        payload: AnswerExportRequest, http_request: Request, *, for_share: bool = False
+        payload: AnswerExportRequest,
+        http_request: Request,
+        *,
+        for_share: bool = False,
+        only_cited_sources: bool = False,
     ) -> tuple[Collection, dict[str, object], str]:
         selected = get_collection(payload.collection)
         sources: list[dict[str, object]] = []
-        for source in payload.sources:
+        source_inputs = (
+            _cited_answer_sources(payload.answer, payload.mode, payload.sources)
+            if only_cited_sources
+            else payload.sources
+        )
+        for source in source_inputs:
             passage_id = source.get("id")
             if isinstance(passage_id, bool) or not isinstance(passage_id, int):
                 raise HTTPException(status_code=400, detail="回答出处无效，请重新提问后导出。")
@@ -2159,7 +2195,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     @app.post("/api/answer-preview")
     def preview_answer(payload: AnswerExportRequest, http_request: Request) -> dict[str, str]:
-        _selected, session, base_url = verified_answer_export(payload, http_request)
+        _selected, session, base_url = verified_answer_export(
+            payload, http_request, only_cited_sources=True
+        )
         try:
             markdown = render_answer_markdown(session, base_url=base_url)
         except ValueError as error:
@@ -2168,7 +2206,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     @app.post("/api/answer-export")
     def export_answer(payload: AnswerExportRequest, http_request: Request) -> Response:
-        selected, session, base_url = verified_answer_export(payload, http_request)
+        selected, session, base_url = verified_answer_export(
+            payload, http_request, only_cited_sources=True
+        )
         try:
             markdown = render_answer_markdown(session, base_url=base_url)
         except ValueError as error:
@@ -2181,7 +2221,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     @app.post("/api/citations-preview")
     def preview_citations(payload: AnswerExportRequest, http_request: Request) -> dict[str, str]:
-        _selected, session, base_url = verified_answer_export(payload, http_request)
+        _selected, session, base_url = verified_answer_export(
+            payload, http_request, only_cited_sources=True
+        )
         try:
             markdown = render_citation_list_markdown(session, base_url=base_url)
         except ValueError as error:
@@ -2190,7 +2232,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     @app.post("/api/citations-export")
     def export_citations(payload: AnswerExportRequest, http_request: Request) -> Response:
-        _selected, session, base_url = verified_answer_export(payload, http_request)
+        _selected, session, base_url = verified_answer_export(
+            payload, http_request, only_cited_sources=True
+        )
         try:
             markdown = render_citation_list_markdown(session, base_url=base_url)
         except ValueError as error:
@@ -2205,7 +2249,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def export_source_pack(payload: AnswerExportRequest, http_request: Request) -> Response:
         if not payload.sources:
             raise HTTPException(status_code=400, detail="请至少选择一条引用后再导出资料包。")
-        _selected, session, base_url = verified_answer_export(payload, http_request)
+        _selected, session, base_url = verified_answer_export(
+            payload, http_request, only_cited_sources=True
+        )
         try:
             markdown = render_source_pack_markdown(session, base_url=base_url)
         except ValueError as error:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import posixpath
 import re
 from collections.abc import Mapping
 from typing import Any
@@ -14,15 +15,49 @@ def _markdown_label(value: str) -> str:
     return re.sub(r"([\\`*_{}\[\]])", r"\\\1", escaped_html)
 
 
-def _cited_sources(answer: str, sources: list[dict[str, Any]]) -> list[tuple[int, dict[str, Any]]]:
+def _citation_number(source: Mapping[str, Any], index: int) -> int:
+    number = source.get("citation_number")
+    if isinstance(number, int) and not isinstance(number, bool) and number > 0:
+        return number
+    return index
+
+
+def _cited_sources(
+    answer: str, sources: list[Mapping[str, Any]], *, include_all: bool = False
+) -> list[tuple[int, Mapping[str, Any]]]:
+    numbered_sources = [
+        (_citation_number(source, index), source)
+        for index, source in enumerate(sources, start=1)
+    ]
+    if include_all:
+        return numbered_sources
+
     citation_numbers = {
         int(match.group(1))
         for match in re.finditer(r"\[(\d+)\]", answer)
-        if 1 <= int(match.group(1)) <= len(sources)
     }
     if not citation_numbers:
-        citation_numbers = set(range(1, len(sources) + 1))
-    return [(index, sources[index - 1]) for index in sorted(citation_numbers)]
+        return []
+    return sorted(
+        (
+            (number, source)
+            for number, source in numbered_sources
+            if number in citation_numbers
+        ),
+        key=lambda citation: citation[0],
+    )
+
+
+def _source_title(source: Mapping[str, Any], number: int) -> str:
+    title = source.get("title") or source.get("document") or source.get("file")
+    if not title:
+        title = source.get("filename")
+    if not title:
+        return f"出处 {number}"
+    value = str(title).strip()
+    if source.get("title") or source.get("document") or source.get("filename"):
+        return value
+    return posixpath.basename(value.replace("\\", "/")) or value
 
 
 def render_answer_markdown(session: Mapping[str, Any], base_url: str = "") -> str:
@@ -38,18 +73,24 @@ def render_answer_markdown(session: Mapping[str, Any], base_url: str = "") -> st
     sources = [source for source in raw_sources if isinstance(source, Mapping)]
     # 提取式答案中的编号来自原文本身，不能据此删掉其他检索出处。
     is_extractive = session.get("mode") == "extractive"
-    cited = _cited_sources("" if is_extractive else answer, sources)
+    cited = _cited_sources(answer, sources, include_all=is_extractive)
 
     linked_answer = answer
-    for index, source in (() if is_extractive else cited):
-        url = str(source.get("url") or "").strip()
-        if url:
-            url = urljoin(base_url, url)
-            linked_answer = re.sub(
-                rf"\[{index}\](?!\()",
-                lambda _match: f"[{index}](<{url}>)",
-                linked_answer,
-            )
+    if not is_extractive:
+        citation_urls = {}
+        for number, source in cited:
+            url = str(source.get("url") or "").strip()
+            if url:
+                citation_urls.setdefault(number, urljoin(base_url, url))
+
+        def link_citation(match: re.Match[str]) -> str:
+            number = int(match.group(1))
+            url = citation_urls.get(number)
+            if not url:
+                return match.group(0)
+            return f"[{match.group(1)}](<{url}>)"
+
+        linked_answer = re.sub(r"\[(\d+)\](?!\()", link_citation, answer)
 
     collection = str(session.get("collection") or "default").strip() or "default"
     lines = [
@@ -71,15 +112,15 @@ def render_answer_markdown(session: Mapping[str, Any], base_url: str = "") -> st
 
     if not cited:
         lines.extend(("本条回答未附原文出处。", ""))
-    for index, source in cited:
-        title = str(source.get("title") or source.get("document") or f"出处 {index}")
+    for number, source in cited:
+        title = _source_title(source, number)
         location = str(source.get("location") or "").strip()
         url = str(source.get("url") or "").strip()
         label = _markdown_label(title)
-        source_label = f"[{index}] **{label}**"
+        source_label = f"[{number}] **{label}**"
         if url:
             url = urljoin(base_url, url)
-            source_label = f"[{index}] [{label}](<{url}>)"
+            source_label = f"[{number}] [{label}](<{url}>)"
         if location:
             source_label += f" — {location}"
         lines.extend((source_label, ""))

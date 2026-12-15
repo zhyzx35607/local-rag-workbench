@@ -4,6 +4,39 @@
 
 ## 快速开始
 
+### 简体中文冷机安装、启动、提问与 Markdown 下载
+
+下面是一套从新电脑安装依赖到导出 Markdown 答案卡的完整流程。示例使用仓库自带的中文资料 `examples/answer_export/退款须知.md`。
+
+先安装 Git 和 uv。macOS、Ubuntu / Debian 与 Windows PowerShell 的安装命令见下一节“从没有开发环境的电脑开始”。安装完成并重新打开终端后，获取项目并让 uv 安装 Python 3.12 与项目依赖：
+
+```sh
+git clone https://github.com/zhyzx35607/local-rag-workbench.git
+cd local-rag-workbench
+uv python install 3.12
+uv sync --python 3.12
+```
+
+导入中文退款须知到 `zh-demo` 知识库，然后启动网页工作台：
+
+```sh
+uv run rag-workbench collection add zh-demo examples/answer_export/退款须知.md
+uv run rag-workbench serve
+```
+
+浏览器会自动打开 `http://127.0.0.1:8000`。若没有自动打开，可手动访问该地址。在页面选择 `zh-demo` 知识库，输入“未拆封商品购买后多少天内可以申请退款？”并提交。回答生成后，可通过引用核对原文。
+
+需要保存为 Markdown 时，先点击“预览 Markdown 答案卡”检查内容，再点击“下载 Markdown 答案卡”保存 `.md` 文件。
+
+也可以完全使用命令行完成提问和导出。先将带引用的 JSON 回答保存为 `answer.json`，再转换为 Markdown：
+
+```sh
+uv run rag-workbench ask "未拆封商品购买后多少天内可以申请退款？" --collection zh-demo --format json > answer.json
+uv run rag-workbench answer-export answer.json --out answer.md
+```
+
+完成后可直接打开 `answer.md` 查看回答、引用和原文摘录。按 `Ctrl+C` 可停止网页工作台。再次运行 `uv run rag-workbench serve` 即可继续使用已导入的知识库。
+
 ### 从没有开发环境的电脑开始
 
 项目需要 Git、[uv](https://docs.astral.sh/uv/) 和 Python 3.10 或更新版本。下面让 uv 安装 Python 3.12，无需预先安装系统 Python。已有 Git 和 uv 时可直接跳到“获取项目”。
