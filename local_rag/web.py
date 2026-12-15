@@ -28,7 +28,7 @@ from rag_workbench.question_source_filters import resolve_document_scope
 from rag_workbench.selection_ask import answer_selection, verify_selection
 from .document_compare import compare_documents
 from rag_workbench.document_compare import compare_document_versions
-from .ingest import import_path, ocr_status
+from .ingest import import_path, ocr_status, reindex_document
 from .storage import Collection, passage_json
 from rag_workbench.folder_import import import_folder, preview_folder, sync_folder
 from rag_workbench.answer_export import render_answer_markdown
@@ -76,6 +76,11 @@ class ImportRequest(BaseModel):
     path: str
     collection: str = "default"
     ocr: bool = False
+
+
+class ReindexRequest(BaseModel):
+    collection: str = "default"
+    ocr: bool | None = None
 
 
 class FolderPreviewRequest(BaseModel):
@@ -1219,6 +1224,54 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 on_page_progress=update_page_progress,
             )
             result = imported_pdf_documents(selected, request.collection, request.path, result)
+            with progress_lock:
+                nonlocal last_import
+                last_import = result
+            return result
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        finally:
+            with progress_lock:
+                progress["active"] = False
+
+    @app.post("/api/documents/{document_id}/reindex")
+    def reindex_one_document(document_id: int, request: ReindexRequest) -> dict[str, object]:
+        selected = get_collection(request.collection)
+        document = selected.document(document_id)
+        if document is None:
+            raise HTTPException(status_code=404, detail="找不到此资料集中的文档。")
+
+        with progress_lock:
+            if progress["active"]:
+                raise HTTPException(status_code=409, detail="已有导入任务正在进行。")
+            progress.update(
+                active=True, current="", completed=0, total=0,
+                collection=request.collection, page=0, page_total=0,
+                searchable_pages=0, ocr_pages=0,
+            )
+
+        def update_progress(current: str, completed: int, total: int) -> None:
+            with progress_lock:
+                progress.update(current=current, completed=completed, total=total)
+
+        def update_page_progress(
+            current: str, page: int, total: int, searchable: int, ocr_pages: int
+        ) -> None:
+            with progress_lock:
+                progress.update(
+                    current=current, page=page, page_total=total,
+                    searchable_pages=searchable, ocr_pages=ocr_pages,
+                )
+
+        try:
+            result = reindex_document(
+                selected,
+                str(document["path"]),
+                update_progress,
+                ocr=request.ocr,
+                on_page_progress=update_page_progress,
+            )
+            result = imported_pdf_documents(selected, request.collection, str(document["path"]), result)
             with progress_lock:
                 nonlocal last_import
                 last_import = result

@@ -190,6 +190,7 @@ def import_path(
     on_progress: Callable[[str, int, int], None] | None = None,
     *,
     ocr: bool = False,
+    force_reindex: bool = False,
     on_page_progress: Callable[[str, int, int, int, int], None] | None = None,
 ) -> dict[str, object]:
     selected = Path(root).expanduser().resolve()
@@ -230,7 +231,7 @@ def import_path(
                 and existing.get("page_count") is not None
                 and existing["searchable_pages"] < existing["page_count"]
             )
-            if existing and existing["checksum"] == checksum and not retry_incomplete_ocr:
+            if existing and existing["checksum"] == checksum and not retry_incomplete_ocr and not force_reindex:
                 collection.update_document_metadata(canonical_path, modified_at, stat.st_mtime_ns, stat.st_size)
                 unchanged += 1
             else:
@@ -264,3 +265,32 @@ def import_path(
         "passages": passage_count,
         "errors": errors,
     }
+
+
+def reindex_document(
+    collection: Collection,
+    path: str | Path,
+    on_progress: Callable[[str, int, int], None] | None = None,
+    *,
+    ocr: bool | None = None,
+    on_page_progress: Callable[[str, int, int, int, int], None] | None = None,
+) -> dict[str, object]:
+    """Rebuild the index for one supported source file, even when unchanged."""
+    selected = Path(path).expanduser().resolve()
+    if not selected.exists():
+        raise ValueError(f"Path does not exist: {selected}")
+    if not selected.is_file():
+        raise ValueError(f"Path is not a file: {selected}")
+    if selected.suffix.lower() not in SUPPORTED_SUFFIXES:
+        raise ValueError(f"Unsupported document type: {selected.suffix or '(no extension)'}")
+    if ocr is None:
+        existing = collection.document_record(selected)
+        ocr = bool(existing and existing.get("ocr_pages", 0))
+    return import_path(
+        collection,
+        selected,
+        on_progress,
+        ocr=ocr,
+        force_reindex=True,
+        on_page_progress=on_page_progress,
+    )

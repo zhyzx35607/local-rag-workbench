@@ -18,7 +18,7 @@ from rag_workbench.question_source_filters import resolve_document_scope
 from .answer import answer_question
 from .document_compare import compare_documents
 from .faq import build_faq, faq_html, faq_markdown
-from .ingest import import_path
+from .ingest import import_path, reindex_document
 from .storage import Collection
 from .web import create_app, database_path, seed_demo
 
@@ -121,6 +121,10 @@ def _parser() -> argparse.ArgumentParser:
     add_parser = collection_commands.add_parser("add", help="向资料集导入文档或重新同步目录（移除目录中已删除的资料）")
     add_parser.add_argument("name")
     add_parser.add_argument("path", type=Path)
+    reindex_parser = collection_commands.add_parser("reindex", help="强制重新建立单份资料的索引")
+    reindex_parser.add_argument("name", help="资料集名称")
+    reindex_parser.add_argument("path", type=Path, help="已导入资料的文件路径")
+    reindex_parser.add_argument("--ocr", action="store_true", default=None, help="使用 OCR 重新解析 PDF")
     remove_parser = collection_commands.add_parser("remove", help="从资料集中移除一份资料")
     remove_parser.add_argument("name")
     remove_parser.add_argument("path")
@@ -487,6 +491,15 @@ def main(argv: list[str] | None = None) -> None:
                     _collection(database, args.name), args.path, report_progress
                 )
                 print(json.dumps(result, indent=2))
+            elif args.collection_command == "reindex":
+                def report_progress(current: str, completed: int, total: int) -> None:
+                    if current:
+                        print(f"[{completed}/{total}] 已处理 {current}", file=sys.stderr, flush=True)
+
+                result = reindex_document(
+                    _collection(database, args.name), args.path, report_progress, ocr=args.ocr
+                )
+                print(json.dumps(result, indent=2, ensure_ascii=False))
             elif args.collection_command == "remove":
                 result = _collection(database, args.name).remove_document(args.path)
                 print(json.dumps(result, indent=2))

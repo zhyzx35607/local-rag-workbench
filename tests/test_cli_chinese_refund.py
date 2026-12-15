@@ -115,3 +115,37 @@ def test_cli_ask_limits_sources_to_selected_documents(tmp_path: Path) -> None:
     assert unmatched["sources"] == []
     assert unmatched["source_scope"]["matched_document_ids"] == []
     assert unmatched["source_scope"]["result_count"] == 0
+
+
+def test_cli_reindex_replaces_passages_and_preserves_document_id(tmp_path: Path) -> None:
+    from local_rag.storage import Collection
+
+    database = tmp_path / "reindex.sqlite3"
+    source = tmp_path / "reindexable.md"
+    source.write_text("The old policy requires a cobalt receipt code.", encoding="utf-8")
+    imported = _run_cli(database, "collection", "add", "demo", str(source))
+    assert imported["imported"] == 1
+
+    collection = Collection(database).for_collection("demo")
+    before = collection.document_record(source)
+    assert before is not None
+    old_document_id = before["id"]
+    assert collection.search("cobalt receipt")
+
+    source.write_text("The revised policy requires a verdant approval token.", encoding="utf-8")
+    reindexed = _run_cli(
+        database, "collection", "reindex", "demo", str(source)
+    )
+
+    assert reindexed["imported"] == 1
+    assert reindexed["unchanged"] == 0
+    assert reindexed["errors"] == []
+    restored_collection = Collection(database).for_collection("demo")
+    after = restored_collection.document_record(source)
+    assert after is not None
+    assert after["id"] == old_document_id
+    passages = restored_collection.document_passages(old_document_id)
+    assert len(passages) == 1
+    assert "verdant approval token" in passages[0].content
+    assert restored_collection.search("cobalt receipt") == []
+    assert restored_collection.search("verdant approval")

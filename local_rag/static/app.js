@@ -2490,6 +2490,37 @@ function renderDocumentList(documents) {
       moveControls.append(destination, move);
       actions.append(moveControls);
     }
+    const reindex = node('button', 'button button-outline document-reindex', '重新索引');
+    reindex.type = 'button';
+    reindex.addEventListener('click', async () => {
+      if (documentCollection !== currentCollection || documentRevision !== collectionRevision) return;
+      reindex.disabled = true;
+      showCollectionFeedback(`正在重新索引“${document.title}”…`);
+      try {
+        const result = await request(`/api/documents/${encodeURIComponent(document.id)}/reindex`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ collection: documentCollection }),
+        });
+        if (documentCollection !== currentCollection || documentRevision !== collectionRevision) return;
+        await Promise.all([refreshDocuments(), refreshStatus()]);
+        const errors = result.errors || [];
+        if (errors.length) {
+          showCollectionFeedback(`“${document.title}”重新索引失败：${errors[0].error}`, 'error');
+        } else {
+          showCollectionFeedback(`已重新索引“${document.title}”。`);
+        }
+      } catch (error) {
+        if (documentCollection === currentCollection && documentRevision === collectionRevision) {
+          showCollectionFeedback(error.message, 'error');
+        }
+      } finally {
+        if (documentCollection === currentCollection && documentRevision === collectionRevision) {
+          reindex.disabled = false;
+        }
+      }
+    });
+    actions.append(reindex);
     if (document.file_type === 'pdf' && (!Number.isInteger(document.page_count) || (document.searchable_pages || 0) < document.page_count)) {
       const recognize = node('button', 'button button-outline document-recognize', '识别扫描页');
       recognize.type = 'button';
