@@ -3584,8 +3584,9 @@ elements.askForm.addEventListener('submit', async (event) => {
     if (sources.length) {
       content.append(node('h3', 'sources-heading', '文档中的依据'));
       const sourceList = node('div', 'source-list');
+      sourceList.id = 'answer-source-filter-results';
       const sourcePackCheckboxes = [];
-      sources.forEach((source, index) => {
+      const sourceRows = sources.map((source, index) => {
         const citationNumber = index + 1;
         const row = node('div', 'source-pack-source-row');
         const checkboxLabel = node('label', 'source-pack-source-select');
@@ -3596,10 +3597,46 @@ elements.askForm.addEventListener('submit', async (event) => {
         checkbox.setAttribute('aria-label', `选择引用 [${citationNumber}] ${source.title || source.document || '未命名文档'}`);
         checkboxLabel.append(checkbox, node('span', '', `选择 [${citationNumber}]`));
         row.append(checkboxLabel, makeSourceCard(source, true, citationNumber, collection, true, false, true));
-        sourceList.append(row);
         sourcePackCheckboxes.push(checkbox);
+        return row;
       });
-      content.append(sourceList);
+      sourceList.append(...sourceRows);
+
+      const sourceFilter = node('div', 'answer-source-filter');
+      const sourceSearch = node('input', 'answer-source-filter-input');
+      sourceSearch.id = 'answer-source-file-search';
+      sourceSearch.type = 'search';
+      sourceSearch.placeholder = '输入文件名，如 2025';
+      sourceSearch.setAttribute('aria-controls', sourceList.id);
+      const sourceSearchLabel = node('label', 'answer-source-filter-label', '按来源文件筛选');
+      sourceSearchLabel.htmlFor = sourceSearch.id;
+      const sourceFilterHint = node('p', 'answer-source-filter-hint', '只筛选当前引用列表，不改变答案或勾选状态。导出资料包包含所有已勾选的引用。');
+      sourceFilterHint.id = 'answer-source-filter-hint';
+      sourceSearch.setAttribute('aria-describedby', sourceFilterHint.id);
+      const sourceFilterStatus = node('span', 'answer-source-filter-status');
+      sourceFilterStatus.id = 'answer-source-filter-status';
+      sourceFilterStatus.setAttribute('role', 'status');
+      const sourceFilterEmpty = node('p', 'answer-source-filter-empty', '没有匹配的来源文件。清空搜索框可显示全部引用。');
+      sourceFilterEmpty.id = 'answer-source-filter-empty';
+
+      const updateSourceFilter = () => {
+        const query = sourceSearch.value.trim().toLowerCase();
+        let matched = 0;
+        sourceRows.forEach((row, index) => {
+          const source = sources[index];
+          const visible = !query || [source.title, source.document, source.file].some(
+            (name) => typeof name === 'string' && name.toLowerCase().includes(query),
+          );
+          row.hidden = !visible;
+          if (visible) matched += 1;
+        });
+        sourceFilterStatus.textContent = `显示 ${matched} / ${sources.length} 条引用`;
+        sourceFilterEmpty.hidden = matched > 0;
+      };
+      sourceSearch.addEventListener('input', updateSourceFilter);
+      updateSourceFilter();
+      sourceFilter.append(sourceSearchLabel, sourceSearch, sourceFilterStatus, sourceFilterHint);
+      content.append(sourceFilter, sourceList, sourceFilterEmpty);
 
       const sourcePackRow = node('div', 'answer-export-row source-pack-export-row');
       const sourcePackButton = node('button', 'button button-outline source-pack-export-button', '导出引用资料包');
