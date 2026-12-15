@@ -14,6 +14,7 @@ import tempfile
 import time
 from pathlib import Path
 from urllib.error import URLError
+from urllib.parse import parse_qs, urlparse
 from urllib.request import urlopen
 
 from playwright.async_api import Page, Route, async_playwright, expect
@@ -187,8 +188,14 @@ async def ask_and_check_source(
     async with page.expect_popup() as popup_info:
         await citation.click()
     reader = await popup_info.value
+    reader_url = urlparse(reader.url)
+    assert reader_url.path == f"/source/{source['id']}", reader.url
+    assert parse_qs(reader_url.query).get("collection") == [COLLECTION], reader.url
     source_text = reader.locator("#annotation-source-text")
+    await expect(source_text).to_have_attribute("data-passage-id", str(source["id"]))
+    await expect(source_text).to_have_attribute("data-collection", COLLECTION)
     await expect(source_text).to_contain_text(expected)
+    await expect(source_text).to_have_text(source["excerpt"])
     if relative_path.endswith(".pdf"):
         await reader.locator('[data-source-view="text"]').click()
     await expect(source_text).to_be_visible()
@@ -283,6 +290,17 @@ async def browser_smoke(base_url: str, folder: Path, evidence_dir: Path) -> None
                 "已添加 1 份文档", timeout=30_000
             )
             await expect(page.locator("#import-button")).to_be_enabled()
+            await ask_and_check_source(
+                page,
+                "会议室单次预约最长可以预约多久？",
+                "两小时",
+                "会议室使用须知.md",
+                [],
+                evidence_dir,
+                "uploaded-meeting-room",
+            )
+            await page.locator("#new-conversation-button").click()
+            await verify_empty_conversation(page)
             old_document = page.locator(".document-row").filter(has_text="会议室使用须知.md")
             await old_document.locator(".document-tag-input").fill("旧资料")
             await old_document.locator(".document-tag-add").click()

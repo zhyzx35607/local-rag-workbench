@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = ROOT / "examples" / "answer_export" / "退款须知.md"
 COLLECTION = "答案卡预览下载冒烟验证"
 QUESTION = "未拆封商品购买后多少天内可以申请退款？"
-EXPECTED_LOCATION = "Heading: 退款须知 › 申请期限 · line 4"
+EXPECTED_LOCATION = "Heading: 退款须知 › 申请期限 · line 5"
 EXPECTED_EXCERPT = "未拆封商品自购买之日起 30 天内可申请退款。退货前请保留订单号并联系客服。"
 
 
