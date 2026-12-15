@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from local_rag.answer import answer_question
+from local_rag.answer import answer_question, validate_selected_passage_scope
 from local_rag.storage import Collection, Passage, passage_json
 
 
@@ -89,6 +89,16 @@ def answer_selection(
     # Lead with the selected text so its key terms survive the search token limit.
     context_query = " ".join(
         [text, question, *(turn["question"] for turn in turns[-3:])]
+    )
+    validate_selected_passage_scope(
+        collection,
+        passage,
+        file=filters.get("file"),
+        file_type=filters.get("file_type"),
+        modified_after=filters.get("modified_after"),
+        modified_before=filters.get("modified_before"),
+        document_tags=filters.get("document_tags"),
+        document_ids=filters.get("document_ids"),
     )
     document_context = _document_context(collection, passage, context_query)
     result = answer_question(

@@ -219,6 +219,55 @@ def test_followup_retrieval_respects_current_document_scope_and_collection(follo
     assert all("collection=other" in source["url"] for source in answer["sources"])
 
 
+def test_followup_current_and_history_retrieval_stay_within_selected_documents(followup_client):
+    client = followup_client
+    for filename, content in (
+        ("outside-current.md", "The reactor sensor protector is Sentinel X."),
+        ("outside-history.md", "Larkspur ZX17 follows Obsidian for scheduled work."),
+    ):
+        client.post(
+            "/api/upload",
+            params={"filename": filename, "ocr": "false"},
+            content=content.encode("utf-8"),
+        ).raise_for_status()
+
+    documents = {
+        document["title"]: document
+        for document in client.get("/api/documents").json()["documents"]
+    }
+    selected_ids = [
+        documents["device.md"]["id"],
+        documents["schedule.md"]["id"],
+    ]
+    response = client.post(
+        "/api/ask",
+        json={
+            "question": INITIAL_QUESTION,
+            "history": [{
+                "question": "Which model follows Larkspur ZX17?",
+                "answer": "Larkspur ZX17 follows Cobalt for scheduled work.",
+            }],
+            "document_ids": selected_ids,
+        },
+    )
+    response.raise_for_status()
+
+    answer = response.json()
+    assert "Larkspur ZX17" in answer["answer"]
+    assert "Sentinel" not in answer["answer"]
+    assert "Obsidian" not in answer["answer"]
+    assert {source["title"] for source in answer["sources"]} == {
+        "device.md", "schedule.md",
+    }
+    assert any(
+        source["title"] == "schedule.md" and "Cobalt" in source["excerpt"]
+        for source in answer["sources"]
+    )
+    assert answer["source_scope"]["document_ids"] == selected_ids
+    assert answer["source_scope"]["matched_document_ids"] == selected_ids
+    assert all(source["document_id"] in selected_ids for source in answer["sources"])
+
+
 def test_model_receives_ordered_trimmed_history_and_fresh_source_context(followup_client, monkeypatch):
     client = followup_client
     captured_messages = []

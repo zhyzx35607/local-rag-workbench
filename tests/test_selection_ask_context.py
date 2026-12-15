@@ -1,5 +1,8 @@
+import pytest
 from local_rag.web import create_app
 from fastapi.testclient import TestClient
+from local_rag.storage import Collection
+from rag_workbench.selection_ask.core import answer_selection
 
 
 def test_referential_question_finds_same_document_context_from_selection(tmp_path, monkeypatch):
@@ -46,3 +49,40 @@ def test_referential_question_finds_same_document_context_from_selection(tmp_pat
         source["id"] != selected.id and "温度传感器" in source["excerpt"]
         for source in answer["sources"]
     )
+
+
+def test_out_of_scope_selection_is_rejected_before_document_search(tmp_path, monkeypatch):
+    collection = Collection(tmp_path / "knowledge.sqlite3")
+    collection.add_document(
+        str(tmp_path / "selected.md"),
+        "selected.md",
+        "md",
+        [("所选资料中的内容。", "第 1 段")],
+    )
+    collection.add_document(
+        str(tmp_path / "in_scope.md"),
+        "in_scope.md",
+        "md",
+        [("本次范围内的资料。", "第 1 段")],
+    )
+    documents = {document["title"]: document for document in collection.documents()}
+    selected_document_id = documents["selected.md"]["id"]
+    in_scope_document_id = documents["in_scope.md"]["id"]
+    selected_passage = collection.document_passages(selected_document_id)[0]
+    searched_documents = []
+
+    def record_document_search(document_id, query, limit=8):
+        searched_documents.append(document_id)
+        return []
+
+    monkeypatch.setattr(collection, "search_document", record_document_search)
+
+    with pytest.raises(ValueError, match="本次资料范围"):
+        answer_selection(
+            collection,
+            "解释这段。",
+            (selected_passage, selected_passage.content),
+            document_ids=[in_scope_document_id],
+        )
+
+    assert searched_documents == []
