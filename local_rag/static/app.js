@@ -3903,13 +3903,20 @@ elements.askForm.addEventListener('submit', async (event) => {
       markdownPreviewHeading.textContent = 'Markdown 答案卡预览';
       markdownPreview.setAttribute('aria-label', 'Markdown 答案卡预览');
       markdownPreviewText.textContent = '';
+      let failureDetail = '';
       try {
         const response = await fetch('/api/answer-preview', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: answerExportPayload,
         });
-        if (!response.ok) throw new Error('预览请求失败');
+        if (!response.ok) {
+          const payload = await response.json().catch(() => null);
+          failureDetail = typeof payload?.detail === 'string'
+            ? ` ${payload.detail}`
+            : ` 服务器返回错误（${response.status}）。`;
+          throw new Error('预览请求失败');
+        }
         const payload = await response.json();
         if (!payload || typeof payload.markdown !== 'string') throw new Error('预览内容无效');
         if (currentAnswerForExport !== answerForExport || currentCollection !== collection || revision !== collectionRevision) return;
@@ -3918,7 +3925,7 @@ elements.askForm.addEventListener('submit', async (event) => {
         previewFeedback.textContent = '预览已生成。';
       } catch {
         if (currentAnswerForExport !== answerForExport || currentCollection !== collection || revision !== collectionRevision) return;
-        previewFeedback.textContent = 'Markdown 答案卡预览失败，请稍后重试。';
+        previewFeedback.textContent = `Markdown 答案卡预览失败，请点击“预览 Markdown 答案卡”重试。${failureDetail}`;
         previewFeedback.dataset.kind = 'error';
       } finally {
         previewButton.disabled = false;

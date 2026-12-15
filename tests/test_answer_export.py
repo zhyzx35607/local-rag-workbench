@@ -51,7 +51,8 @@ def test_answer_export_downloads_reading_note_with_openable_source(tmp_path, col
     markdown = response.content.decode("utf-8")
     assert question in markdown
     assert f"**知识库空间：** {collection}" in markdown
-    assert f"> {excerpt}" in markdown
+    escaped_excerpt = excerpt.replace(".", r"\.")
+    assert f"> {escaped_excerpt}" in markdown
     assert "watering.md" in markdown
 
     source_url = next(
@@ -64,10 +65,10 @@ def test_answer_export_downloads_reading_note_with_openable_source(tmp_path, col
     assert parse_qs(parsed.query)["collection"] == [collection]
     assert answer["answer"] in markdown.replace(f"](<{source_url}>)", "]")
     assert answer["answer"] in preview_markdown.replace(f"](<{source_url}>)", "]")
-    assert f"> {excerpt}" in preview_markdown
+    assert f"> {escaped_excerpt}" in preview_markdown
     location = answer["sources"][0]["location"]
     assert location
-    assert location in preview_markdown
+    assert location.replace(":", r"\:") in preview_markdown
     source_page = client.get(source_url)
     source_page.raise_for_status()
     assert excerpt in source_page.text
@@ -220,13 +221,65 @@ def test_answer_export_preserves_sparse_citation_numbers_and_filters_unused_sour
     assert f"保持叶片干燥。[2](<{leaves_url}>)" in markdown
     assert f"[4] [清晨浇水指南](<{timing_url}>)" in markdown
     assert f"[2] [叶片养护指南](<{leaves_url}>)" in markdown
-    assert "Heading: Timing · line 3" in markdown
-    assert "Heading: Leaves · line 8" in markdown
+    assert r"Heading\: Timing · line 3" in markdown
+    assert r"Heading\: Leaves · line 8" in markdown
     assert "> 日出前浇水。" in markdown
     assert "> 叶片应保持干燥。" in markdown
     assert "未引用的肥料说明" not in markdown
     assert "UNUSED_SOURCE_CONTENT" not in markdown
     assert "/source/28" not in markdown
+
+
+def test_answer_export_escapes_source_location_and_excerpt_as_plain_text():
+    markdown = render_answer_markdown({
+        "question": "What did the source say?",
+        "answer": "See [1].",
+        "sources": [
+            {
+                "citation_number": 1,
+                "title": "Source",
+                "location": "Heading: timing\n\n# injected <section> & text",
+                "excerpt": (
+                    "# heading\n"
+                    "1. [link](https://example.test)\n"
+                    "<script>alert(1)</script>\n"
+                    "\n> nested quote"
+                ),
+            }
+        ],
+    })
+
+    assert "See [1]." in markdown
+    assert r"Heading\: timing \# injected &lt;section&gt; &amp; text" in markdown
+    assert r"> \# heading" in markdown
+    assert r"> 1\. \[link\]\(https\:\/\/example\.test\)" in markdown
+    assert r"> &lt;script&gt;alert\(1\)&lt;\/script&gt;" in markdown
+    assert "> &gt; nested quote" in markdown
+    assert "<script>" not in markdown
+    assert "\n\n# injected" not in markdown
+
+
+def test_answer_export_rejects_duplicate_cited_numbers_but_ignores_unused_duplicates():
+    duplicate_sources = [
+        {"citation_number": 2, "title": "First source", "url": "/source/1"},
+        {"citation_number": 2, "title": "Second source", "url": "/source/2"},
+    ]
+    with pytest.raises(ValueError, match="引用编号重复"):
+        render_answer_markdown({
+            "answer": "See [2].",
+            "sources": duplicate_sources,
+        })
+
+    markdown = render_answer_markdown({
+        "answer": "See [1].",
+        "sources": [
+            {"citation_number": 1, "title": "Cited source"},
+            *duplicate_sources,
+        ],
+    })
+    assert "Cited source" in markdown
+    assert "First source" not in markdown
+    assert "Second source" not in markdown
 
 
 def test_answer_export_does_not_list_sources_when_answer_has_no_citation():
@@ -369,6 +422,13 @@ def test_answer_export_reuses_scoped_answer_and_keeps_annotations_private(
     preview_response.raise_for_status()
     export_response = client.post("/api/answer-export", json=payload)
     export_response.raise_for_status()
+    for route in ("/api/answer-preview", "/api/answer-export"):
+        missing_scope = dict(payload)
+        missing_scope.pop("source_scope")
+        empty_scope = {**payload, "source_scope": {}}
+        for invalid_payload in (missing_scope, empty_scope):
+            invalid_response = client.post(route, json=invalid_payload)
+            assert invalid_response.status_code == 400
     markdown = preview_response.json()["markdown"]
     assert markdown == export_response.content.decode("utf-8")
     assert len(generation_calls) == 1
@@ -376,8 +436,8 @@ def test_answer_export_reuses_scoped_answer_and_keeps_annotations_private(
     assert f"**知识库空间：** {collection}" in markdown
     assert "资料范围" in markdown
     assert "reading-list.md" in markdown
-    assert "> " + excerpt in markdown
-    assert answer["sources"][0]["location"] in markdown
+    assert "> " + excerpt.replace(".", r"\.") in markdown
+    assert answer["sources"][0]["location"].replace(":", r"\:") in markdown
     assert "应在日出前浇水，并保持叶片干燥。[1](" in markdown
     for private_value in (
         annotation_marker,

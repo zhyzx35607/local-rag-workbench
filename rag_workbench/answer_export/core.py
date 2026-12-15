@@ -14,6 +14,15 @@ def _markdown_label(value: str) -> str:
     return re.sub(r"([\\`*_{}\[\]])", r"\\\1", escaped_html)
 
 
+def _markdown_text(value: str) -> str:
+    escaped_html = html.escape(value, quote=False)
+    return re.sub(
+        r"([!\"#$%'()*+,\-./<=>?@\[\]\\^_`{|}~])",
+        r"\\\1",
+        escaped_html,
+    )
+
+
 def _numbered_sources(sources: list[dict[str, Any]]) -> list[tuple[int, dict[str, Any]]]:
     numbered_sources: list[tuple[int, dict[str, Any]]] = []
     for position, source in enumerate(sources, start=1):
@@ -73,6 +82,8 @@ def render_answer_markdown(session: Mapping[str, Any], base_url: str = "") -> st
         cited = _numbered_sources(sources)
     else:
         cited = _cited_sources(answer, sources)
+    if len({citation_number for citation_number, _source in cited}) != len(cited):
+        raise ValueError("回答出处的引用编号重复，无法生成无歧义的阅读稿。")
 
     linked_answer = answer
     for index, source in (() if is_extractive else cited):
@@ -142,7 +153,7 @@ def render_answer_markdown(session: Mapping[str, Any], base_url: str = "") -> st
         lines.extend(("本条回答未附原文出处。", ""))
     for index, source in cited:
         title = str(source.get("title") or source.get("document") or f"出处 {index}")
-        location = str(source.get("location") or "").strip()
+        location = " ".join(str(source.get("location") or "").split())
         url = str(source.get("url") or "").strip()
         label = _markdown_label(title)
         source_label = f"[{index}] **{label}**"
@@ -150,12 +161,15 @@ def render_answer_markdown(session: Mapping[str, Any], base_url: str = "") -> st
             url = urljoin(base_url, url)
             source_label = f"[{index}] [{label}](<{url}>)"
         if location:
-            source_label += f" — {location}"
+            source_label += f" — {_markdown_text(location)}"
         lines.extend((source_label, ""))
 
         excerpt = str(source.get("content") or source.get("excerpt") or "").strip()
         if excerpt:
-            lines.extend(f"> {line}" if line else ">" for line in excerpt.splitlines())
+            lines.extend(
+                f"> {_markdown_text(line)}" if line else ">"
+                for line in excerpt.splitlines()
+            )
             lines.append("")
 
     return "\n".join(lines).rstrip() + "\n"

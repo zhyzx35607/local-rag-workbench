@@ -2056,7 +2056,11 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(error)) from error
 
     def verified_answer_export(
-        payload: AnswerExportRequest, http_request: Request, *, for_share: bool = False
+        payload: AnswerExportRequest,
+        http_request: Request,
+        *,
+        for_share: bool = False,
+        require_source_scope: bool = False,
     ) -> tuple[Collection, dict[str, object], str]:
         selected = get_collection(payload.collection)
         sources: list[dict[str, object]] = []
@@ -2099,6 +2103,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             sources.append(verified_source)
         source_scope = None
         scope_payload = payload.source_scope
+        if require_source_scope and not scope_payload:
+            raise HTTPException(status_code=400, detail="回答资料范围缺失，请重新提问后导出。")
         if scope_payload:
             scope_mode = scope_payload.get("mode")
             document_ids = scope_payload.get("document_ids")
@@ -2148,7 +2154,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     @app.post("/api/answer-preview")
     def preview_answer(payload: AnswerExportRequest, http_request: Request) -> dict[str, str]:
-        _selected, session, base_url = verified_answer_export(payload, http_request)
+        _selected, session, base_url = verified_answer_export(
+            payload, http_request, require_source_scope=True
+        )
         try:
             markdown = render_answer_markdown(session, base_url=base_url)
         except ValueError as error:
@@ -2157,7 +2165,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     @app.post("/api/answer-export")
     def export_answer(payload: AnswerExportRequest, http_request: Request) -> Response:
-        selected, session, base_url = verified_answer_export(payload, http_request)
+        selected, session, base_url = verified_answer_export(
+            payload, http_request, require_source_scope=True
+        )
         try:
             markdown = render_answer_markdown(session, base_url=base_url)
         except ValueError as error:

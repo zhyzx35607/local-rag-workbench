@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import os
 import re
@@ -97,6 +98,15 @@ def assert_model_request(model_server: ModelStubServer) -> None:
     assert SELECTED_TITLE.removesuffix(".md") in context, context
     assert EXCLUDED_TITLE.removesuffix(".md") not in context, context
     assert "300 元" not in context and "旧版专属内容" not in context, context
+
+
+def unescape_markdown_text(value: str) -> str:
+    unescaped = re.sub(
+        r"\\([!\"#$%'()*+,\-./:<=>?@\[\]\\^_`{|}~])",
+        r"\1",
+        value,
+    )
+    return html.unescape(unescaped)
 
 
 def run_browser(base_url: str, work: Path, model_server: ModelStubServer) -> dict[str, object]:
@@ -240,6 +250,8 @@ def run_browser(base_url: str, work: Path, model_server: ModelStubServer) -> dic
             assert downloaded.read_bytes() == response.body()
             markdown = downloaded.read_text(encoding="utf-8")
             assert markdown == preview, markdown
+            assert source["file"] not in markdown, markdown
+            assert str(ROOT.resolve()) not in markdown, markdown
             plain_markdown = re.sub(r"\[(\d+)\]\(<https?://[^>]+>\)", r"[\1]", markdown)
             assert QUESTION in markdown and MODEL_ANSWER in plain_markdown, markdown
             assert DRAFT_QUESTION not in markdown, markdown
@@ -250,7 +262,8 @@ def run_browser(base_url: str, work: Path, model_server: ModelStubServer) -> dic
             entries = re.findall(r"^\[1\] \[([^\]]+)\]\(<(https?://[^>]+)>\) — (.+)$", markdown, re.MULTILINE)
             assert len(entries) == 1, markdown
             title, source_url, location = entries[0]
-            assert title == SELECTED_TITLE and location == source["location"], entries
+            assert title == SELECTED_TITLE, entries
+            assert unescape_markdown_text(location) == source["location"], entries
             assert f"[1](<{source_url}>)" in markdown, markdown
             parsed_url = urlparse(source_url)
             assert parsed_url.netloc == urlparse(base_url).netloc, source_url
@@ -264,7 +277,7 @@ def run_browser(base_url: str, work: Path, model_server: ModelStubServer) -> dic
             monitor_context(source_context)
             reader = source_context.new_page()
             reader.goto(source_url, wait_until="domcontentloaded")
-            expect(reader.locator(".source-location")).to_have_text(location)
+            expect(reader.locator(".source-location")).to_have_text(source["location"])
             expect(reader.locator(".source-transcript pre")).to_have_text(SELECTED_EXCERPT)
             assert SELECTED_TITLE in reader.title(), reader.title()
             assert EXCLUDED_EXCERPT not in reader.locator("body").inner_text()
