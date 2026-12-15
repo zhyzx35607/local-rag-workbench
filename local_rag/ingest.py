@@ -49,7 +49,13 @@ def _split_text(text: str) -> list[tuple[str, int]]:
                     boundary = paragraph.rfind(" ", start, end)
                     if boundary > start + MAX_PASSAGE_CHARS // 2:
                         end = boundary
-                chunks.append((paragraph[start:end].strip(), offset + start))
+                raw_chunk = paragraph[start:end]
+                chunks.append(
+                    (
+                        raw_chunk.strip(),
+                        offset + start + len(raw_chunk) - len(raw_chunk.lstrip()),
+                    )
+                )
                 if end == len(paragraph):
                     break
                 start = max(start + 1, end - OVERLAP_CHARS)
@@ -75,8 +81,8 @@ def _markdown_passages(text: str) -> list[tuple[str, str]]:
     saw_heading = False
 
     def finish() -> None:
-        content = "\n".join(section_lines).strip()
-        if content:
+        content = "\n".join(section_lines)
+        if content.strip():
             heading = " › ".join(item[1] for item in heading_stack) or "Document"
             sections.append((heading, content, section_start))
 
@@ -98,7 +104,7 @@ def _markdown_passages(text: str) -> list[tuple[str, str]]:
     finish()
 
     if not sections and text.strip():
-        sections.append(("Document", text.strip(), 1))
+        sections.append(("Document", text, 1))
 
     passages: list[tuple[str, str]] = []
     for heading, section, line_start in sections:

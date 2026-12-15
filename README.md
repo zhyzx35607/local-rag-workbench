@@ -158,13 +158,7 @@ uv run rag-workbench serve
 
 可用引用卡片的编号对照当前回答。Markdown 引用清单使用完整回答中的引用。引用资料包收录已勾选的引用。
 
-浏览器冒烟验证使用临时知识库。首次运行先安装开发依赖和 Chromium。
-
-```sh
-uv sync --dev
-uv run playwright install chromium
-uv run python scripts/smoke_source_file_filter.py
-```
+可运行浏览器脚本复现从导入到打开引用原文的流程。[中文资料导入与引用验证](#中文资料导入与引用验证)
 
 ### 文件夹批量导入
 
@@ -877,6 +871,43 @@ uv run python scripts/smoke_directory_sync.py
 ```
 
 两项流程均使用临时资料和独立数据库。`smoke_workflow.py` 覆盖导入、按集合与来源筛选提问、更新重新索引、移除资料及引用检查；`smoke_directory_sync.py` 覆盖目录增删改同步和目录、知识库之间的隔离，结束后清理临时数据。
+
+### 中文资料导入与引用验证
+
+主验收脚本通过真实工作台上传会议室中文资料，再从本地文件夹导入退款中文资料、英文徒步指南和扫描版手册。Debian 或 Ubuntu 可先安装 Tesseract 的英文与简体中文语言包、项目依赖和 Chromium：
+
+```sh
+sudo apt-get update
+sudo apt-get install -y tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim
+uv sync --dev --extra ocr
+uv run playwright install --with-deps chromium
+uv run python scripts/smoke_folder_import.py
+```
+
+脚本启动独立的临时工作台和数据库，先在网页上传会议室使用须知并提问，打开“两小时”引用核对原文；再用网页文件夹选择器导入退款须知、英文徒步指南和扫描 PDF，检查递归预览、逐文件导入结果、三份资料的问答与引用原文，以及连续追问和新会话。扫描 PDF 的识别在本机运行，不需要模型服务。日志、请求与响应记录和截图会保留在脚本打印出的 `folder-import-smoke-*` 临时目录。
+
+也可手动导入仓库附带的三份简体中文资料，检查差旅制度的答案与来源文件筛选。以下命令在 macOS 或 Linux 的仓库根目录运行；工作台退出时会删除本次临时数据库：
+
+```sh
+(
+  set -eu
+  temp_root=${TMPDIR:-.tmp}
+  mkdir -p "$temp_root"
+  workdir=$(mktemp -d "$temp_root/local-rag-chinese-citations.XXXXXX")
+  trap 'rm -rf "$workdir"' EXIT
+  export LOCAL_RAG_DB="$workdir/collection.sqlite3"
+  uv run rag-workbench collection add zh-citation-demo examples/question_source_filters
+  uv run rag-workbench serve
+)
+```
+
+在浏览器选择 `zh-citation-demo`，提问“国内公务出差住宿报销上限是多少？”，检查回答中的“500 元”以及 2025 版差旅制度引用，点击引用打开原文核对。再用“按来源文件筛选”搜索 `差旅报销制度_2025版.md`，确认显示新版引用；搜索 `会议室使用须知.md` 应没有匹配项，清空搜索后应恢复全部引用。随后提问“会议室单次预约最长可以预约多久？”，单独核对回答中的“两小时”，并点击会议室引用打开原文。未配置模型服务时会使用摘录式回答；设置了 `LOCAL_RAG_MODEL`、`LOCAL_RAG_BASE_URL` 或 `OPENAI_*` 等模型环境变量时，回答措辞会受模型配置影响，核对引用摘录和原文内容。
+
+只需额外验收回答后的来源文件筛选控件时，可运行以下独立浏览器脚本。它会自行导入同一组样例资料并使用临时数据库：
+
+```sh
+uv run python scripts/smoke_source_file_filter.py
+```
 
 ### 单文件失败后的恢复冒烟
 
