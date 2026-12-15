@@ -43,6 +43,16 @@ uv sync --python 3.12
 
 安装过程需要网络下载 Python 和依赖。后续命令均在仓库根目录执行；项目使用 uv 管理虚拟环境，无需手动激活。普通文本资料的导入、检索和摘录式回答不需要模型密钥、浏览器测试组件或 OCR；扫描 PDF 的依赖见[扫描 PDF 与 OCR](#扫描-pdf-与-ocr)。
 
+### 一键运行演示
+
+完成安装并进入项目目录后，运行一条命令即可导入内置演示资料并启动网页工作台：
+
+```sh
+uv run rag-workbench serve --demo
+```
+
+浏览器会自动打开 `http://127.0.0.1:8000`。如果没有自动打开，可手动访问该地址。演示资料会导入默认知识库，可直接在页面中提问。按 `Ctrl+C` 停止工作台。
+
 ### 启动并完成第一次问答
 
 先导入仓库附带的退款政策样例，再启动网页工作台：
@@ -64,7 +74,7 @@ uv run rag-workbench serve --no-browser
 uv run rag-workbench serve --host 127.0.0.1 --port 8001 --no-browser
 ```
 
-后两条是替代启动方式，任选一条运行；使用 `--port 8001` 时访问 `http://127.0.0.1:8001`。只想快速打开带内置资料的默认知识库，也可运行 `uv run rag-workbench serve --demo`。
+后两条是替代启动方式，任选一条运行；使用 `--port 8001` 时访问 `http://127.0.0.1:8001`。
 
 默认数据库为用户主目录下的 `~/.local/share/local-rag/collection.sqlite3`。设置 `LOCAL_RAG_DB` 可指定其他 SQLite 文件，适合隔离工作区；导入和启动服务时需使用同一个设置。例如，macOS / Linux 使用 `export LOCAL_RAG_DB=./demo.sqlite3`，Windows PowerShell 使用 `$env:LOCAL_RAG_DB="./demo.sqlite3"`，然后再执行上面的导入和启动命令。
 
@@ -114,6 +124,22 @@ uv run rag-workbench serve
 | 删除知识库 | `uv run rag-workbench collection delete 资料集名称` |
 
 `rag-workbench` 与 `local-rag` 是同一程序的两个入口。若希望在仓库外直接使用 `rag-workbench`，可在仓库根目录执行 `uv tool install .`；本文命令统一使用 `uv run`，便于直接运行当前检出的代码。
+
+### 单份资料重新建立索引
+
+只需导入或更新一份资料时，将文件路径传给 `collection add`。内容变化后再次运行相同命令会重新解析并建立该文件的索引，结果中的 `imported` 会计为 `1`。内容未变时会跳过并报告 `unchanged: 1`。例如：
+
+```sh
+uv run rag-workbench collection add demo ./examples/docs/refund-policy.md
+```
+
+即使文件内容没有变化，也可强制重新建立这份资料的索引。命令行运行：
+
+```sh
+uv run rag-workbench collection reindex demo ./examples/docs/refund-policy.md
+```
+
+也可在网页工作台的资料列表中找到对应资料，点击“重新索引”。两种方式都只重建指定资料的索引。
 
 ### 只在选定资料中提问
 
