@@ -3703,6 +3703,15 @@ elements.askForm.addEventListener('submit', async (event) => {
     const exportRow = node('div', 'answer-export-row');
     const previewButton = node('button', 'button button-outline answer-export-button', '预览 Markdown 答案卡');
     previewButton.type = 'button';
+    const citationsPreviewButton = node('button', 'button button-outline answer-export-button', '预览 Markdown 引用清单');
+    citationsPreviewButton.type = 'button';
+    const citationsDownloadButton = node('button', 'button button-outline answer-export-button', '下载 Markdown 引用清单');
+    citationsDownloadButton.type = 'button';
+    const citationsUnavailableMessage = '没有可用的引用来源，无法预览或下载引用清单。';
+    citationsPreviewButton.disabled = !sources.length;
+    citationsPreviewButton.title = citationsPreviewButton.disabled ? citationsUnavailableMessage : '预览已验证的引用清单';
+    citationsDownloadButton.disabled = !sources.length;
+    citationsDownloadButton.title = citationsDownloadButton.disabled ? citationsUnavailableMessage : '下载已验证的 Markdown 引用清单';
     const markdownButton = node('button', 'button button-outline answer-export-button', '下载 Markdown 答案卡');
     markdownButton.type = 'button';
     const docxButton = node('button', 'button button-outline answer-docx-export-button', '下载 Word 文档');
@@ -3827,10 +3836,14 @@ elements.askForm.addEventListener('submit', async (event) => {
     addToFaqBookFeedback.setAttribute('role', 'status');
     const previewFeedback = node('span', 'answer-export-feedback answer-preview-feedback');
     previewFeedback.setAttribute('role', 'status');
+    const citationsFeedback = node('span', 'answer-export-feedback citations-export-feedback');
+    citationsFeedback.setAttribute('role', 'status');
+    if (!sources.length) citationsFeedback.textContent = citationsUnavailableMessage;
     const markdownPreview = node('section', 'answer-markdown-preview');
     markdownPreview.hidden = true;
     markdownPreview.setAttribute('aria-label', 'Markdown 答案卡预览');
-    markdownPreview.append(node('h3', '', 'Markdown 答案卡预览'));
+    const markdownPreviewHeading = node('h3', '', 'Markdown 答案卡预览');
+    markdownPreview.append(markdownPreviewHeading);
     const markdownPreviewText = node('pre', 'answer-markdown-preview-content');
     markdownPreview.append(markdownPreviewText);
     const markdownFeedback = node('span', 'answer-export-feedback');
@@ -3844,6 +3857,8 @@ elements.askForm.addEventListener('submit', async (event) => {
       previewFeedback.textContent = '';
       delete previewFeedback.dataset.kind;
       markdownPreview.hidden = true;
+      markdownPreviewHeading.textContent = 'Markdown 答案卡预览';
+      markdownPreview.setAttribute('aria-label', 'Markdown 答案卡预览');
       markdownPreviewText.textContent = '';
       try {
         const response = await fetch('/api/answer-preview', {
@@ -3867,6 +3882,63 @@ elements.askForm.addEventListener('submit', async (event) => {
         previewButton.textContent = '预览 Markdown 答案卡';
       }
     });
+    async function runCitationAction(action) {
+      const isPreview = action === 'preview';
+      const button = isPreview ? citationsPreviewButton : citationsDownloadButton;
+      const idleLabel = isPreview ? '预览 Markdown 引用清单' : '下载 Markdown 引用清单';
+      if (currentAnswerForExport !== answerForExport || currentCollection !== collection || button.disabled) return;
+      button.disabled = true;
+      button.textContent = isPreview ? '正在生成引用预览…' : '正在准备引用清单…';
+      citationsFeedback.textContent = '';
+      delete citationsFeedback.dataset.kind;
+      if (isPreview) {
+        markdownPreview.hidden = true;
+        markdownPreviewHeading.textContent = 'Markdown 引用清单预览';
+        markdownPreview.setAttribute('aria-label', 'Markdown 引用清单预览');
+        markdownPreviewText.textContent = '';
+      }
+      try {
+        const response = await fetch(isPreview ? '/api/citations-preview' : '/api/citations-export', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(answerForExport),
+        });
+        if (!response.ok) {
+          const payload = await response.json();
+          throw new Error(payload.detail || `导出失败（${response.status}）`);
+        }
+        if (isPreview) {
+          const payload = await response.json();
+          if (!payload || typeof payload.markdown !== 'string') throw new Error('预览内容无效');
+          if (currentAnswerForExport !== answerForExport || currentCollection !== collection || revision !== collectionRevision) return;
+          markdownPreviewText.textContent = payload.markdown;
+          markdownPreview.hidden = false;
+          citationsFeedback.textContent = '引用清单预览已生成。';
+        } else {
+          const blob = await response.blob();
+          if (currentAnswerForExport !== answerForExport || currentCollection !== collection || revision !== collectionRevision) return;
+          const downloadUrl = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          const disposition = response.headers.get('Content-Disposition') || '';
+          link.href = downloadUrl;
+          link.download = disposition.match(/filename="?([^";]+)"?/i)?.[1] || 'citation-list.md';
+          document.body.append(link);
+          link.click();
+          link.remove();
+          window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+          citationsFeedback.textContent = '已下载 Markdown 引用清单。';
+        }
+      } catch (error) {
+        if (currentAnswerForExport !== answerForExport || currentCollection !== collection || revision !== collectionRevision) return;
+        citationsFeedback.textContent = error.message || '引用清单操作失败，请稍后重试。';
+        citationsFeedback.dataset.kind = 'error';
+      } finally {
+        if (currentAnswerForExport === answerForExport && currentCollection === collection && revision === collectionRevision) {
+          button.disabled = !sources.length;
+          button.textContent = idleLabel;
+        }
+      }
+    }
     async function downloadAnswer(format, button, feedback) {
       if (currentAnswerForExport !== answerForExport || currentCollection !== collection || button.disabled) return;
       const isDocx = format === 'docx';
@@ -3907,7 +3979,9 @@ elements.askForm.addEventListener('submit', async (event) => {
       }
     }
 
-    exportRow.append(previewButton, previewFeedback);
+    exportRow.append(previewButton, previewFeedback, citationsPreviewButton, citationsDownloadButton, citationsFeedback);
+    citationsPreviewButton.addEventListener('click', () => runCitationAction('preview'));
+    citationsDownloadButton.addEventListener('click', () => runCitationAction('download'));
     markdownButton.addEventListener('click', () => downloadAnswer('markdown', markdownButton, markdownFeedback));
     docxButton.addEventListener('click', () => downloadAnswer('docx', docxButton, docxFeedback));
     addToFaqBookButton.addEventListener('click', () => {
