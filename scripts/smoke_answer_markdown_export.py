@@ -213,8 +213,10 @@ def run_browser(base_url: str, work: Path, model_server: ModelStubServer) -> dic
             downloads = []
             page.on("download", lambda download: downloads.append(download))
             export_button = page.get_by_role("button", name="下载 Markdown 答案卡", exact=True)
+            markdown_feedback = page.locator(".answer-download-row .answer-export-feedback")
+            expect(markdown_feedback).to_have_count(1)
             export_button.click()
-            expect(page.locator(".answer-export-feedback")).to_have_text(
+            expect(markdown_feedback).to_have_text(
                 "Markdown 答案卡下载失败，请点击“下载 Markdown 答案卡”重试。"
             )
             expect(export_button).to_be_enabled()
@@ -254,7 +256,7 @@ def run_browser(base_url: str, work: Path, model_server: ModelStubServer) -> dic
             assert parsed_url.netloc == urlparse(base_url).netloc, source_url
             assert parsed_url.path == f'/source/{source["id"]}', source_url
             assert parse_qs(parsed_url.query).get("collection") == [COLLECTION], source_url
-            expect(page.locator(".answer-export-feedback").filter(has_text="已下载 Markdown 答案卡。")).to_be_visible()
+            expect(markdown_feedback).to_have_text("已下载 Markdown 答案卡。")
             assert_model_request(model_server)
             page.screenshot(path=str(work / "answer-markdown-export.png"), full_page=True)
 

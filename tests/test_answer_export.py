@@ -229,6 +229,31 @@ def test_answer_export_preserves_sparse_citation_numbers_and_filters_unused_sour
     assert "/source/28" not in markdown
 
 
+def test_answer_export_does_not_list_sources_when_answer_has_no_citation():
+    markdown = render_answer_markdown(
+        {
+            "question": "资料提到了什么？",
+            "answer": "资料中没有相关说明。",
+            "mode": "llm",
+            "sources": [
+                {
+                    "citation_number": 1,
+                    "title": "检索到但未引用的资料",
+                    "location": "第 3 页",
+                    "excerpt": "UNUSED_SOURCE_CONTENT",
+                    "url": "/source/41",
+                }
+            ],
+        }
+    )
+
+    assert "资料中没有相关说明。" in markdown
+    assert "本条回答未附原文出处。" in markdown
+    assert "检索到但未引用的资料" not in markdown
+    assert "UNUSED_SOURCE_CONTENT" not in markdown
+    assert "/source/41" not in markdown
+
+
 def test_answer_export_without_sources_keeps_question_answer_and_chinese_notice():
     markdown = render_answer_markdown(
         {

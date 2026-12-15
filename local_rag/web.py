@@ -163,6 +163,7 @@ class AnswerExportRequest(BaseModel):
     answer: str
     mode: str = ""
     sources: list[dict[str, object]] = Field(default_factory=list)
+    source_scope: dict[str, object] | None = None
 
 
 class SourcePackRequest(AnswerExportRequest):
@@ -2096,13 +2097,54 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             if for_share:
                 verified_source["url"] = f"{verified_source['url']}&content_sha256={current_hash}"
             sources.append(verified_source)
-        return selected, {
+        source_scope = None
+        scope_payload = payload.source_scope
+        if scope_payload:
+            scope_mode = scope_payload.get("mode")
+            document_ids = scope_payload.get("document_ids")
+            if scope_mode == "all" and document_ids is None:
+                scoped_documents = scope_payload.get("documents")
+                if not isinstance(scoped_documents, list) or any(
+                    not isinstance(document, dict)
+                    or type(document.get("id")) is not int
+                    for document in scoped_documents
+                ):
+                    raise HTTPException(status_code=400, detail="回答资料范围无效，请重新提问后导出。")
+                document_ids = [document["id"] for document in scoped_documents]
+            elif scope_mode == "selected" and isinstance(document_ids, list):
+                pass
+            else:
+                raise HTTPException(status_code=400, detail="回答资料范围无效，请重新提问后导出。")
+            try:
+                source_scope = resolve_document_scope(selected, document_ids)
+            except ValueError as error:
+                raise HTTPException(status_code=400, detail=str(error)) from error
+            if scope_mode == "all":
+                source_scope["mode"] = "all"
+                source_scope["document_ids"] = None
+            scoped_document_ids = {
+                document["id"] for document in source_scope["documents"]
+            }
+            if any(
+                source["document_id"] is not None
+                and source["document_id"] not in scoped_document_ids
+                for source in sources
+            ):
+                raise HTTPException(status_code=400, detail="回答出处不属于本次资料范围，请重新提问后导出。")
+            source_scope["matched_document_ids"] = list(dict.fromkeys(
+                source["document_id"] for source in sources if source["document_id"] is not None
+            ))
+            source_scope["result_count"] = len(sources)
+        session = {
             "question": payload.question,
             "collection": selected.collection_name,
             "answer": payload.answer,
             "mode": payload.mode,
             "sources": sources,
-        }, str(http_request.base_url)
+        }
+        if source_scope is not None:
+            session["source_scope"] = source_scope
+        return selected, session, str(http_request.base_url)
 
     @app.post("/api/answer-preview")
     def preview_answer(payload: AnswerExportRequest, http_request: Request) -> dict[str, str]:
