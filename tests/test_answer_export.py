@@ -180,3 +180,198 @@ def test_extractive_answer_keeps_literal_bracketed_text_and_all_sources():
     assert "文档中把这项写成 [1]。" in markdown
     assert "第一份资料" in markdown and "第二份资料" in markdown
     assert "> 第一项内容" in markdown and "> 第二项内容" in markdown
+
+
+def test_answer_export_preserves_sparse_citation_numbers_and_filters_unused_sources():
+    markdown = render_answer_markdown(
+        {
+            "question": "应如何浇水？",
+            "answer": "清晨浇水。[4] 保持叶片干燥。[2]",
+            "mode": "llm",
+            "sources": [
+                {
+                    "citation_number": 4,
+                    "title": "清晨浇水指南",
+                    "location": "Heading: Timing · line 3",
+                    "excerpt": "日出前浇水。",
+                    "url": "/source/27?collection=garden",
+                },
+                {
+                    "citation_number": 7,
+                    "title": "未引用的肥料说明",
+                    "excerpt": "UNUSED_SOURCE_CONTENT",
+                    "url": "/source/28?collection=garden",
+                },
+                {
+                    "citation_number": 2,
+                    "title": "叶片养护指南",
+                    "location": "Heading: Leaves · line 8",
+                    "excerpt": "叶片应保持干燥。",
+                    "url": "/source/29?collection=garden",
+                },
+            ],
+        },
+        base_url="https://workbench.example/",
+    )
+
+    timing_url = "https://workbench.example/source/27?collection=garden"
+    leaves_url = "https://workbench.example/source/29?collection=garden"
+    assert f"清晨浇水。[4](<{timing_url}>)" in markdown
+    assert f"保持叶片干燥。[2](<{leaves_url}>)" in markdown
+    assert f"[4] [清晨浇水指南](<{timing_url}>)" in markdown
+    assert f"[2] [叶片养护指南](<{leaves_url}>)" in markdown
+    assert "Heading: Timing · line 3" in markdown
+    assert "Heading: Leaves · line 8" in markdown
+    assert "> 日出前浇水。" in markdown
+    assert "> 叶片应保持干燥。" in markdown
+    assert "未引用的肥料说明" not in markdown
+    assert "UNUSED_SOURCE_CONTENT" not in markdown
+    assert "/source/28" not in markdown
+
+
+def test_answer_export_without_sources_keeps_question_answer_and_chinese_notice():
+    markdown = render_answer_markdown(
+        {
+            "question": "资料中是否说明修剪时间？",
+            "answer": "选定资料范围内未找到匹配内容，请调整问题或选择其他资料。",
+            "mode": "extractive",
+            "sources": [],
+            "source_scope": {
+                "mode": "selected",
+                "document_ids": [11],
+                "documents": [{"id": 11, "title": "本次选择的园艺手册.md"}],
+                "document_count": 1,
+                "matched_document_ids": [],
+                "result_count": 0,
+            },
+        }
+    )
+
+    assert "资料中是否说明修剪时间？" in markdown
+    assert "选定资料范围内未找到匹配内容，请调整问题或选择其他资料。" in markdown
+    assert "本条回答未附原文出处。" in markdown
+    assert "资料范围" in markdown
+    assert "本次选择的园艺手册.md" in markdown
+
+
+def test_answer_export_reuses_scoped_answer_and_keeps_annotations_private(
+    tmp_path, monkeypatch
+):
+    client = TestClient(create_app(tmp_path / "collection.sqlite3"))
+    collection = "园艺阅读"
+    client.post("/api/collections", json={"name": collection}).raise_for_status()
+    excerpt = "Water tomato plants before sunrise and keep the foliage dry."
+    private_appendix = "PRIVATE_UNRETRIEVED_APPENDIX"
+    unselected_content = "UNSELECTED_SOURCE_CONTENT"
+    uncited_selected_content = "SELECTED_BUT_UNRETRIEVED_CONTENT"
+    for filename, content in (
+        (
+            "watering.md",
+            f"# Watering schedule\n\n{excerpt}\n\n# Appendix\n\n{private_appendix}\n",
+        ),
+        ("reading-list.md", f"# Reading list\n\n{uncited_selected_content}\n"),
+        (
+            "not-selected.md",
+            f"# Alternative advice\n\nWater tomato plants at noon. {unselected_content}\n",
+        ),
+    ):
+        client.post(
+            "/api/upload",
+            params={"filename": filename, "collection": collection, "ocr": "false"},
+            content=content.encode("utf-8"),
+        ).raise_for_status()
+    documents = {
+        document["title"]: document
+        for document in client.get(
+            "/api/documents", params={"collection": collection}
+        ).json()["documents"]
+    }
+    selected_ids = [documents[title]["id"] for title in ("watering.md", "reading-list.md")]
+    passage = client.app.state.collection.for_collection(collection).document_passages(
+        documents["watering.md"]["id"]
+    )[0]
+    assert passage.content == excerpt
+    annotation_marker = "PRIVATE_ANNOTATION_DO_NOT_EXPORT"
+    annotation_response = client.post(
+        "/api/annotations",
+        json={
+            "collection": collection,
+            "passage_id": passage.id,
+            "quote": excerpt,
+            "start_offset": 0,
+            "end_offset": len(excerpt),
+            "note": annotation_marker,
+        },
+    )
+    annotation_response.raise_for_status()
+
+    generation_calls = []
+    monkeypatch.setattr(
+        "local_rag.answer.generation_config",
+        lambda: GenerationConfig("http://generation.test", "test", None),
+    )
+
+    def generate_answer(_config, question, passages):
+        generation_calls.append((question, passages))
+        assert [item.content for item in passages] == [excerpt]
+        return "应在日出前浇水，并保持叶片干燥。[1]"
+
+    monkeypatch.setattr("local_rag.answer._generation_request", generate_answer)
+    question = "When should I water tomato plants?"
+    answer_response = client.post(
+        "/api/ask",
+        json={
+            "question": question,
+            "collection": collection,
+            "document_ids": selected_ids,
+        },
+    )
+    answer_response.raise_for_status()
+    answer = answer_response.json()
+    assert len(generation_calls) == 1
+    assert answer["mode"] == "llm"
+    assert answer["source_scope"]["document_ids"] == selected_ids
+    assert {source["title"] for source in answer["sources"]} == {"watering.md"}
+    assert answer["sources"][0]["annotations"][0]["note"] == annotation_marker
+
+    client.post(
+        "/api/upload",
+        params={"filename": "later-upload.md", "collection": collection, "ocr": "false"},
+        content=b"A document imported after this answer was generated.",
+    ).raise_for_status()
+    payload = {"question": question, "collection": collection, **answer}
+    preview_response = client.post("/api/answer-preview", json=payload)
+    preview_response.raise_for_status()
+    export_response = client.post("/api/answer-export", json=payload)
+    export_response.raise_for_status()
+    markdown = preview_response.json()["markdown"]
+    assert markdown == export_response.content.decode("utf-8")
+    assert len(generation_calls) == 1
+    assert question in markdown
+    assert f"**知识库空间：** {collection}" in markdown
+    assert "资料范围" in markdown
+    assert "reading-list.md" in markdown
+    assert "> " + excerpt in markdown
+    assert answer["sources"][0]["location"] in markdown
+    assert "应在日出前浇水，并保持叶片干燥。[1](" in markdown
+    for private_value in (
+        annotation_marker,
+        private_appendix,
+        unselected_content,
+        uncited_selected_content,
+        "not-selected.md",
+        "later-upload.md",
+        str(tmp_path),
+        documents["watering.md"]["path"],
+    ):
+        assert private_value not in markdown
+
+    source_url = next(
+        line.split("](<", 1)[1].split(">)", 1)[0]
+        for line in markdown.splitlines()
+        if "watering.md](<" in line
+    )
+    assert parse_qs(urlsplit(source_url).query)["collection"] == [collection]
+    source_response = client.get(source_url)
+    source_response.raise_for_status()
+    assert excerpt in source_response.text

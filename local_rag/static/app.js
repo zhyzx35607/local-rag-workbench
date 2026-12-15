@@ -3580,7 +3580,20 @@ elements.askForm.addEventListener('submit', async (event) => {
     if (selectedText) content.append(selectedText);
     if (answer.notice) content.append(node('p', 'answer-notice', answer.notice));
     content.append(node('p', 'answer-text', answer.answer || '没有返回答案。'));
+    const answerDownloadRow = node('div', 'answer-export-row answer-download-row');
+    answerDownloadRow.setAttribute('aria-label', '当前回答下载');
+    content.append(answerDownloadRow);
     const sources = answer.sources || [];
+    const answerForExport = {
+      question,
+      collection,
+      answer: answer.answer || '',
+      mode: answer.mode,
+      source_scope: answer.source_scope || {},
+      sources,
+    };
+    const answerExportPayload = JSON.stringify(answerForExport);
+    currentAnswerForExport = answerForExport;
     if (sources.length) {
       content.append(node('h3', 'sources-heading', '文档中的依据'));
       const sourceList = node('div', 'source-list');
@@ -3729,14 +3742,6 @@ elements.askForm.addEventListener('submit', async (event) => {
       content.append(sourceStudyRow);
     }
 
-    const answerForExport = {
-      question,
-      collection,
-      answer: answer.answer || '',
-      mode: answer.mode,
-      sources,
-    };
-    currentAnswerForExport = answerForExport;
     const exportRow = node('div', 'answer-export-row');
     const previewButton = node('button', 'button button-outline answer-export-button', '预览 Markdown 答案卡');
     previewButton.type = 'button';
@@ -3751,6 +3756,7 @@ elements.askForm.addEventListener('submit', async (event) => {
     citationsDownloadButton.title = citationsDownloadButton.disabled ? citationsUnavailableMessage : '下载已验证的 Markdown 引用清单';
     const markdownButton = node('button', 'button button-outline answer-export-button', '下载 Markdown 答案卡');
     markdownButton.type = 'button';
+    markdownButton.title = '下载当前已展示的回答与引用，不会重新提问或调用模型';
     const docxButton = node('button', 'button button-outline answer-docx-export-button', '下载 Word 文档');
     docxButton.type = 'button';
     const addToFaqBookButton = node('button', 'button button-outline faq-book-add-button', '加入手册');
@@ -3901,7 +3907,7 @@ elements.askForm.addEventListener('submit', async (event) => {
         const response = await fetch('/api/answer-preview', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(answerForExport),
+          body: answerExportPayload,
         });
         if (!response.ok) throw new Error('预览请求失败');
         const payload = await response.json();
@@ -3938,7 +3944,7 @@ elements.askForm.addEventListener('submit', async (event) => {
         const response = await fetch(isPreview ? '/api/citations-preview' : '/api/citations-export', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(answerForExport),
+          body: answerExportPayload,
         });
         if (!response.ok) {
           const payload = await response.json();
@@ -3977,22 +3983,27 @@ elements.askForm.addEventListener('submit', async (event) => {
       }
     }
     async function downloadAnswer(format, button, feedback) {
-      if (currentAnswerForExport !== answerForExport || currentCollection !== collection || button.disabled) return;
+      if (currentAnswerForExport !== answerForExport || currentCollection !== collection || revision !== collectionRevision || button.disabled) return;
       const isDocx = format === 'docx';
       const idleLabel = isDocx ? '下载 Word 文档' : '下载 Markdown 答案卡';
       button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
       button.textContent = isDocx ? '正在生成 Word 文档…' : '正在准备答案卡…';
       feedback.textContent = '';
       delete feedback.dataset.kind;
+      let failureDetail = '';
       try {
         const response = await fetch(isDocx ? '/api/answer-export.docx' : '/api/answer-export', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(answerForExport),
+          body: answerExportPayload,
         });
         if (!response.ok) {
-          const payload = await response.json();
-          throw new Error(payload.detail || `导出失败（${response.status}）`);
+          const payload = await response.json().catch(() => null);
+          failureDetail = typeof payload?.detail === 'string'
+            ? ` ${payload.detail}`
+            : ` 服务器返回错误（${response.status}）。`;
+          throw new Error('下载请求失败');
         }
         const blob = await response.blob();
         if (currentAnswerForExport !== answerForExport || currentCollection !== collection || revision !== collectionRevision) return;
@@ -4007,10 +4018,12 @@ elements.askForm.addEventListener('submit', async (event) => {
         link.remove();
         window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
         feedback.textContent = isDocx ? '已下载 Word 文档。' : '已下载 Markdown 答案卡。';
-      } catch (error) {
-        feedback.textContent = error.message;
+      } catch {
+        if (currentAnswerForExport !== answerForExport || currentCollection !== collection || revision !== collectionRevision) return;
+        feedback.textContent = `${isDocx ? 'Word 文档' : 'Markdown 答案卡'}下载失败，请点击“${idleLabel}”重试。${failureDetail}`;
         feedback.dataset.kind = 'error';
       } finally {
+        button.removeAttribute('aria-busy');
         button.disabled = false;
         button.textContent = idleLabel;
       }
@@ -4029,7 +4042,8 @@ elements.askForm.addEventListener('submit', async (event) => {
         },
       }));
     });
-    exportRow.append(markdownButton, docxButton, chatPinButton, bookmarkButton, noteSaveButton, addToFaqBookButton, chatPinFeedback, bookmarkFeedback, addToFaqBookFeedback, markdownFeedback, docxFeedback);
+    answerDownloadRow.append(markdownButton, markdownFeedback);
+    exportRow.append(docxButton, chatPinButton, bookmarkButton, noteSaveButton, addToFaqBookButton, chatPinFeedback, bookmarkFeedback, addToFaqBookFeedback, docxFeedback);
     content.append(exportRow);
     content.append(markdownPreview);
     content.append(noteForm, noteFeedback);

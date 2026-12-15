@@ -69,6 +69,8 @@ jobs:
         run: uv run --no-sync python scripts/smoke-answer-export.py
       - name: 验收 Markdown 答案卡预览、导出与重启读取
         run: uv run --no-sync python scripts/smoke_answer_card_export.py
+      - name: 验收 Markdown 回答导出、来源链接与重新打开
+        run: uv run --no-sync python scripts/smoke_answer_markdown_export.py
       - name: 验收所选引用资料包导出与原文回跳
         run: uv run --no-sync python scripts/smoke_source_pack.py
       - name: 验收 Markdown 引用清单预览与下载
