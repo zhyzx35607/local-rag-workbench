@@ -487,7 +487,11 @@ uv run rag-workbench serve
 uv run python scripts/smoke_answer_card_export.py
 ```
 
-脚本使用本地示例资料和真实网页入口，不依赖模型服务；会核对答案、原文摘录与来源位置，并在重启本地服务后重新读取导出的 Markdown 文件。运行结果和临时数据库保存在 `$TMPDIR` 下，测试服务会在结束后自动停止。CI 中的兼容冒烟 `uv run python scripts/smoke-answer-export.py` 还会验证出处跳转与切换空间时清除旧回答。
+脚本使用本地示例资料和真实网页入口，不依赖模型服务；会核对答案、原文摘录与来源位置，并在重启本地服务后重新读取导出的 Markdown 文件。运行结果和临时数据库保存在 `$TMPDIR` 下，测试服务会在结束后自动停止。CI 中的兼容冒烟还会验证出处跳转与切换空间时清除旧回答，可直接运行：
+
+```sh
+uv run python scripts/smoke-answer-export.py
+```
 
 ### 预览与下载 Markdown 引用清单
 
