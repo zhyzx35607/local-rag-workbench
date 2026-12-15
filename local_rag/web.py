@@ -33,6 +33,7 @@ from .storage import Collection, passage_json
 from rag_workbench.folder_import import import_folder, preview_folder, sync_folder
 from rag_workbench.answer_export import render_answer_markdown
 from rag_workbench.source_pack import render_source_pack_markdown
+from rag_workbench.citations_export import render_citation_list_markdown
 from rag_workbench.library_catalog import render_catalog_html
 from rag_workbench.knowledge_base_compare import compare_knowledge_bases
 from rag_workbench.source_annotations import (
@@ -2123,6 +2124,28 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             content=markdown,
             media_type="text/markdown",
             headers={"Content-Disposition": 'attachment; filename="answer-note.md"'},
+        )
+
+    @app.post("/api/citations-preview")
+    def preview_citations(payload: AnswerExportRequest, http_request: Request) -> dict[str, str]:
+        _selected, session, base_url = verified_answer_export(payload, http_request)
+        try:
+            markdown = render_citation_list_markdown(session, base_url=base_url)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return {"markdown": markdown}
+
+    @app.post("/api/citations-export")
+    def export_citations(payload: AnswerExportRequest, http_request: Request) -> Response:
+        _selected, session, base_url = verified_answer_export(payload, http_request)
+        try:
+            markdown = render_citation_list_markdown(session, base_url=base_url)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return Response(
+            content=markdown,
+            media_type="text/markdown",
+            headers={"Content-Disposition": 'attachment; filename="citation-list.md"'},
         )
 
     @app.post("/api/source-pack-export")
