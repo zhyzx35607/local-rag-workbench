@@ -196,6 +196,33 @@ def main() -> int:
                 assert set(by_title) == {SELECTED_TITLE, EXCLUDED_TITLE, UNRELATED_TITLE}, documents
                 selected = by_title[SELECTED_TITLE]
 
+                # Verify the retrieval endpoint independently before asking through the
+                # browser.  This keeps the smoke check useful when the answer endpoint
+                # happens to return a model response despite an incorrectly scoped search.
+                search_query = urlencode({
+                    'q': '住宿报销上限',
+                    'collection': COLLECTION,
+                    'document_ids': selected['id'],
+                })
+                search_url = f"{base_url}/api/search?{search_query}"
+                search = request(search_url)
+                search_results = search["results"]
+                search_scope = search["source_scope"]
+                assert search_results, search
+                assert search_scope["mode"] == "selected", search_scope
+                assert search_scope["document_ids"] == [selected["id"]], search_scope
+                assert search_scope["matched_document_ids"] == [selected["id"]], search_scope
+                assert search_scope["result_count"] == len(search_results), search_scope
+                assert all(
+                    result["document_id"] == selected["id"]
+                    and result["title"] == SELECTED_TITLE
+                    and EXCLUDED_TITLE not in result["title"]
+                    and UNRELATED_TITLE not in result["title"]
+                    and "300 元" not in result["excerpt"]
+                    for result in search_results
+                ), search_results
+                assert any("500 元" in result["excerpt"] for result in search_results), search_results
+
                 console_errors: list[str] = []
                 page_errors: list[str] = []
                 server_errors: list[str] = []
