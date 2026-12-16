@@ -1,0 +1,86 @@
+{
+  "started_at": "2026-12-16T17:26:14.118312+00:00",
+  "collection": "上传引用恢复冒烟验证",
+  "import_entry": "网页选择资料文件 → 导入文件 → /api/upload",
+  "uploads": [
+    {
+      "title": "差旅报销制度_2025版.md",
+      "content": "# 差旅住宿\n差旅住宿每日报销上限为 500 元。\n",
+      "http_status": 200,
+      "content_sha256": "3459965491dc2524d0e0c0be999bf162e43596a862af8d43f7e5be2163a29d21",
+      "imported": 1,
+      "passages": 1,
+      "feedback": "已添加 1 份文档 · 已索引 1 个原文片段"
+    },
+    {
+      "title": "差旅报销制度_2024版.md",
+      "content": "# 差旅住宿\n差旅住宿每日报销上限为 300 元。\n",
+      "http_status": 200,
+      "content_sha256": "1e6b88af27210d4a2c3987864693a9ccf7af83d25939d78b50624504bfc3d04e",
+      "imported": 1,
+      "passages": 1,
+      "feedback": "已添加 1 份文档 · 已索引 1 个原文片段"
+    }
+  ],
+  "questions": [
+    {
+      "question": "差旅住宿报销上限是多少？",
+      "selected_title": "差旅报销制度_2025版.md",
+      "request_document_ids": [
+        1
+      ],
+      "mode": "extractive",
+      "answer": "差旅住宿每日报销上限为 500 元。",
+      "scope_mode": "selected",
+      "matched_document_ids": [
+        1
+      ],
+      "result_count": 1,
+      "citation": {
+        "title": "差旅报销制度_2025版.md",
+        "passage_id": 1,
+        "location": "Heading: 差旅住宿 · line 2",
+        "excerpt": "差旅住宿每日报销上限为 500 元。",
+        "reader_url": "/source/1?collection=%E4%B8%8A%E4%BC%A0%E5%BC%95%E7%94%A8%E6%81%A2%E5%A4%8D%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81&content_sha256=7faefeacb375f0f4a86d4a0adbcfcd6b27c5551f809ef2888f96ab6ae1233dc2",
+        "visible_text": "差旅住宿每日报销上限为 500 元。",
+        "original_file_url": "/source/1/file?collection=%E4%B8%8A%E4%BC%A0%E5%BC%95%E7%94%A8%E6%81%A2%E5%A4%8D%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81",
+        "original_file_status": 200,
+        "original_file_content": "# 差旅住宿\n差旅住宿每日报销上限为 500 元。\n"
+      },
+      "excluded_amount": "300"
+    },
+    {
+      "question": "差旅住宿报销上限是多少？",
+      "selected_title": "差旅报销制度_2024版.md",
+      "request_document_ids": [
+        2
+      ],
+      "mode": "extractive",
+      "answer": "差旅住宿每日报销上限为 300 元。",
+      "scope_mode": "selected",
+      "matched_document_ids": [
+        2
+      ],
+      "result_count": 1,
+      "citation": {
+        "title": "差旅报销制度_2024版.md",
+        "passage_id": 2,
+        "location": "Heading: 差旅住宿 · line 2",
+        "excerpt": "差旅住宿每日报销上限为 300 元。",
+        "reader_url": "/source/2?collection=%E4%B8%8A%E4%BC%A0%E5%BC%95%E7%94%A8%E6%81%A2%E5%A4%8D%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81&content_sha256=12c5dffe78b2edba4438c39659a3c60013ac49ffd3d8ec4d7985b842ee7feb49",
+        "visible_text": "差旅住宿每日报销上限为 300 元。",
+        "original_file_url": "/source/2/file?collection=%E4%B8%8A%E4%BC%A0%E5%BC%95%E7%94%A8%E6%81%A2%E5%A4%8D%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81",
+        "original_file_status": 200,
+        "original_file_content": "# 差旅住宿\n差旅住宿每日报销上限为 300 元。\n"
+      },
+      "excluded_amount": "500"
+    }
+  ],
+  "browser_errors": {
+    "console": [],
+    "page": [],
+    "http_5xx": []
+  },
+  "completed_at": "2026-12-16T17:27:22.027200+00:00",
+  "status": "passed"
+}

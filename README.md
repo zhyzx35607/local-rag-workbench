@@ -1009,7 +1009,11 @@ uv run playwright install chromium
 uv run python scripts/smoke_import_citation_recovery.py
 ```
 
-Linux 若提示缺少浏览器系统依赖，可使用 `uv run playwright install --with-deps chromium`。脚本自行启动真实工作台，通过上传接口导入两份资料，仅选择目标资料后提问，核对页面可见的回答，再点击出处打开原文核对引用内容。
+Linux 若提示缺少浏览器系统依赖，可使用 `uv run playwright install --with-deps chromium`。脚本自行启动真实工作台，在网页创建知识库、选择文件并点击导入两份相似资料（住宿上限分别为 500 元、300 元），分别仅选择其中一份提问。除核对页面回答和引用外，还点击出处打开原文，并从原始文件入口读取全文与上传内容逐字核对。
+
+需要留存脱敏实跑证据时，运行 `uv run --no-sync python scripts/smoke_import_citation_recovery.py --evidence-dir "$TMPDIR/import-citation-evidence"`。目录中包含 `result.json` 和两组回答、原文截图；JSON 仅保留合成资料内容、实际问题、限定范围、答案和相对引用链接，原文截图遮盖临时文件绝对路径。浏览器或应用报错、引用串到另一份资料、原文不一致均会令脚本失败。
+
+2026-12-16 的脱敏实跑记录及四张截图见[导入引用恢复实跑记录](docs/验收/CI全绿修复与真实问答验收.md)中的“双资料实跑”部分。
 
 本流程的临时资料和独立数据库通过 `TMPDIR` 隔离，不会修改默认知识库，无需模型服务或模型凭据。它验收导入、资料选择、检索回答与出处回跳链路，不替代[指定资料问答的端到端验收](#指定资料问答的端到端验收)中的真实模型检查。
 
