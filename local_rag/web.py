@@ -1282,6 +1282,128 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             with progress_lock:
                 progress["active"] = False
 
+    @app.post("/api/documents/{document_id}/replace")
+    async def replace_document_source(
+        document_id: int,
+        file: UploadFile = File(...),
+        name: str = Query(default="default", alias="collection"),
+        ocr: bool = Query(default=False),
+    ) -> dict[str, object]:
+        selected = get_collection(name)
+        document = selected.document(document_id)
+        if document is None:
+            raise HTTPException(status_code=404, detail="找不到此资料集中的文档。")
+
+        filename = file.filename or ""
+        safe_filename = Path(filename).name
+        suffix = Path(safe_filename).suffix.lower()
+        if (
+            not filename
+            or safe_filename != filename
+            or "/" in filename
+            or "\\" in filename
+            or suffix not in {".pdf", ".md", ".markdown", ".txt"}
+        ):
+            raise HTTPException(status_code=400, detail="请上传 PDF、Markdown 或纯文本文件，并提供不含目录的文件名。")
+
+        def file_family(value: str) -> str | None:
+            normalized = value.lower().lstrip(".")
+            if normalized == "pdf":
+                return "pdf"
+            if normalized in {"md", "markdown"}:
+                return "markdown"
+            if normalized == "txt":
+                return "text"
+            return None
+
+        target_path = Path(str(document["path"])).expanduser()
+        source_family = file_family(str(document.get("file_type") or ""))
+        if source_family is None or file_family(target_path.suffix) != source_family:
+            raise HTTPException(status_code=400, detail="此文档的原始格式不支持在线替换。")
+        if file_family(suffix) != source_family:
+            raise HTTPException(status_code=400, detail="替换文件必须与原文档使用相同的文件格式。")
+
+        try:
+            target_path = target_path.resolve(strict=True)
+        except OSError as error:
+            raise HTTPException(status_code=404, detail="原始文件已不可用，无法替换。") from error
+        if not target_path.is_file():
+            raise HTTPException(status_code=404, detail="原始文件已不可用，无法替换。")
+
+        content = await file.read()
+        if not content:
+            raise HTTPException(status_code=400, detail="替换文件不能为空。")
+        if suffix == ".pdf":
+            if not content.startswith(b"%PDF-"):
+                raise HTTPException(status_code=400, detail="上传内容不是有效的 PDF 文件。")
+        else:
+            try:
+                content.decode("utf-8")
+            except UnicodeDecodeError as error:
+                raise HTTPException(status_code=400, detail="文本文件必须使用 UTF-8 编码。") from error
+
+        with progress_lock:
+            if progress["active"]:
+                raise HTTPException(status_code=409, detail="当前已有导入任务正在进行。")
+            progress.update(
+                active=True, current=safe_filename, completed=0, total=1,
+                collection=name, page=0, page_total=0,
+                searchable_pages=0, ocr_pages=0,
+            )
+
+        temporary_path = target_path.with_name(f".{target_path.name}.{uuid4().hex}.tmp")
+        backup_path = target_path.with_name(f".{target_path.name}.{uuid4().hex}.bak")
+        backup_created = False
+        replacement_installed = False
+        replacement_succeeded = False
+        rollback_completed = False
+        try:
+            temporary_path.write_bytes(content)
+            try:
+                os.link(target_path, backup_path)
+                backup_created = True
+            except OSError:
+                shutil.copy2(target_path, backup_path)
+                backup_created = True
+            os.replace(temporary_path, target_path)
+            replacement_installed = True
+
+            result = await run_in_threadpool(
+                import_uploaded, selected, target_path, name, ocr, True
+            )
+            errors = result.get("errors") or []
+            if errors:
+                first_error = errors[0].get("error", "无法解析替换文件。")
+                raise HTTPException(status_code=422, detail=f"替换文件索引失败：{first_error}")
+
+            replacement_succeeded = True
+            return {
+                **result,
+                "document_id": document_id,
+                "filename": safe_filename,
+                "title": str(document["title"]),
+            }
+        except Exception:
+            if replacement_installed:
+                if backup_created and backup_path.exists():
+                    os.replace(backup_path, target_path)
+                    rollback_completed = True
+                else:
+                    target_path.unlink(missing_ok=True)
+                    rollback_completed = True
+            raise
+        finally:
+            temporary_path.unlink(missing_ok=True)
+            if replacement_succeeded:
+                try:
+                    backup_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            elif not replacement_installed or rollback_completed:
+                backup_path.unlink(missing_ok=True)
+            with progress_lock:
+                progress["active"] = False
+
     @app.post("/api/folder-import/preview")
     def preview_document_folder(request: FolderPreviewRequest) -> dict[str, object]:
         """扫描本机文件夹并返回可导入文件及现有索引状态。"""

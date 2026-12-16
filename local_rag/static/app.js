@@ -2459,6 +2459,54 @@ function renderDocumentList(documents) {
       roleActions.append(choose);
     });
     actions.append(roleActions);
+    const replacementType = String(document.file_type || '').toLowerCase().replace(/^\./, '');
+    const replacementAccept = replacementType === 'pdf'
+      ? '.pdf,application/pdf'
+      : ['md', 'markdown'].includes(replacementType)
+        ? '.md,.markdown,text/markdown,text/plain'
+        : replacementType === 'txt'
+          ? '.txt,text/plain'
+          : '';
+    if (replacementAccept) {
+      const replaceButton = node('button', 'button button-outline document-replace', '更新文件');
+      replaceButton.type = 'button';
+      const replaceInput = node('input');
+      replaceInput.type = 'file';
+      replaceInput.accept = replacementAccept;
+      replaceInput.hidden = true;
+      replaceButton.addEventListener('click', () => {
+        if (documentCollection !== currentCollection || documentRevision !== collectionRevision) return;
+        replaceInput.value = '';
+        replaceInput.click();
+      });
+      replaceInput.addEventListener('change', async () => {
+        const file = replaceInput.files?.[0];
+        if (!file || documentCollection !== currentCollection || documentRevision !== collectionRevision) return;
+        replaceInput.value = '';
+        replaceButton.disabled = true;
+        showCollectionFeedback(`已选择“${file.name}”，正在更新“${document.title}”…`);
+        const formData = new FormData();
+        formData.append('file', file);
+        try {
+          const result = await request(`/api/documents/${encodeURIComponent(document.id)}/replace?collection=${encodeURIComponent(documentCollection)}&ocr=${elements.ocrEnabled.checked}`, {
+            method: 'POST',
+            body: formData,
+          });
+          if (documentCollection !== currentCollection || documentRevision !== collectionRevision) return;
+          await Promise.all([refreshDocuments(), refreshStatus()]);
+          showCollectionFeedback(`已用“${result.filename || file.name}”更新“${result.title || document.title}”：导入 ${result.imported ?? 1} 份资料，索引 ${result.passages ?? 0} 个片段。`);
+        } catch (error) {
+          if (documentCollection === currentCollection && documentRevision === collectionRevision) {
+            showCollectionFeedback(`使用“${file.name}”更新“${document.title}”失败：${error.message}`, 'error');
+          }
+        } finally {
+          if (documentCollection === currentCollection && documentRevision === collectionRevision) {
+            replaceButton.disabled = false;
+          }
+        }
+      });
+      actions.append(replaceButton, replaceInput);
+    }
     const destinations = availableCollections.filter((item) => item.name !== documentCollection);
     if (destinations.length) {
       const moveControls = node('span', 'document-move-controls');
