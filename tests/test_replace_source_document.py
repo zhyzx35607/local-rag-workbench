@@ -86,7 +86,9 @@ def test_replacement_preserves_document_selection_and_other_indexed_documents(
         f"# 控制器手册修订版\n\n设备检修代号更新为 {replacement_marker}。\n"
     )
     tagged = client.patch(
-        f"/api/documents/{document['id']}/tags", json={"tags": ["控制器", "检修"]}
+        f"/api/documents/{document['id']}/tags",
+        params={"collection": collection},
+        json={"tags": ["控制器", "检修"]},
     )
     tagged.raise_for_status()
 
