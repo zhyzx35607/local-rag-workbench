@@ -23,15 +23,21 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = ROOT / "examples" / "answer_export" / "退款须知.md"
+MODEL_FIXTURE = ROOT / "examples" / "answer_export" / "local-model-fixture" / "model.json"
 COLLECTION = "答案卡冒烟验证"
 QUESTION = "未拆封商品购买后多少天内可以申请退款？"
 EXPECTED_LOCATION = "Heading: 退款须知 › 申请期限 · line 5"
 EXPECTED_EXCERPT = "未拆封商品自购买之日起 30 天内可申请退款。退货前请保留订单号并联系客服。"
-FIXTURE_MODEL = "answer-export-smoke-fixture"
+
+def load_model_fixture() -> dict[str, str]:
+    fixture = json.loads(MODEL_FIXTURE.read_text(encoding="utf-8"))
+    if not all(isinstance(fixture.get(key), str) for key in ("model", "answer_template")):
+        raise ValueError(f"本地模型替身配置无效：{MODEL_FIXTURE}")
+    return fixture
 
 
 @contextmanager
-def fixture_model_server():
+def fixture_model_server(fixture: dict[str, str]):
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
             if self.path != "/v1/chat/completions":
@@ -39,6 +45,9 @@ def fixture_model_server():
                 return
 
             request_body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if request_body.get("model") != fixture["model"]:
+                self.send_error(400, "Unexpected fixture model")
+                return
             user_prompt = next(
                 (
                     message.get("content", "")
@@ -64,10 +73,7 @@ def fixture_model_server():
                 return
 
             citation_number = source.group(1)
-            content = (
-                "【模拟模型回答】未拆封商品自购买之日起 30 天内可以申请退款，"
-                f"退货前请保留订单号并联系客服。[{citation_number}]"
-            )
+            content = fixture["answer_template"].format(citation=citation_number)
             response = json.dumps(
                 {"choices": [{"message": {"content": content}}]},
                 ensure_ascii=False,
@@ -116,14 +122,31 @@ def wait_for_server(server: subprocess.Popen[bytes], base_url: str, log_path: Pa
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="通过真实浏览器验证带引用答案的 Markdown 导出和原文回跳")
-    parser.parse_args()
+    parser.add_argument(
+        "--evidence-dir",
+        type=Path,
+        help="将临时资料、数据库、日志、截图、下载文件和结果 JSON 保存在此目录",
+    )
+    arguments = parser.parse_args()
 
     from playwright.sync_api import sync_playwright
 
     if not SAMPLE.is_file():
         raise FileNotFoundError(f"找不到样例资料：{SAMPLE}")
 
-    work = Path(tempfile.mkdtemp(prefix="answer-export-smoke-"))
+    fixture = load_model_fixture()
+    if arguments.evidence_dir:
+        work = arguments.evidence_dir.resolve()
+        work.mkdir(parents=True, exist_ok=True)
+        existing_results = [
+            work / "验收结果.json",
+            work / "答案卡.md",
+            work / "回答页面.png",
+        ]
+        if any(path.exists() for path in existing_results):
+            raise FileExistsError(f"验收证据目录已有结果文件：{work}")
+    else:
+        work = Path(tempfile.mkdtemp(prefix="answer-export-smoke-"))
     document = work / SAMPLE.name
     document.write_text(SAMPLE.read_text(encoding="utf-8"), encoding="utf-8")
     port = available_port()
@@ -137,9 +160,9 @@ def main() -> int:
     ):
         environment.pop(name, None)
     environment["LOCAL_RAG_BASE_URL"] = ""
-    environment["LOCAL_RAG_MODEL"] = FIXTURE_MODEL
+    environment["LOCAL_RAG_MODEL"] = fixture["model"]
 
-    with fixture_model_server() as model_url:
+    with fixture_model_server(fixture) as model_url:
         environment["LOCAL_RAG_BASE_URL"] = model_url
         with log_path.open("w", encoding="utf-8") as log:
             server = subprocess.Popen(
@@ -272,9 +295,28 @@ def main() -> int:
                     server.kill()
                     server.wait(timeout=5)
 
+    result = {
+        "result": "通过",
+        "application_entry": "python -m uvicorn local_rag.web:create_app --factory",
+        "model_fixture_directory": str(MODEL_FIXTURE.parent.relative_to(ROOT)),
+        "model": fixture["model"],
+        "source": document.name,
+        "question": QUESTION,
+        "answer_mode": answer_payload["mode"],
+        "download": downloaded.name,
+        "download_bytes": downloaded.stat().st_size,
+        "source_location": EXPECTED_LOCATION,
+        "source_url": source_url,
+        "collection_isolation": "通过",
+        "answer_cleared_on_collection_switch": True,
+    }
+    (work / "验收结果.json").write_text(
+        json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
     print(f"已通过真实页面导入、提问并下载 Markdown 答案卡：{downloaded}")
     print(f"已打开并核对同一资料空间的出处：{source_url}")
     print("已核对切换资料空间后清除旧回答及其导出入口。")
+    print(f"已保留验收证据：{work}")
     return 0
 
 

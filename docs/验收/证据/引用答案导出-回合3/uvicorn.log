@@ -1,0 +1,106 @@
+INFO:     Started server process [2599997]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:42163 (Press CTRL+C to quit)
+INFO:     127.0.0.1:34054 - "GET /api/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34070 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34070 - "GET /static/styles.css HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34076 - "GET /static/question-source-filters.css HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34114 - "GET /static/answer-bookmarks.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34086 - "GET /static/source-links.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34108 - "GET /static/app.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34102 - "GET /static/question-source-filters.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34076 - "GET /static/answer-notes.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34114 - "GET /static/source-annotations.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34086 - "GET /static/glossary.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34070 - "GET /static/faq-books.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34102 - "GET /static/faq.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34076 - "GET /static/study-cards.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34076 - "GET /api/collections HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34070 - "GET /api/documents?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34086 - "GET /api/study-cards?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34076 - "GET /api/documents?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34114 - "GET /api/documents?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34102 - "GET /api/answer-bookmarks?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34070 - "GET /api/collections/default/tables HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34108 - "GET /api/answer-notes?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34070 - "GET /api/study-cards?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34086 - "GET /api/chat-pins?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34108 - "GET /api/document-tags?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34076 - "GET /api/comparison-matrices?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34086 - "GET /api/annotations?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34070 - "GET /api/documents?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34086 - "GET /api/documents?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34102 - "GET /api/status?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34114 - "GET /api/glossaries?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34070 - "GET /api/documents?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34114 - "GET /api/documents?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34070 - "GET /api/documents?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34114 - "POST /api/collections HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34114 - "GET /api/collections HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34086 - "GET /api/answer-bookmarks?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34076 - "GET /api/answer-notes?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34070 - "GET /api/chat-pins?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34076 - "GET /api/study-cards?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34114 - "GET /api/comparison-matrices?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34086 - "GET /api/glossaries?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34076 - "GET /api/document-tags?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34108 - "GET /api/documents?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34102 - "GET /api/collections/%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81/tables HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34108 - "GET /api/annotations?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34076 - "GET /api/documents?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34070 - "GET /api/status?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34108 - "GET /api/documents?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34070 - "GET /api/documents?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34108 - "GET /api/documents?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34108 - "GET /api/documents?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34108 - "POST /api/upload?filename=%E9%80%80%E6%AC%BE%E9%A1%BB%E7%9F%A5.md&collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81&ocr=true HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34108 - "GET /api/status?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34070 - "GET /api/document-tags?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34108 - "GET /api/documents?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34108 - "GET /api/documents?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34108 - "POST /api/ask HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34108 - "POST /api/answer-shares/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:34108 - "POST /api/answer-export HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35502 - "GET /source/1?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35512 - "GET /static/source-annotations.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35502 - "GET /static/styles.css HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35502 - "GET /api/annotations?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81&passage_id=1 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35502 - "GET /?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35502 - "GET /static/question-source-filters.css HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35512 - "GET /static/source-links.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35512 - "GET /static/question-source-filters.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35502 - "GET /static/app.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35530 - "GET /static/answer-notes.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35522 - "GET /static/answer-bookmarks.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35548 - "GET /static/faq-books.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35538 - "GET /static/glossary.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35512 - "GET /static/faq.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35548 - "GET /static/study-cards.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35548 - "GET /api/collections HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35512 - "GET /api/documents?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35512 - "GET /api/documents?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35512 - "GET /api/study-cards?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35522 - "GET /api/answer-bookmarks?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35538 - "GET /api/collections/%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81/tables HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35502 - "GET /api/chat-pins?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35530 - "GET /api/documents?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35548 - "GET /api/comparison-matrices?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35512 - "GET /api/answer-notes?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35538 - "GET /api/study-cards?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35512 - "GET /api/annotations?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35530 - "GET /api/document-tags?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35548 - "GET /api/documents?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35522 - "GET /api/glossaries?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35502 - "GET /api/status?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35530 - "GET /api/documents?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35502 - "GET /api/documents?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35530 - "GET /api/documents?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35564 - "GET /api/status?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35564 - "GET /source/1?collection=default HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:59764 - "GET /api/comparison-matrices?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59764 - "GET /api/chat-pins?collection=default HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [2599997]

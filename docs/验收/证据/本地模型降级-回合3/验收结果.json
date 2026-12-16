@@ -1,0 +1,38 @@
+{
+  "result": "通过",
+  "application_entry": "FastAPI create_app via /api/upload and /api/ask",
+  "local_model_fixture": "127.0.0.1 OpenAI-compatible HTTP substitute",
+  "source": "退款须知.md",
+  "source_is_temporary_copy": true,
+  "model_precedence": "LOCAL_RAG_MODEL overrides OPENAI_MODEL",
+  "model_switch": {
+    "requested": [
+      "fixture-model-a",
+      "fixture-model-b"
+    ],
+    "answers_mode": [
+      "llm",
+      "llm"
+    ]
+  },
+  "http_429_fallback": {
+    "mode": "extractive",
+    "answer_contains_source_fact": true,
+    "notice": "模型生成失败，已根据检索原文提取回答。Generation endpoint returned HTTP 429",
+    "echoed_credential_absent": true
+  },
+  "http_timeout_fallback": {
+    "client_timeout_seconds": 0.05,
+    "mode": "extractive",
+    "answer_contains_source_fact": true,
+    "notice": "模型生成失败，已根据检索原文提取回答。Generation endpoint request timed out",
+    "echoed_credential_absent": true
+  },
+  "received_models": [
+    "fixture-model-a",
+    "fixture-model-b",
+    "fixture-rate-limit",
+    "fixture-timeout"
+  ],
+  "secrets_saved": false
+}

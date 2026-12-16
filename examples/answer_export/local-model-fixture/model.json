@@ -1,0 +1,5 @@
+{
+  "model": "answer-export-smoke-fixture",
+  "protocol": "openai-chat-completions",
+  "answer_template": "【模拟模型回答】未拆封商品自购买之日起 30 天内可以申请退款，退货前请保留订单号并联系客服。[{citation}]"
+}

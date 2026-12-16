@@ -1,0 +1,15 @@
+{
+  "result": "通过",
+  "application_entry": "python -m uvicorn local_rag.web:create_app --factory",
+  "model_fixture_directory": "examples/answer_export/local-model-fixture",
+  "model": "answer-export-smoke-fixture",
+  "source": "退款须知.md",
+  "question": "未拆封商品购买后多少天内可以申请退款？",
+  "answer_mode": "llm",
+  "download": "答案卡.md",
+  "download_bytes": 724,
+  "source_location": "Heading: 退款须知 › 申请期限 · line 5",
+  "source_url": "http://127.0.0.1:42163/source/1?collection=%E7%AD%94%E6%A1%88%E5%8D%A1%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81",
+  "collection_isolation": "通过",
+  "answer_cleared_on_collection_switch": true
+}

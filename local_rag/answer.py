@@ -119,10 +119,11 @@ def _chat_completion(config: GenerationConfig, messages: list[dict[str, str]]) -
         with urllib.request.urlopen(request, timeout=90) as response:
             result = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as error:
-        detail = error.read().decode("utf-8", errors="replace")[:500]
-        raise RuntimeError(f"Generation endpoint returned HTTP {error.code}: {detail}") from error
-    except (urllib.error.URLError, TimeoutError) as error:
-        raise RuntimeError(f"Could not reach the generation endpoint: {error}") from error
+        raise RuntimeError(f"Generation endpoint returned HTTP {error.code}") from error
+    except TimeoutError as error:
+        raise RuntimeError("Generation endpoint request timed out") from error
+    except urllib.error.URLError as error:
+        raise RuntimeError("Could not reach the generation endpoint") from error
 
     if config.ollama_native:
         content = result.get("message", {}).get("content")
