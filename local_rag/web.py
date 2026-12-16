@@ -66,6 +66,10 @@ STATIC_DIR = Path(__file__).parent / "static"
 _MAX_KNOWLEDGE_ARCHIVE_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024
 
 
+class MarkdownResponse(Response):
+    media_type = "text/markdown"
+
+
 def _catalog_summary(document: dict[str, object]) -> str:
     summary = str(document.get("summary") or "").strip()
     if len(summary) > 800:
@@ -2204,8 +2208,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(error)) from error
         return {"markdown": markdown}
 
-    @app.post("/api/answer-export")
-    def export_answer(payload: AnswerExportRequest, http_request: Request) -> Response:
+    @app.post("/api/answer-export", response_class=MarkdownResponse)
+    def export_answer(payload: AnswerExportRequest, http_request: Request) -> MarkdownResponse:
         selected, session, base_url = verified_answer_export(
             payload, http_request, only_cited_sources=True
         )
@@ -2213,9 +2217,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             markdown = render_answer_markdown(session, base_url=base_url)
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
-        return Response(
+        return MarkdownResponse(
             content=markdown,
-            media_type="text/markdown",
             headers={"Content-Disposition": 'attachment; filename="answer-note.md"'},
         )
 
