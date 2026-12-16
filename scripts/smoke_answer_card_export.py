@@ -94,7 +94,7 @@ def wait_for_server(server: subprocess.Popen[bytes], base_url: str, log_path: Pa
     raise RuntimeError(f"等待工作台启动超时；服务日志：{log[-4000:] or '无输出'}")
 
 
-def main() -> int:
+def main(*, verify_no_citations: bool = False) -> int:
     if not SAMPLE.is_file():
         raise FileNotFoundError(f"找不到样例资料：{SAMPLE}")
 
@@ -223,6 +223,54 @@ def main() -> int:
                         assert source_title in source_page.title()
                         assert source_page.locator(".source-location").inner_text() == EXPECTED_LOCATION
                         assert source_page.locator(".source-transcript pre").inner_text() == EXPECTED_EXCERPT
+
+                        if verify_no_citations:
+                            empty_collection = f"{COLLECTION} 无引用"
+                            page.locator("#new-collection-name").fill(empty_collection)
+                            page.locator('#create-collection-form button[type="submit"]').click()
+                            page.wait_for_function(
+                                "([selector, value]) => document.querySelector(selector).value === value",
+                                arg=["#collection-select", empty_collection],
+                            )
+                            empty_question = "无引用验收：请说明未导入资料中的火星天气。"
+                            page.locator("#question").fill(empty_question)
+                            page.locator("#ask-button").click()
+                            empty_answer_node = page.locator(".answer-text")
+                            empty_answer_node.wait_for(state="visible", timeout=30_000)
+                            empty_answer = empty_answer_node.inner_text()
+                            empty_notice = "未检索到可引用的原文出处；此回答没有文档来源支持。"
+                            assert empty_notice in page.locator("#answer-area").inner_text()
+                            assert page.locator(".source-list").count() == 0
+
+                            with page.expect_response("**/api/answer-preview") as empty_preview_info:
+                                page.get_by_role(
+                                    "button", name="预览 Markdown 答案卡", exact=True
+                                ).click()
+                            empty_preview_response = empty_preview_info.value
+                            assert empty_preview_response.ok, empty_preview_response.text()
+                            empty_preview_markdown = empty_preview_response.json()["markdown"]
+                            empty_preview_content = page.locator(".answer-markdown-preview-content")
+                            empty_preview_content.wait_for(state="visible")
+                            assert empty_preview_content.text_content() == empty_preview_markdown
+                            assert empty_question in empty_preview_markdown
+                            assert empty_answer in empty_preview_markdown
+                            assert "本条回答未附原文出处。" in empty_preview_markdown
+                            assert "退款须知.md" not in empty_preview_markdown
+                            assert not re.search(r"^\[\d+\]", empty_preview_markdown, re.MULTILINE)
+
+                            empty_downloaded = work / "无引用答案卡.md"
+                            with page.expect_response("**/api/answer-export") as empty_export_info:
+                                with page.expect_download(timeout=15_000) as empty_download_info:
+                                    page.get_by_role(
+                                        "button", name="下载 Markdown 答案卡", exact=True
+                                    ).click()
+                            empty_download = empty_download_info.value
+                            empty_download.save_as(empty_downloaded)
+                            empty_export_response = empty_export_info.value
+                            assert empty_export_response.ok, empty_export_response.text()
+                            assert empty_downloaded.read_bytes() == empty_export_response.body()
+                            assert empty_downloaded.read_text(encoding="utf-8") == empty_preview_markdown
+
                         assert not browser_errors, "浏览器出现错误或 HTTP 5xx：" + "; ".join(browser_errors)
                         source_context.close()
                         browser.close()
@@ -250,6 +298,8 @@ def main() -> int:
 
         print("已通过真实页面导入、问答、预览并下载 Markdown 答案卡。")
         print("已核对预览 API 与页面内容、下载文件及出处位置和完整摘录。")
+        if verify_no_citations:
+            print("已验证空资料集页面明确提示无引用，预览与下载 Markdown 内容一致。")
         print("已用同一数据库重启服务，并确认资料状态和下载内容保持一致。")
     return 0
 

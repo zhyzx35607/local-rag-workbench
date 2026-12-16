@@ -67,8 +67,8 @@ jobs:
         run: uv run --no-sync python scripts/smoke-study-cards.py --fixture-model
       - name: 验收带引用的答案导出
         run: uv run --no-sync python scripts/smoke-answer-export.py
-      - name: 验收 Markdown 答案卡预览、导出与重启读取
-        run: uv run --no-sync python scripts/smoke_answer_card_export.py
+      - name: 验收带引用及无引用 Markdown 答案卡
+        run: uv run --no-sync python scripts/smoke_cited_answer_export.py
       - name: 验收所选引用资料包导出与原文回跳
         run: uv run --no-sync python scripts/smoke_source_pack.py
       - name: 验收 Markdown 引用清单预览与下载

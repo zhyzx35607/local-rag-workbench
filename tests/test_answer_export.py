@@ -122,6 +122,78 @@ def test_legacy_answer_export_preserves_citation_number_and_excerpt():
     assert "未引用资料" not in markdown
 
 
+def test_answer_export_includes_source_filename_page_and_matching_excerpt():
+    markdown = render_answer_markdown({
+        "question": "手册哪页介绍浇水？",
+        "answer": "手册在第三页介绍浇水。[7]",
+        "sources": [
+            {
+                "citation_number": 3,
+                "file": "C:\\manuals\\unrelated.pdf",
+                "page": 1,
+                "excerpt": "不相关片段",
+            },
+            {
+                "citation_number": 7,
+                "file": "C:\\manuals\\garden-guide.pdf",
+                "location": "浇水章节",
+                "page": 3,
+                "excerpt": "清晨浇水并保持叶片干燥。",
+            },
+        ],
+    })
+
+    assert "[7] **garden-guide.pdf** — 浇水章节 · 第 3 页" in markdown
+    assert "> 清晨浇水并保持叶片干燥。" in markdown
+    assert "unrelated.pdf" not in markdown
+    assert "不相关片段" not in markdown
+
+
+def test_answer_export_does_not_attach_sources_for_unmatched_citation_numbers():
+    markdown = render_answer_markdown({
+        "question": "保修期是多久？",
+        "answer": "回答引用了不存在的来源编号。[9]",
+        "sources": [{"citation_number": 2, "title": "未匹配资料", "excerpt": "无关内容"}],
+    })
+
+    assert "本条回答未附原文出处。" in markdown
+    assert "未匹配资料" not in markdown
+    assert "无关内容" not in markdown
+
+
+def test_answer_export_explicitly_reports_when_no_sources_are_attached():
+    markdown = render_answer_markdown({
+        "question": "资料是否说明了保修期限？",
+        "answer": "目前资料中没有找到相关信息。",
+        "sources": [],
+    })
+
+    assert "目前资料中没有找到相关信息。" in markdown
+    assert "## 原文摘录与出处\n\n本条回答未附原文出处。" in markdown
+    assert "[1]" not in markdown
+
+
+def test_answer_preview_and_export_match_when_no_sources_are_attached(tmp_path):
+    client = TestClient(create_app(tmp_path / "collection.sqlite3"))
+    payload = {
+        "question": "资料是否说明了保修期限？",
+        "answer": "目前资料中没有找到相关信息。",
+        "sources": [],
+    }
+
+    preview_response = client.post("/api/answer-preview", json=payload)
+    preview_response.raise_for_status()
+    preview_markdown = preview_response.json()["markdown"]
+
+    export_response = client.post("/api/answer-export", json=payload)
+    export_response.raise_for_status()
+    export_markdown = export_response.content.decode("utf-8")
+
+    assert preview_markdown == export_markdown
+    assert "本条回答未附原文出处。" in preview_markdown
+    assert "[1]" not in preview_markdown
+
+
 def test_answer_hash_uses_original_passage_when_document_changes_during_generation(
     tmp_path, monkeypatch
 ):

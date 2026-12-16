@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import posixpath
 import re
 from collections.abc import Mapping
 from typing import Any
@@ -14,15 +15,45 @@ def _markdown_label(value: str) -> str:
     return re.sub(r"([\\`*_{}\[\]])", r"\\\1", escaped_html)
 
 
-def _cited_sources(answer: str, sources: list[dict[str, Any]]) -> list[tuple[int, dict[str, Any]]]:
+def _citation_number(source: Mapping[str, Any], index: int) -> int:
+    number = source.get("citation_number")
+    if isinstance(number, int) and not isinstance(number, bool) and number > 0:
+        return number
+    return index
+
+
+def _cited_sources(
+    answer: str, sources: list[Mapping[str, Any]]
+) -> list[tuple[int, Mapping[str, Any]]]:
+    numbered_sources = [
+        (_citation_number(source, index), source)
+        for index, source in enumerate(sources, start=1)
+    ]
     citation_numbers = {
         int(match.group(1))
         for match in re.finditer(r"\[(\d+)\]", answer)
-        if 1 <= int(match.group(1)) <= len(sources)
+        if int(match.group(1)) > 0
     }
-    if not citation_numbers:
-        citation_numbers = set(range(1, len(sources) + 1))
-    return [(index, sources[index - 1]) for index in sorted(citation_numbers)]
+    available_numbers = {number for number, _source in numbered_sources}
+    selected_numbers = citation_numbers & available_numbers
+    if citation_numbers:
+        return [
+            (number, source)
+            for number, source in numbered_sources
+            if number in selected_numbers
+        ]
+    return numbered_sources
+
+
+def _source_title(source: Mapping[str, Any], number: int) -> str:
+    title = source.get("title") or source.get("document") or source.get("filename")
+    if title:
+        return str(title).strip()
+
+    file_path = str(source.get("file") or "").strip()
+    if file_path:
+        return posixpath.basename(file_path.replace("\\", "/")) or file_path
+    return f"出处 {number}"
 
 
 def render_answer_markdown(session: Mapping[str, Any], base_url: str = "") -> str:
@@ -72,7 +103,7 @@ def render_answer_markdown(session: Mapping[str, Any], base_url: str = "") -> st
     if not cited:
         lines.extend(("本条回答未附原文出处。", ""))
     for index, source in cited:
-        title = str(source.get("title") or source.get("document") or f"出处 {index}")
+        title = _source_title(source, index)
         location = str(source.get("location") or "").strip()
         url = str(source.get("url") or "").strip()
         label = _markdown_label(title)
@@ -82,6 +113,9 @@ def render_answer_markdown(session: Mapping[str, Any], base_url: str = "") -> st
             source_label = f"[{index}] [{label}](<{url}>)"
         if location:
             source_label += f" — {location}"
+        page = source.get("page")
+        if page is not None:
+            source_label += f" · 第 {page} 页"
         lines.extend((source_label, ""))
 
         excerpt = str(source.get("content") or source.get("excerpt") or "").strip()
