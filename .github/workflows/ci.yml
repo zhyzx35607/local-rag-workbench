@@ -93,6 +93,8 @@ jobs:
         run: uv run --no-sync python scripts/smoke_document_scope.py
       - name: 验收提问前资料选择、检索和模型上下文
         run: uv run --no-sync python scripts/smoke_prequery_sources.py
+      - name: 验收上传资料、限定范围问答和出处原文回跳
+        run: uv run --no-sync python scripts/smoke_import_citation_recovery.py
       - name: 验收按来源文件筛选回答引用和原文定位
         run: uv run --no-sync python scripts/smoke_source_file_filter.py
       - name: 验收来源筛选和单份资料重新索引

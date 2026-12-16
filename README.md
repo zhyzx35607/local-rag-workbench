@@ -998,6 +998,21 @@ uv run python scripts/smoke_folder_import.py
 uv run python scripts/smoke_source_file_filter.py
 ```
 
+### 导入、选择资料与出处回跳冒烟
+
+在仓库根目录安装开发依赖和 Chromium，再运行以下独立浏览器流程。脚本将临时资料和数据库写入 `$TMPDIR`；若尚未设置，则先创建并导出系统临时目录：
+
+```sh
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+uv sync --dev
+uv run playwright install chromium
+uv run python scripts/smoke_import_citation_recovery.py
+```
+
+Linux 若提示缺少浏览器系统依赖，可使用 `uv run playwright install --with-deps chromium`。脚本自行启动真实工作台，通过上传接口导入两份资料，仅选择目标资料后提问，核对页面可见的回答，再点击出处打开原文核对引用内容。
+
+本流程的临时资料和独立数据库通过 `TMPDIR` 隔离，不会修改默认知识库，无需模型服务或模型凭据。它验收导入、资料选择、检索回答与出处回跳链路，不替代[指定资料问答的端到端验收](#指定资料问答的端到端验收)中的真实模型检查。
+
 ### 单文件失败后的恢复冒烟
 
 运行以下命令验证批量导入在一个文件失败后仍会继续处理其他文件，并立即完成问答：
