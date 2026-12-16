@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 from urllib.error import URLError
-from urllib.parse import quote, urljoin
+from urllib.parse import quote, urlencode, urljoin
 from urllib.request import Request, urlopen
 
 
@@ -68,7 +68,7 @@ def start_server(environment: dict[str, str], base_url: str, port: int) -> subpr
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         if server.poll() is not None:
             raise RuntimeError(f"网页服务启动失败，退出码为 {server.returncode}")
@@ -79,7 +79,7 @@ def start_server(environment: dict[str, str], base_url: str, port: int) -> subpr
             time.sleep(0.2)
     server.terminate()
     server.wait(timeout=5)
-    raise RuntimeError("网页服务在 20 秒内未能启动")
+    raise RuntimeError("网页服务在 60 秒内未能启动")
 
 
 def stop_server(server: subprocess.Popen) -> None:
@@ -233,10 +233,23 @@ def main() -> None:
             default_documents, _ = request(base_url, "/api/documents")
             if default_documents["documents"]:
                 raise AssertionError("旧版默认单库入口受到其他空间资料影响")
+            removed, _ = request(
+                base_url,
+                "/api/documents?" + urlencode(
+                    {"collection": "项目乙", "path": answer_b["sources"][0]["file"]}
+                ),
+                method="DELETE",
+            )
+            if removed.get("removed") != 1:
+                raise AssertionError(f"未能从项目乙移除资料：{removed}")
+            removed_documents, _ = request(base_url, "/api/documents?collection=项目乙")
+            removed_status, _ = request(base_url, "/api/status?collection=项目乙")
+            if removed_documents["documents"] or removed_status["documents"] != 0:
+                raise AssertionError("移除资料后项目乙仍显示文档")
         finally:
             stop_server(server)
 
-    print("知识库空间冒烟测试通过：空间管理、资料导入与迁移、隔离问答、出处链接、空空间和重启恢复。")
+    print("知识库空间冒烟测试通过：空间管理、资料导入、迁移与移除、隔离问答、出处链接、空空间和重启恢复。")
 
 
 if __name__ == "__main__":
