@@ -99,7 +99,7 @@
     summary = element('span', 'question-source-summary');
     summary.id = 'question-source-summary';
     summary.setAttribute('aria-live', 'polite');
-    restore = element('button', 'text-button question-source-restore', '恢复整个知识库');
+    restore = element('button', 'text-button question-source-restore', '清除选择（恢复整个知识库）');
     restore.id = 'question-source-restore';
     restore.type = 'button';
     restore.addEventListener('click', restoreAll);

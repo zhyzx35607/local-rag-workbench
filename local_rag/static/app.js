@@ -195,6 +195,7 @@ let availableCollections = [];
 let selectedKnowledgeBases = new Set();
 let currentComparisonMatrix = null;
 let currentAnswerForExport = null;
+let pendingAnswerSnapshot = null;
 let chatPins = [];
 let chatPinsRequestVersion = 0;
 let chatPinsCollection = null;
@@ -710,18 +711,24 @@ function renderConversation() {
   }));
 }
 
-function resetConversation({ clearQuestion = true, clearSelection = true, notice = '', focus = false } = {}) {
+function resetConversation({ clearQuestion = true, clearSelection = true, preserveAnswer = false, notice = '', focus = false } = {}) {
   askRequestVersion += 1;
   conversationTurns = [];
   conversationBusy = false;
   conversationNotice = notice;
-  currentAnswerForExport = null;
+  if (preserveAnswer && pendingAnswerSnapshot) {
+    elements.answerArea.replaceChildren(...pendingAnswerSnapshot.nodes);
+    currentAnswerForExport = pendingAnswerSnapshot.answer;
+  } else if (!preserveAnswer) {
+    currentAnswerForExport = null;
+    renderAnswerPlaceholder();
+  }
+  pendingAnswerSnapshot = null;
   if (clearQuestion) elements.question.value = '';
   if (clearSelection) removeInlineSelection();
   conversationScopeKey = questionScopeKey();
   elements.conversationHistory.open = false;
   renderConversation();
-  renderAnswerPlaceholder();
   setButtonBusy(elements.askButton, false, askButtonLabel());
   if (focus) elements.question.focus({ preventScroll: true });
 }
@@ -729,7 +736,11 @@ function resetConversation({ clearQuestion = true, clearSelection = true, notice
 function resetConversationForScope() {
   const scope = questionScopeKey();
   if (!elements.knowledgeBaseCompareEnabled.checked && conversationScopeKey !== null && scope !== conversationScopeKey) {
-    resetConversation({ clearQuestion: false, notice: '提问范围已更改，已开始新会话。' });
+    resetConversation({
+      clearQuestion: false,
+      preserveAnswer: true,
+      notice: '提问范围已更改，后续提问将使用新范围；已生成的答案及引用保持不变。',
+    });
     return;
   }
   conversationScopeKey = scope;
@@ -3556,6 +3567,7 @@ elements.askForm.addEventListener('submit', async (event) => {
   conversationScopeKey = compareKnowledgeBases ? null : questionScopeKey();
   conversationBusy = true;
   conversationNotice = '';
+  pendingAnswerSnapshot = { nodes: [...elements.answerArea.childNodes], answer: currentAnswerForExport };
   currentAnswerForExport = null;
   renderConversation();
   setButtonBusy(elements.askButton, true, '正在思考…');
@@ -4094,6 +4106,7 @@ elements.askForm.addEventListener('submit', async (event) => {
     }
   } finally {
     if (requestVersion === askRequestVersion) {
+      pendingAnswerSnapshot = null;
       conversationBusy = false;
       renderConversation();
       setButtonBusy(elements.askButton, false, askButtonLabel());
