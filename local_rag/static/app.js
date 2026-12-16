@@ -3672,6 +3672,9 @@ elements.askForm.addEventListener('submit', async (event) => {
     if (answer.notice) content.append(node('p', 'answer-notice', answer.notice));
     content.append(node('p', 'answer-text', answer.answer || '没有返回答案。'));
     const sources = answer.sources || [];
+    if (!sources.length) {
+      content.append(node('p', 'answer-notice', '未检索到可引用的原文出处；此回答没有文档来源支持。'));
+    }
     if (sources.length) {
       content.append(node('h3', 'sources-heading', '文档中的依据'));
       const sourceList = node('div', 'source-list');

@@ -122,6 +122,39 @@ def test_legacy_answer_export_preserves_citation_number_and_excerpt():
     assert "未引用资料" not in markdown
 
 
+def test_answer_export_explicitly_reports_when_no_sources_are_attached():
+    markdown = render_answer_markdown({
+        "question": "资料是否说明了保修期限？",
+        "answer": "目前资料中没有找到相关信息。",
+        "sources": [],
+    })
+
+    assert "目前资料中没有找到相关信息。" in markdown
+    assert "## 原文摘录与出处\n\n本条回答未附原文出处。" in markdown
+    assert "[1]" not in markdown
+
+
+def test_answer_preview_and_export_match_when_no_sources_are_attached(tmp_path):
+    client = TestClient(create_app(tmp_path / "collection.sqlite3"))
+    payload = {
+        "question": "资料是否说明了保修期限？",
+        "answer": "目前资料中没有找到相关信息。",
+        "sources": [],
+    }
+
+    preview_response = client.post("/api/answer-preview", json=payload)
+    preview_response.raise_for_status()
+    preview_markdown = preview_response.json()["markdown"]
+
+    export_response = client.post("/api/answer-export", json=payload)
+    export_response.raise_for_status()
+    export_markdown = export_response.content.decode("utf-8")
+
+    assert preview_markdown == export_markdown
+    assert "本条回答未附原文出处。" in preview_markdown
+    assert "[1]" not in preview_markdown
+
+
 def test_answer_hash_uses_original_passage_when_document_changes_during_generation(
     tmp_path, monkeypatch
 ):
