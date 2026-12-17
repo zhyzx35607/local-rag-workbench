@@ -1663,6 +1663,11 @@ function collectionChanged({ restore = false } = {}) {
   updateKnowledgeArchiveAvailability();
   const archiveFile = elements.knowledgeArchiveFile.files?.[0];
   setKnowledgeArchiveFeedback(archiveFile ? `已选择“${archiveFile.name}”，将导入“${currentCollection}”。` : '');
+  if (!sourceCollectionImportBusy && !sourceCollectionExportBusy) {
+    const transferFile = elements.sourceCollectionTransferFile.files?.[0];
+    setSourceCollectionTransferFeedback(transferFile ? `已选择“${transferFile.name}”，将导入“${currentCollection}”。` : '');
+    clearSourceCollectionTransferDocuments();
+  }
   elements.offlineBundleEntrypointLink.hidden = true;
   elements.offlineBundleArchiveLink.hidden = true;
   elements.offlineBundleEntrypointLink.removeAttribute('href');
@@ -2270,7 +2275,8 @@ async function importSourceCollectionTransfer() {
     const documentCount = payload.document_count ?? payload.imported ?? documents.length;
     const tableCount = payload.table_count ?? 0;
     const detailNote = documentCount && !documents.length ? '（接口未返回资料明细）' : '';
-    setSourceCollectionTransferFeedback(`已导入 ZIP 档案，恢复 ${documentCount} 份文档、${tableCount} 份表格到“${collection}”${detailNote}。`);
+    const sourceCollection = payload.source_collection || '未知资料集';
+    setSourceCollectionTransferFeedback(`已从“${sourceCollection}”导入 ZIP 档案，恢复 ${documentCount} 份文档、${tableCount} 份表格到“${collection}”${detailNote}。`);
     renderSourceCollectionTransferDocuments(documents);
     elements.sourceCollectionTransferFile.value = '';
   } catch (error) {

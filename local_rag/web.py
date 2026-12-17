@@ -721,6 +721,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         destination = knowledge_archive_directory(name) / uuid4().hex
         completed = False
         try:
+            selected.pin_collection_identity()
             total_bytes = 0
             with uploaded_archive.open("wb") as output:
                 async for chunk in request.stream():

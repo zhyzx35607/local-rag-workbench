@@ -157,14 +157,32 @@ def main() -> int:
         prefix="source-collection-transfer-smoke-", dir=tempfile.gettempdir()
     ) as temporary:
         work = Path(temporary)
-        source_input = work / "orchard-policy.md"
+        selected_inputs = [
+            {
+                "path": work / "orchard-policy.md",
+                "content": (
+                    "# Orchard policy\n\n"
+                    "At sunset, the brass orchard key is kept inside locker 731 "
+                    "in the south greenhouse.\n"
+                ),
+                "question": "Where is the brass orchard key kept?",
+                "answer_phrase": "locker 731",
+            },
+            {
+                "path": work / "harbor-policy.md",
+                "content": (
+                    "# Harbor policy\n\n"
+                    "The emergency radio is kept in cabinet 284 near the eastern pier.\n"
+                ),
+                "question": "Where is the emergency radio kept?",
+                "answer_phrase": "cabinet 284",
+            },
+        ]
         unselected_input = work / "unselected-policy.md"
-        source_content = (
-            "# Orchard policy\n\n"
-            "At sunset, the brass orchard key is kept inside locker 731 "
-            "in the south greenhouse.\n"
-        )
-        source_input.write_text(source_content, encoding="utf-8")
+        for document in selected_inputs:
+            Path(document["path"]).write_text(
+                str(document["content"]), encoding="utf-8"
+            )
         unselected_input.write_text(
             f"# Unselected policy\n\n{UNSELECTED_MARKER}.\n", encoding="utf-8"
         )
@@ -210,7 +228,8 @@ def main() -> int:
                 f"{destination_url}/api/collections",
                 {"name": DESTINATION_COLLECTION},
             )
-            for path in (source_input, unselected_input):
+            source_inputs = [Path(document["path"]) for document in selected_inputs]
+            for path in [*source_inputs, unselected_input]:
                 imported = request_json(
                     f"{source_url}/api/import",
                     {"path": str(path), "collection": SOURCE_COLLECTION},
@@ -219,18 +238,24 @@ def main() -> int:
 
             source_collections_before = collections_for(source_url)
             source_documents_before = documents_for(source_url, SOURCE_COLLECTION)
-            assert source_collections_before[SOURCE_COLLECTION]["documents"] == 2
+            assert source_collections_before[SOURCE_COLLECTION]["documents"] == 3
             assert source_collections_before[SOURCE_COLLECTION]["passages"] > 0
-            assert len(source_documents_before) == 2, source_documents_before
-            selected_documents = [
-                document
+            assert len(source_documents_before) == 3, source_documents_before
+            selected_documents = {
+                Path(str(document["path"])).name: document
                 for document in source_documents_before
-                if Path(str(document["path"])).name == source_input.name
+                if Path(str(document["path"])).name
+                in {path.name for path in source_inputs}
+            }
+            assert set(selected_documents) == {path.name for path in source_inputs}, (
+                source_documents_before
+            )
+            selected_ids = [
+                selected_documents[path.name]["id"] for path in source_inputs
             ]
-            assert len(selected_documents) == 1, source_documents_before
-            selected_document = selected_documents[0]
-            selected_id = selected_document["id"]
-            assert isinstance(selected_id, int), selected_document
+            assert all(isinstance(document_id, int) for document_id in selected_ids), (
+                selected_documents
+            )
 
             destination_collections_before = collections_for(destination_url)
             assert destination_collections_before[DESTINATION_COLLECTION]["documents"] == 0
@@ -239,7 +264,7 @@ def main() -> int:
             archive_bytes = request_bytes(
                 f"{source_url}/api/collections/{SOURCE_COLLECTION}/archive/selected",
                 method="POST",
-                body=json.dumps({"document_ids": [selected_id]}).encode("utf-8"),
+                body=json.dumps({"document_ids": selected_ids}).encode("utf-8"),
                 content_type="application/json",
             )
             archive_path = work / "selected-documents.zip"
@@ -248,19 +273,44 @@ def main() -> int:
                 members = archive.namelist()
                 manifest = json.loads(archive.read("manifest.json"))
                 assert manifest["collection"] == SOURCE_COLLECTION, manifest
-                assert manifest["document_count"] == 1, manifest
-                assert len(manifest["documents"]) == 1, manifest
+                assert manifest["document_count"] == 2, manifest
+                assert len(manifest["documents"]) == 2, manifest
                 assert manifest["table_count"] == 0, manifest
-                archived_document = manifest["documents"][0]
-                assert archived_document["filename"] == source_input.name, archived_document
-                assert archived_document["title"] == selected_document["title"], archived_document
-                assert archived_document["imported_at"], archived_document
-                assert set(members) == {"manifest.json", archived_document["file"]}, members
-                assert archive.read(archived_document["file"]).decode("utf-8") == source_content
+                archived_documents = {
+                    str(document["filename"]): document
+                    for document in manifest["documents"]
+                }
+                assert set(archived_documents) == {
+                    path.name for path in source_inputs
+                }, archived_documents
+                for source_document in selected_inputs:
+                    path = Path(source_document["path"])
+                    archived_document = archived_documents[path.name]
+                    selected_document = selected_documents[path.name]
+                    assert archived_document["title"] == selected_document["title"], (
+                        archived_document
+                    )
+                    assert archived_document["imported_at"], archived_document
+                    assert archived_document["file_type"] == selected_document["file_type"], (
+                        archived_document
+                    )
+                    assert archive.read(archived_document["file"]).decode("utf-8") == (
+                        source_document["content"]
+                    )
+                assert set(members) == {
+                    "manifest.json",
+                    *(str(document["file"]) for document in archived_documents.values()),
+                }, members
                 assert all(
                     UNSELECTED_MARKER.encode("utf-8") not in archive.read(member)
                     for member in members
                 ), "导出的资料档案包含未选中文档。"
+
+            unavailable_source_files = work / "source-files-unavailable"
+            unavailable_source_files.mkdir()
+            for path in [*source_inputs, unselected_input]:
+                path.replace(unavailable_source_files / path.name)
+                assert not path.exists(), path
 
             imported_archive = request_bytes(
                 f"{destination_url}/api/collections/{DESTINATION_COLLECTION}/archive",
@@ -271,51 +321,77 @@ def main() -> int:
             import_result = json.loads(imported_archive.decode("utf-8"))
             assert import_result["source_collection"] == SOURCE_COLLECTION, import_result
             assert import_result["collection"] == DESTINATION_COLLECTION, import_result
-            assert import_result["document_count"] == 1, import_result
+            assert import_result["document_count"] == 2, import_result
 
             destination_documents = documents_for(destination_url, DESTINATION_COLLECTION)
-            assert len(destination_documents) == 1, destination_documents
-            restored_document = destination_documents[0]
-            assert restored_document["title"] == archived_document["title"], restored_document
-            assert restored_document["imported_at"] == archived_document["imported_at"], restored_document
-            assert restored_document["file_type"] == archived_document["file_type"], restored_document
-            assert restored_document["metadata"]["original_filename"] == source_input.name, restored_document
+            assert len(destination_documents) == 2, destination_documents
+            restored_documents = {
+                str(document["metadata"]["original_filename"]): document
+                for document in destination_documents
+            }
+            assert set(restored_documents) == {
+                path.name for path in source_inputs
+            }, restored_documents
 
-            answer = request_json(
-                f"{destination_url}/api/ask",
-                {
-                    "collection": DESTINATION_COLLECTION,
-                    "question": "Where is the brass orchard key kept?",
-                },
-            )
-            assert answer["mode"] == "extractive", answer
-            assert "notice" not in answer, answer
-            assert "locker 731" in answer["answer"], answer
-            assert UNSELECTED_MARKER not in answer["answer"], answer
-            sources = answer["sources"]
-            assert isinstance(sources, list) and sources, answer
-            citation = sources[0]
-            assert citation["collection"] == DESTINATION_COLLECTION, citation
-            assert citation["document_id"] == restored_document["id"], citation
-            assert citation["title"] == archived_document["title"], citation
-            assert "locker 731" in citation["excerpt"], citation
-            assert citation["url"] == restored_document["source_url"], citation
+            for source_document in selected_inputs:
+                source_path = Path(source_document["path"])
+                archived_document = archived_documents[source_path.name]
+                restored_document = restored_documents[source_path.name]
+                assert restored_document["title"] == archived_document["title"], (
+                    restored_document
+                )
+                assert restored_document["imported_at"] == archived_document["imported_at"], (
+                    restored_document
+                )
+                assert restored_document["file_type"] == archived_document["file_type"], (
+                    restored_document
+                )
+                assert Path(str(restored_document["path"])).is_file(), restored_document
+                assert not source_path.exists(), source_path
 
-            citation_page = request_bytes(
-                urljoin(destination_url, str(citation["url"]))
-            ).decode("utf-8")
-            assert "locker 731" in citation_page, citation_page
-            assert archived_document["title"] in citation_page, citation_page
-            assert UNSELECTED_MARKER not in citation_page, citation_page
-            original_file_link = re.search(
-                rf"href=[\"'](?P<href>/source/\d+/file\?collection={re.escape(DESTINATION_COLLECTION)})[\"']",
-                citation_page,
-            )
-            assert original_file_link, citation_page
-            original_file = request_bytes(
-                urljoin(destination_url, original_file_link["href"])
-            )
-            assert original_file.decode("utf-8") == source_content
+                answer = request_json(
+                    f"{destination_url}/api/ask",
+                    {
+                        "collection": DESTINATION_COLLECTION,
+                        "question": source_document["question"],
+                    },
+                )
+                assert answer["mode"] == "extractive", answer
+                assert "notice" not in answer, answer
+                answer_phrase = str(source_document["answer_phrase"])
+                assert answer_phrase in answer["answer"], answer
+                assert UNSELECTED_MARKER not in answer["answer"], answer
+                sources = answer["sources"]
+                assert isinstance(sources, list) and sources, answer
+                citation = next(
+                    (
+                        item
+                        for item in sources
+                        if item["document_id"] == restored_document["id"]
+                    ),
+                    None,
+                )
+                assert citation is not None, answer
+                assert citation["collection"] == DESTINATION_COLLECTION, citation
+                assert citation["title"] == archived_document["title"], citation
+                assert answer_phrase in citation["excerpt"], citation
+                assert citation["url"] == restored_document["source_url"], citation
+
+                citation_page = request_bytes(
+                    urljoin(destination_url, str(citation["url"]))
+                ).decode("utf-8")
+                assert answer_phrase in citation_page, citation_page
+                assert archived_document["title"] in citation_page, citation_page
+                assert UNSELECTED_MARKER not in citation_page, citation_page
+                original_file_link = re.search(
+                    rf"href=[\"'](?P<href>/source/\d+/file\?collection={re.escape(DESTINATION_COLLECTION)})[\"']",
+                    citation_page,
+                )
+                assert original_file_link, citation_page
+                original_file = request_bytes(
+                    urljoin(destination_url, original_file_link["href"])
+                )
+                assert original_file.decode("utf-8") == source_document["content"]
 
             source_collections_after = collections_for(source_url)
             source_documents_after = documents_for(source_url, SOURCE_COLLECTION)
@@ -323,9 +399,9 @@ def main() -> int:
             assert source_documents_after == source_documents_before
             destination_collections_after = collections_for(destination_url)
             assert set(destination_collections_after) == set(destination_collections_before)
-            assert destination_collections_after[DESTINATION_COLLECTION]["documents"] == 1
+            assert destination_collections_after[DESTINATION_COLLECTION]["documents"] == 2
             assert destination_collections_after[DESTINATION_COLLECTION]["passages"] > 0
-            assert documents_for(destination_url, SOURCE_COLLECTION) == []
+            assert SOURCE_COLLECTION not in destination_collections_after
         finally:
             for server in reversed(servers):
                 stop_server(server)

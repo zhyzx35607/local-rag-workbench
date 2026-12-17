@@ -77,6 +77,7 @@ class Collection:
             else str(Path(database_path).expanduser())
         )
         self.collection_name = collection_name
+        self._bound_collection_id: int | None = None
         self._memory_anchor = (
             sqlite3.connect(self.database_path, uri=True, check_same_thread=False)
             if self._use_uri
@@ -261,12 +262,24 @@ class Collection:
             return connection.execute("SELECT 1 FROM collections WHERE name = ?", (name,)).fetchone() is not None
 
     def _collection_id(self, connection: sqlite3.Connection) -> int:
+        if self._bound_collection_id is not None:
+            row = connection.execute(
+                "SELECT id FROM collections WHERE id = ?", (self._bound_collection_id,)
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"Collection '{self.collection_name}' no longer exists")
+            return int(row["id"])
         row = connection.execute(
             "SELECT id FROM collections WHERE name = ?", (self.collection_name,)
         ).fetchone()
         if row is None:
             raise ValueError(f"Collection '{self.collection_name}' does not exist")
         return int(row["id"])
+
+    def pin_collection_identity(self) -> None:
+        """Keep this view attached to the same collection if it is renamed."""
+        with self._connect() as connection:
+            self._bound_collection_id = self._collection_id(connection)
 
     def list_collections(self) -> list[dict[str, Any]]:
         with self._connect() as connection:

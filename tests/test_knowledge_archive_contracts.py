@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+import local_rag.web as web_module
 from local_rag.storage import Collection
 from local_rag.web import create_app
 from rag_workbench.audio_ingest import TranscriptSegment, persist_audio_segments
@@ -182,3 +183,39 @@ def test_archive_import_api_restores_provenance_and_indexes_documents(tmp_path):
 
     assert len(search.json()["results"]) == 1
     assert search.json()["results"][0]["title"] == "Field notes from the coast"
+
+
+def test_archive_import_rolls_back_after_collection_is_renamed(tmp_path, monkeypatch):
+    app = create_app(tmp_path / "collection.sqlite3")
+    collection = app.state.collection
+    source = tmp_path / "field-notes.md"
+    source.write_text("The archived field notes describe a cobalt lantern marker.", encoding="utf-8")
+    collection.add_document(
+        str(source.resolve()),
+        "Field notes from the coast",
+        "md",
+        [(source.read_text(encoding="utf-8"), "Heading: Field notes")],
+    )
+
+    with TestClient(app) as client:
+        exported = client.get("/api/collections/default/archive")
+        exported.raise_for_status()
+        client.post("/api/collections", json={"name": "restored"}).raise_for_status()
+        original_import_path = web_module.import_path
+
+        def import_then_rename(selected, path, *, ocr=False):
+            original_import_path(selected, path, ocr=ocr)
+            collection.rename_collection("restored", "renamed")
+            raise RuntimeError("模拟资料集重命名后的导入中断")
+
+        monkeypatch.setattr(web_module, "import_path", import_then_rename)
+        imported = client.post(
+            "/api/collections/restored/archive",
+            content=exported.content,
+            headers={"content-type": "application/zip"},
+        )
+        assert imported.status_code == 400, imported.text
+
+    renamed = collection.for_collection("renamed")
+    assert renamed.documents() == []
+    assert renamed.search("cobalt lantern") == []
