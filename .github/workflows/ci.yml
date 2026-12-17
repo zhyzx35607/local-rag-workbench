@@ -136,3 +136,5 @@ jobs:
         run: uv run --no-sync batch-answers --help
       - name: 验收带引用的回答分享页
         run: uv run --no-sync python scripts/smoke_answer_share.py
+      - name: 验收回答引用打开原文片段和失效提示
+        run: uv run --no-sync python scripts/smoke_source_open.py

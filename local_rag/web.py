@@ -3318,7 +3318,17 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     ) -> HTMLResponse:
         passage = get_collection(name).passage(passage_id)
         if passage is None:
-            raise HTTPException(status_code=404, detail="找不到原文片段")
+            collection_url = quote(name, safe="")
+            return HTMLResponse(
+                "<!doctype html><html lang='zh-CN'><meta charset='utf-8'>"
+                "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+                "<title>原文不可用</title><body><main>"
+                "<h1>原文不可用</h1>"
+                "<p>找不到这条引用对应的原文片段。该来源可能已从资料集中移除。</p>"
+                f"<p><a href='/?collection={collection_url}'>返回资料工作台</a></p>"
+                "</main></body></html>",
+                status_code=404,
+            )
         if (selection_start is not None and selection_start < 0) or (
             selection_end is not None and selection_end < 0
         ):
@@ -3328,8 +3338,11 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         ).hexdigest():
             return HTMLResponse(
                 '<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
-                '<title>原文已更新</title><h1>原文已更新</h1>'
-                '<p>请返回分享页查看生成时的引用快照。</p></html>',
+                '<meta name="viewport" content="width=device-width,initial-scale=1">'
+                '<title>原文已更新</title><body><main><h1>原文已更新</h1>'
+                '<p>这份资料在生成回答后发生了变化，当前内容与引用时的原文不同。</p>'
+                f'<p><a href="/?collection={quote(name, safe="")}">返回资料工作台并重新检索</a></p>'
+                '</main></body></html>',
                 status_code=410,
             )
         title = html.escape(passage.title)

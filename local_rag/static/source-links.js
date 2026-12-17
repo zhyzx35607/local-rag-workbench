@@ -21,6 +21,9 @@
     if (!path.startsWith('/source/')) return path;
     const url = new URL(path, window.location.origin);
     if (!url.searchParams.has('collection')) url.searchParams.set('collection', name);
+    if (/^\/source\/[^/]+\/?$/.test(url.pathname) && !url.hash) {
+      url.hash = 'annotation-source-text';
+    }
     return `${url.pathname}${url.search}${url.hash}`;
   };
 })();
