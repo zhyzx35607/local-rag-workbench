@@ -65,11 +65,12 @@ uv run rag-workbench serve --demo
 
 ### 验证当前版本
 
-安装项目依赖后，在仓库根目录执行以下命令，可验证当前入口的导入、问答和原文引用，并运行完整测试套件。若使用 uv 创建的虚拟环境，请先激活该环境。
+在仓库根目录执行以下命令安装开发依赖，并验证当前入口的导入、问答和原文引用，再运行测试套件。命令通过 uv 执行，无需手动激活虚拟环境。
 
 ```sh
-python scripts/smoke_current_head_ci_recovery.py
-pytest -q
+uv sync --dev
+uv run python scripts/smoke_current_head_ci_recovery.py
+uv run pytest -q
 ```
 
 冒烟脚本使用临时资料和独立数据库，不会修改默认知识库；它会启动本地服务并自动清理临时数据。完整的干净环境 CI 恢复步骤见[当前 HEAD 的 CI 恢复验证](#当前-head-的-ci-恢复验证)。
@@ -1055,7 +1056,7 @@ uv run python scripts/smoke_current_pytest_recovery.py
 
 ### 当前 HEAD 的 CI 恢复验证
 
-在 macOS / Linux 的仓库根目录执行以下命令。使用官方 PyPI 重新解析生成 `uv.lock`，不要直接替换锁文件中的下载地址。先清除额外索引环境变量并忽略本地 uv 配置，防止旧清华镜像索引再次混入；虚拟环境与缓存均放在 `$TMPDIR` 下的独立临时目录，不复用仓库 `.venv` 或已有缓存。
+在 macOS / Linux 的仓库根目录执行以下命令。`uv --no-config lock --refresh` 会使用官方 PyPI 重新解析依赖并更新仓库中的 `uv.lock`，不要直接替换锁文件中的下载地址。先清除额外索引环境变量并忽略本地 uv 配置，防止旧清华镜像索引再次混入；虚拟环境与缓存均放在 `$TMPDIR` 下的独立临时目录，不复用仓库 `.venv` 或已有缓存。
 
 ```sh
 (

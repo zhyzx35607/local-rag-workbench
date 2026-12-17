@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""通过真实 CLI 和 HTTP 验证当前入口的导入、问答与原文引用。"""
+"""通过真实 CLI 导入资料，并经 HTTP API 提问和回看引用原文。"""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import tempfile
 import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,20 +48,35 @@ def run_json_cli(environment: dict[str, str], *arguments: str) -> dict[str, obje
     return payload
 
 
-def verify_answer(environment: dict[str, str], document: Path) -> dict[str, object]:
-    result = run_json_cli(
-        environment,
-        "ask",
-        "--collection",
-        "default",
-        "--format",
-        "json",
-        "currentheadcirecoverymarker 的退款期限和退款到账时间是多少？",
+def verify_answer(base_url: str, document: Path) -> dict[str, object]:
+    http_request = Request(
+        base_url + "/api/ask",
+        data=json.dumps(
+            {
+                "question": "currentheadcirecoverymarker 的退款期限和退款到账时间是多少？",
+                "collection": "default",
+            },
+            ensure_ascii=False,
+        ).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
     )
+    try:
+        with urlopen(http_request, timeout=30) as response:
+            result = json.load(response)
+    except HTTPError as error:
+        detail = error.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"问答 API 请求失败：HTTP {error.code}：{detail}") from error
+    if not isinstance(result, dict):
+        raise RuntimeError(f"问答 API 未返回 JSON 对象：{result!r}")
     answer = result.get("answer")
+    scope = result.get("source_scope")
     if (
         result.get("mode") != "extractive"
-        or result.get("collection") != "default"
+        or not isinstance(scope, dict)
+        or scope.get("mode") != "all"
+        or scope.get("document_count") != 1
+        or scope.get("documents") != [{"id": 1, "title": document.name}]
         or not isinstance(answer, str)
         or ORIGINAL_TEXT not in answer
     ):
@@ -89,8 +104,8 @@ def verify_answer(environment: dict[str, str], document: Path) -> dict[str, obje
     return source
 
 
-def verify_http_source(
-    environment: dict[str, str], work: Path, source: dict[str, object]
+def verify_http_workflow(
+    environment: dict[str, str], work: Path, document: Path
 ) -> None:
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -124,13 +139,8 @@ def verify_http_source(
                         f"{log_path.read_text(encoding='utf-8')}"
                     )
                 try:
-                    with urlopen(base_url + str(source["url"]), timeout=2) as response:
-                        status = response.status
-                        content_type = response.headers.get("Content-Type", "")
-                        body = response.read().decode("utf-8")
-                    break
-                except HTTPError as error:
-                    raise RuntimeError(f"引用原文 HTTP 请求失败：{error}") from error
+                    with urlopen(base_url + "/api/status", timeout=2):
+                        break
                 except (URLError, OSError, TimeoutError):
                     time.sleep(0.1)
             else:
@@ -138,6 +148,15 @@ def verify_http_source(
                     "真实 serve 未在 30 秒内就绪：\n"
                     f"{log_path.read_text(encoding='utf-8')}"
                 )
+
+            source = verify_answer(base_url, document)
+            try:
+                with urlopen(base_url + str(source["url"]), timeout=10) as response:
+                    status = response.status
+                    content_type = response.headers.get("Content-Type", "")
+                    body = response.read().decode("utf-8")
+            except HTTPError as error:
+                raise RuntimeError(f"引用原文 HTTP 请求失败：{error}") from error
             if (
                 status != 200
                 or "text/html" not in content_type
@@ -187,9 +206,8 @@ def main() -> int:
         }
         if any(imported.get(name) != value for name, value in expected.items()):
             raise RuntimeError(f"真实 CLI 未成功导入唯一测试资料：{imported}")
-        source = verify_answer(environment, document)
-        verify_http_source(environment, work, source)
-    print("通过：真实 CLI 导入并回答中文问题，引用与 HTTP 原文一致，服务及临时资料已清理。")
+        verify_http_workflow(environment, work, document)
+    print("通过：真实 CLI 导入、HTTP 问答和引用原文回看均与本次资料一致，临时服务及资料已清理。")
     return 0
 
 
