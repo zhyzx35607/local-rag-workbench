@@ -141,7 +141,7 @@ def main() -> int:
                 card.locator(".answer-bookmark-detail").wait_for(state="visible")
                 assert answer in card.locator(".answer-bookmark-answer").inner_text()
                 source_link = card.locator(".answer-bookmark-sources a").first
-                source_url = source_link.get_attribute("href")
+                source_url = source_link.evaluate("link => link.href")
                 assert source_url
                 assert parse_qs(urlparse(source_url).query).get("collection") == [COLLECTION]
                 card.get_by_role("button", name="编辑", exact=True).click()
@@ -243,6 +243,14 @@ def main() -> int:
                 assert NOTE in markdown and SAMPLE.name in markdown
                 assert EXPECTED_EXCERPT in markdown
                 assert source_url in markdown, "Markdown 中没有可打开的知识库原文链接"
+                exported_source_url = next(
+                    line.split("](<", 1)[1].split(">)", 1)[0]
+                    for line in markdown.splitlines()
+                    if f"[{SAMPLE.name}](<" in line
+                )
+                assert urlparse(exported_source_url).fragment == "annotation-source-text", (
+                    "Markdown 原文链接没有定位到引用片段"
+                )
                 assert COLLECTION in markdown
 
                 card.get_by_role("button", name="删除", exact=True).click()

@@ -2646,6 +2646,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             source["url"] = f"/{route}/{source['id']}"
             if selected.collection_name != "default":
                 source["url"] += f"?collection={quote(selected.collection_name, safe='')}"
+            if route == "source":
+                source["url"] += "#annotation-source-text"
         markdown = render_bookmark_markdown(
             bookmark, base_url=str(http_request.base_url)
         )
