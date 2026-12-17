@@ -309,7 +309,9 @@ def main() -> None:
                 if not citation_link.count():
                     raise RuntimeError("比较表界面没有显示可打开的原文引用")
                 source = cited_cells[0]["sources"][0]
-                if citation_link.get_attribute("href") != source["url"]:
+                citation_href = citation_link.get_attribute("href")
+                expected_citation_href = f'{source["url"]}#annotation-source-text'
+                if citation_href != expected_citation_href:
                     raise RuntimeError("界面首个来源链接与比较表中的引用记录不一致")
                 with context.expect_page() as source_page_info:
                     citation_link.click()
