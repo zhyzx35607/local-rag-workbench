@@ -47,6 +47,8 @@ jobs:
         run: uv run --no-sync python scripts/smoke_workflow.py
       - name: 验收知识库资料档案迁移、检索和来源定位
         run: uv run --no-sync python scripts/smoke_knowledge_archive.py
+      - name: 验收资料集档案导出、隔离、恢复和问答
+        run: uv run --no-sync python scripts/smoke_collection_archive.py
       - name: 验收 Obsidian 笔记库导入、检索和原文跳转
         run: uv run --no-sync python scripts/smoke_obsidian_import.py
       - name: 验收带证据链接的常见问题流程
