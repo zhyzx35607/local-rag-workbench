@@ -1,3 +1,4 @@
+from copy import deepcopy
 import hashlib
 from urllib.parse import parse_qs, urlsplit
 
@@ -192,6 +193,48 @@ def test_answer_preview_and_export_match_when_no_sources_are_attached(tmp_path):
     assert preview_markdown == export_markdown
     assert "本条回答未附原文出处。" in preview_markdown
     assert "[1]" not in preview_markdown
+
+
+def test_answer_without_retrieval_results_exports_without_citations(tmp_path):
+    client = TestClient(create_app(tmp_path / "collection.sqlite3"))
+    answer_response = client.post(
+        "/api/ask", json={"question": "How do I renew a moonstone permit?"}
+    )
+    answer_response.raise_for_status()
+    answer = answer_response.json()
+    assert answer["sources"] == []
+
+    payload = {"question": "How do I renew a moonstone permit?", **answer}
+    preview_response = client.post("/api/answer-preview", json=payload)
+    preview_response.raise_for_status()
+    export_response = client.post("/api/answer-export", json=payload)
+    export_response.raise_for_status()
+
+    markdown = export_response.content.decode("utf-8")
+    assert markdown == preview_response.json()["markdown"]
+    assert "本条回答未附原文出处。" in markdown
+    assert "[1]" not in markdown
+
+
+def test_answer_export_does_not_mutate_session_or_sources():
+    session = {
+        "question": "Which schedule applies?",
+        "answer": "Use the Friday schedule. [1]",
+        "sources": [
+            {
+                "citation_number": 1,
+                "title": "<Orchard guide>",
+                "url": "/source/1",
+                "excerpt": "Water on Friday mornings.",
+            }
+        ],
+    }
+    original_session = deepcopy(session)
+
+    markdown = render_answer_markdown(session, base_url="http://testserver/")
+
+    assert "http://testserver/source/1" in markdown
+    assert session == original_session
 
 
 def test_answer_hash_uses_original_passage_when_document_changes_during_generation(
