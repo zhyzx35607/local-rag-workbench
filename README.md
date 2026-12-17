@@ -1030,7 +1030,30 @@ uv run python scripts/smoke_source_file_filter.py
 uv run python scripts/smoke_current_pytest_recovery.py
 ```
 
-脚本使用临时资料和独立数据库，不会修改默认知识库。当前流程已验证 2 个文件成功导入、1 个空文件失败；成功资料仍可立即被问答检索，并返回正确来源。
+脚本使用临时资料和独立数据库，不会修改默认知识库。它检查 2 个文件成功导入、1 个空文件失败，且成功资料仍可立即被问答检索并返回正确来源；是否通过以本次实际输出为准。
+
+### 当前 HEAD 的 CI 恢复验证
+
+在 macOS / Linux 的仓库根目录执行以下命令。使用官方 PyPI 重新解析生成 `uv.lock`，不要直接替换锁文件中的下载地址。先清除额外索引环境变量并忽略本地 uv 配置，防止旧清华镜像索引再次混入；虚拟环境与缓存均放在 `$TMPDIR` 下的独立临时目录，不复用仓库 `.venv` 或已有缓存。
+
+```sh
+(
+  set -eu
+  workdir=$(mktemp -d "${TMPDIR:-/tmp}/local-rag-ci-recovery.XXXXXX")
+  trap 'rm -rf "$workdir"' EXIT
+  unset UV_INDEX UV_EXTRA_INDEX_URL UV_DEFAULT_INDEX UV_FIND_LINKS
+  export UV_INDEX_URL=https://pypi.org/simple
+  export UV_PROJECT_ENVIRONMENT="$workdir/venv"
+  export UV_CACHE_DIR="$workdir/uv-cache"
+  uv --no-config lock --refresh
+  uv --no-config sync --python 3.11 --dev --extra ocr --extra audio --frozen
+  export PATH="$UV_PROJECT_ENVIRONMENT/bin:$PATH"
+  python scripts/smoke_current_head_ci_recovery.py
+  pytest -q
+)
+```
+
+Python 3.11 与 CI 配置一致；`--frozen` 确保安装使用刚生成的锁文件。冒烟脚本用于检查真实资料导入、问答结果与引用原文回看，随后运行完整测试；具体结果以本次脚本和 pytest 输出为准。本地验证不代表远端 CI 已通过，仍需查看对应提交的 GitHub Actions 结果。
 
 ### 普通连续追问的浏览器冒烟
 
