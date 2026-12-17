@@ -1,10 +1,13 @@
 import json
+from io import BytesIO
 import zipfile
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from local_rag.storage import Collection
+from local_rag.web import create_app
 from rag_workbench.audio_ingest import TranscriptSegment, persist_audio_segments
 from rag_workbench.knowledge_archive_export import (
     export_collection_archive,
@@ -88,3 +91,94 @@ def test_archive_import_rejects_unreferenced_files(tmp_path):
         import_collection_archive(archive, destination)
 
     assert list(destination.iterdir()) == []
+
+
+def test_selected_archive_export_api_includes_only_requested_documents(tmp_path):
+    app = create_app(tmp_path / "collection.sqlite3")
+    collection = app.state.collection
+    first = tmp_path / "first.md"
+    second = tmp_path / "second.md"
+    first.write_text("选中的档案资料内容。", encoding="utf-8")
+    second.write_text("不应导出的另一份资料。", encoding="utf-8")
+    collection.add_document(str(first.resolve()), "选中资料", "md", [("选中的档案资料内容。", "")])
+    collection.add_document(str(second.resolve()), "未选资料", "md", [("不应导出的另一份资料。", "")])
+    selected_id = collection.document_record(first)["id"]
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/collections/default/archive/selected",
+            json={"document_ids": [selected_id]},
+        )
+        response.raise_for_status()
+
+        with zipfile.ZipFile(BytesIO(response.content)) as package:
+            manifest = json.loads(package.read("manifest.json"))
+        assert [document["title"] for document in manifest["documents"]] == ["选中资料"]
+        assert manifest["tables"] == []
+
+        invalid = client.post(
+            "/api/collections/default/archive/selected",
+            json={"document_ids": [selected_id + 100000]},
+        )
+
+    assert invalid.status_code == 400
+    assert "不属于此知识库" in invalid.json()["detail"]
+
+
+def test_archive_import_api_restores_provenance_and_indexes_documents(tmp_path):
+    app = create_app(tmp_path / "collection.sqlite3")
+    collection = app.state.collection
+    source = tmp_path / "field-notes.md"
+    content = "The archived field notes describe a cobalt lantern marker."
+    source.write_text(content, encoding="utf-8")
+    collection.add_document(
+        str(source.resolve()),
+        "Field notes from the coast",
+        "md",
+        [(content, "Heading: Field notes")],
+        metadata={
+            "source_path": "/archive/original/field-notes.md",
+            "source_url": "https://example.com/field-notes",
+        },
+    )
+
+    with TestClient(app) as client:
+        exported = client.get("/api/collections/default/archive")
+        exported.raise_for_status()
+        client.post("/api/collections", json={"name": "restored"}).raise_for_status()
+        imported = client.post(
+            "/api/collections/restored/archive",
+            content=exported.content,
+            headers={"content-type": "application/zip"},
+        )
+        imported.raise_for_status()
+
+        assert imported.json() == {
+            "collection": "restored",
+            "source_collection": "default",
+            "document_count": 1,
+            "table_count": 0,
+            "documents": [
+                {
+                    "title": "Field notes from the coast",
+                    "filename": "field-notes.md",
+                    "source_path": "/archive/original/field-notes.md",
+                    "source_url": "https://example.com/field-notes",
+                }
+            ],
+        }
+        documents = client.get("/api/documents", params={"collection": "restored"})
+        documents.raise_for_status()
+        restored_document = documents.json()["documents"][0]
+        assert restored_document["metadata"]["source_path"] == "/archive/original/field-notes.md"
+        assert restored_document["metadata"]["source_url"] == "https://example.com/field-notes"
+        assert restored_document["metadata"]["original_filename"] == "field-notes.md"
+
+        search = client.get(
+            "/api/search",
+            params={"q": "cobalt lantern", "collection": "restored"},
+        )
+        search.raise_for_status()
+
+    assert len(search.json()["results"]) == 1
+    assert search.json()["results"][0]["title"] == "Field notes from the coast"
