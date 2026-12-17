@@ -72,6 +72,14 @@ const elements = {
   knowledgeArchiveImportButton: document.querySelector('#knowledge-archive-import-button'),
   knowledgeArchiveFeedback: document.querySelector('#knowledge-archive-feedback'),
   knowledgeArchiveTarget: document.querySelector('#knowledge-archive-target'),
+  sourceCollectionExportButton: document.querySelector('#source-collection-export-button'),
+  sourceCollectionSelectButton: document.querySelector('#source-collection-select-button'),
+  sourceCollectionTransferFile: document.querySelector('#source-collection-transfer-file'),
+  sourceCollectionImportButton: document.querySelector('#source-collection-import-button'),
+  sourceCollectionSelectionCount: document.querySelector('#source-collection-selection-count'),
+  sourceCollectionTransferFeedback: document.querySelector('#source-collection-transfer-feedback'),
+  sourceCollectionTransferDocuments: document.querySelector('#source-collection-transfer-documents'),
+  sourceCollectionTransferTarget: document.querySelector('#source-collection-transfer-target'),
   refreshDocumentsButton: document.querySelector('#refresh-documents-button'),
   openVersionCompareButton: document.querySelector('#open-version-compare-button'),
   versionComparePicker: document.querySelector('#version-compare-picker'),
@@ -258,6 +266,8 @@ let versionComparisonBusy = false;
 let loadedDocuments = [];
 let knowledgeArchiveExportBusy = false;
 let knowledgeArchiveImportBusy = false;
+let sourceCollectionExportBusy = false;
+let sourceCollectionImportBusy = false;
 const selectedDocumentIdsForTags = new Set();
 let currentVersionComparison = null;
 let currentVersionComparisonMarkdown = '';
@@ -1653,6 +1663,11 @@ function collectionChanged({ restore = false } = {}) {
   updateKnowledgeArchiveAvailability();
   const archiveFile = elements.knowledgeArchiveFile.files?.[0];
   setKnowledgeArchiveFeedback(archiveFile ? `已选择“${archiveFile.name}”，将导入“${currentCollection}”。` : '');
+  if (!sourceCollectionImportBusy && !sourceCollectionExportBusy) {
+    const transferFile = elements.sourceCollectionTransferFile.files?.[0];
+    setSourceCollectionTransferFeedback(transferFile ? `已选择“${transferFile.name}”，将导入“${currentCollection}”。` : '');
+    clearSourceCollectionTransferDocuments();
+  }
   elements.offlineBundleEntrypointLink.hidden = true;
   elements.offlineBundleArchiveLink.hidden = true;
   elements.offlineBundleEntrypointLink.removeAttribute('href');
@@ -2145,6 +2160,133 @@ function setKnowledgeArchiveFeedback(message, kind = '') {
   elements.knowledgeArchiveFeedback.dataset.kind = kind;
 }
 
+function setSourceCollectionTransferFeedback(message, kind = '') {
+  elements.sourceCollectionTransferFeedback.textContent = message;
+  elements.sourceCollectionTransferFeedback.dataset.kind = kind;
+}
+
+function clearSourceCollectionTransferDocuments() {
+  elements.sourceCollectionTransferDocuments.hidden = true;
+  elements.sourceCollectionTransferDocuments.replaceChildren();
+}
+
+function renderSourceCollectionTransferDocuments(documents) {
+  const documentList = node('ul', 'offline-bundle-preview-list');
+  documentList.style.maxHeight = '12rem';
+  documentList.style.overflowY = 'auto';
+  documentList.style.overflowX = 'hidden';
+  documents.forEach((document) => {
+    const item = node('li', 'offline-bundle-preview-item');
+    const title = node('strong', '', document.title || document.filename || '未命名资料');
+    title.style.minWidth = '0';
+    title.style.overflowWrap = 'anywhere';
+    const sources = [];
+    if (document.source_path) sources.push(`路径：${document.source_path}`);
+    if (document.source_url) sources.push(`网址：${document.source_url}`);
+    if (!sources.length && document.filename) sources.push(`文件：${document.filename}`);
+    const source = node('code', '', sources.join(' · ') || '来源未记录');
+    source.style.minWidth = '0';
+    source.style.maxWidth = '70%';
+    item.append(title, source);
+    documentList.append(item);
+  });
+  elements.sourceCollectionTransferDocuments.replaceChildren(
+    node('h4', '', `恢复资料（${documents.length}）`),
+    documentList,
+  );
+  elements.sourceCollectionTransferDocuments.hidden = documents.length === 0;
+}
+
+function selectedSourceCollectionDocumentIds() {
+  return [...selectedDocumentIdsForTags]
+    .filter((id) => loadedDocuments.some((document) => String(document.id) === id))
+    .map(Number)
+    .filter((id) => Number.isInteger(id) && id > 0);
+}
+
+function updateSourceCollectionTransferAvailability() {
+  const selectedCount = selectedSourceCollectionDocumentIds().length;
+  elements.sourceCollectionSelectionCount.textContent = String(selectedCount);
+  elements.sourceCollectionTransferTarget.textContent = currentCollection;
+  elements.sourceCollectionExportButton.disabled = sourceCollectionExportBusy || selectedCount === 0;
+  elements.sourceCollectionImportButton.disabled = sourceCollectionImportBusy
+    || !elements.sourceCollectionTransferFile.files?.length;
+  elements.sourceCollectionSelectButton.disabled = sourceCollectionImportBusy;
+  elements.sourceCollectionTransferFile.disabled = sourceCollectionImportBusy;
+}
+
+async function exportSourceCollectionSelection() {
+  const documentIds = selectedSourceCollectionDocumentIds();
+  if (!documentIds.length || sourceCollectionExportBusy) return;
+  const collection = currentCollection;
+  sourceCollectionExportBusy = true;
+  updateSourceCollectionTransferAvailability();
+  clearSourceCollectionTransferDocuments();
+  setSourceCollectionTransferFeedback(`正在导出 ${documentIds.length} 份所选资料…`);
+  try {
+    const response = await fetch(`/api/collections/${encodeURIComponent(collection)}/archive/selected`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ document_ids: documentIds }),
+    });
+    if (!response.ok) {
+      let message = `导出失败（${response.status}）`;
+      try {
+        const payload = await response.json();
+        message = payload.detail || payload.error || message;
+      } catch { /* Keep the HTTP status when the server did not return JSON. */ }
+      throw new Error(message);
+    }
+    const archive = await response.blob();
+    const link = node('a');
+    link.href = URL.createObjectURL(archive);
+    link.download = `所选资料-${collection}.zip`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    setSourceCollectionTransferFeedback(`已导出 ${documentIds.length} 份资料，可将传输文件导入其他知识库空间。`);
+  } catch (error) {
+    setSourceCollectionTransferFeedback(error.message, 'error');
+  } finally {
+    sourceCollectionExportBusy = false;
+    updateSourceCollectionTransferAvailability();
+  }
+}
+
+async function importSourceCollectionTransfer() {
+  const file = elements.sourceCollectionTransferFile.files?.[0];
+  if (!file || sourceCollectionImportBusy) return;
+  const collection = currentCollection;
+  sourceCollectionImportBusy = true;
+  updateSourceCollectionTransferAvailability();
+  clearSourceCollectionTransferDocuments();
+  setSourceCollectionTransferFeedback(`正在将“${file.name}”导入“${collection}”…`);
+  try {
+    const payload = await request(`/api/collections/${encodeURIComponent(collection)}/archive`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/zip' },
+      body: file,
+    });
+    if (collection === currentCollection) {
+      await Promise.all([refreshDocuments(), refreshStatus(), refreshTableList()]);
+    }
+    const documents = Array.isArray(payload.documents) ? payload.documents : [];
+    const documentCount = payload.document_count ?? payload.imported ?? documents.length;
+    const tableCount = payload.table_count ?? 0;
+    const detailNote = documentCount && !documents.length ? '（接口未返回资料明细）' : '';
+    const sourceCollection = payload.source_collection || '未知资料集';
+    setSourceCollectionTransferFeedback(`已从“${sourceCollection}”导入 ZIP 档案，恢复 ${documentCount} 份文档、${tableCount} 份表格到“${collection}”${detailNote}。`);
+    renderSourceCollectionTransferDocuments(documents);
+    elements.sourceCollectionTransferFile.value = '';
+  } catch (error) {
+    setSourceCollectionTransferFeedback(error.message, 'error');
+  } finally {
+    sourceCollectionImportBusy = false;
+    updateSourceCollectionTransferAvailability();
+  }
+}
+
 function updateKnowledgeArchiveAvailability() {
   elements.knowledgeArchiveExportButton.disabled = knowledgeArchiveExportBusy
     || (loadedDocuments.length === 0 && currentTables.length === 0);
@@ -2152,6 +2294,7 @@ function updateKnowledgeArchiveAvailability() {
   elements.knowledgeArchiveSelectButton.disabled = knowledgeArchiveImportBusy;
   elements.knowledgeArchiveFile.disabled = knowledgeArchiveImportBusy;
   elements.knowledgeArchiveTarget.textContent = currentCollection;
+  updateSourceCollectionTransferAvailability();
 }
 
 async function exportKnowledgeArchive() {
@@ -2310,6 +2453,7 @@ function updateSelectedDocumentCount() {
   const count = [...selectedDocumentIdsForTags].filter((id) => loadedDocuments.some((document) => String(document.id) === id)).length;
   elements.selectedDocumentCount.textContent = `已选 ${count} 份资料`;
   elements.applyBatchDocumentTags.disabled = count === 0;
+  updateSourceCollectionTransferAvailability();
 }
 
 async function saveDocumentTags(documentId, tags, collection, revision) {
@@ -2412,7 +2556,7 @@ function renderDocumentList(documents) {
     const select = node('input', 'document-select');
     select.type = 'checkbox';
     select.checked = selectedDocumentIdsForTags.has(String(document.id));
-    select.setAttribute('aria-label', `选择“${document.title}”用于批量设置标签`);
+    select.setAttribute('aria-label', `选择“${document.title}”用于批量操作或资料传输`);
     select.addEventListener('change', () => {
       if (select.checked) selectedDocumentIdsForTags.add(String(document.id));
       else selectedDocumentIdsForTags.delete(String(document.id));
@@ -2672,6 +2816,21 @@ elements.knowledgeArchiveFile.addEventListener('change', () => {
 });
 elements.knowledgeArchiveImportButton.addEventListener('click', () => {
   void importKnowledgeArchive();
+});
+elements.sourceCollectionExportButton.addEventListener('click', () => {
+  void exportSourceCollectionSelection();
+});
+elements.sourceCollectionSelectButton.addEventListener('click', () => {
+  elements.sourceCollectionTransferFile.click();
+});
+elements.sourceCollectionTransferFile.addEventListener('change', () => {
+  updateSourceCollectionTransferAvailability();
+  clearSourceCollectionTransferDocuments();
+  const file = elements.sourceCollectionTransferFile.files?.[0];
+  setSourceCollectionTransferFeedback(file ? `已选择“${file.name}”，将导入“${currentCollection}”。` : '');
+});
+elements.sourceCollectionImportButton.addEventListener('click', () => {
+  void importSourceCollectionTransfer();
 });
 
 function versionStatusLabel(status) {

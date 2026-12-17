@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 import json
 import math
 import re
@@ -41,10 +42,29 @@ def _member_path(value: object) -> str:
     return normalized
 
 
-def export_collection_archive(collection: Collection, output: str | Path) -> dict[str, Any]:
-    """Write a ZIP containing original files and a readable JSON manifest."""
+def _validated_document_ids(document_ids: Sequence[int] | None) -> set[int] | None:
+    if document_ids is None:
+        return None
+    if not isinstance(document_ids, Sequence) or isinstance(document_ids, (str, bytes)):
+        raise ValueError("所选资料 ID 列表无效")
+    selected: set[int] = set()
+    for document_id in document_ids:
+        if isinstance(document_id, bool) or not isinstance(document_id, int) or document_id <= 0:
+            raise ValueError("资料 ID 无效")
+        if document_id in selected:
+            raise ValueError("所选资料 ID 重复")
+        selected.add(document_id)
+    return selected
+
+
+def export_collection_archive(
+    collection: Collection,
+    output: str | Path,
+    document_ids: Sequence[int] | None = None,
+) -> dict[str, Any]:
+    """Write a ZIP of all collection files or selected documents."""
+    selected_document_ids = _validated_document_ids(document_ids)
     archive_path = Path(output).expanduser().resolve()
-    archive_path.parent.mkdir(parents=True, exist_ok=True)
 
     with collection._connect() as connection:
         collection_id = collection._collection_id(connection)
@@ -54,11 +74,18 @@ def export_collection_archive(collection: Collection, output: str | Path) -> dic
                FROM documents WHERE collection_id = ? ORDER BY title, id""",
             (collection_id,),
         ).fetchall()
-        table_rows = connection.execute(
-            """SELECT filename, format, path, metadata_json, imported_at
-               FROM collection_tables WHERE collection_id = ? ORDER BY filename COLLATE NOCASE""",
-            (collection_id,),
-        ).fetchall()
+        if selected_document_ids is None:
+            table_rows = connection.execute(
+                """SELECT filename, format, path, metadata_json, imported_at
+                   FROM collection_tables WHERE collection_id = ? ORDER BY filename COLLATE NOCASE""",
+                (collection_id,),
+            ).fetchall()
+        else:
+            available_document_ids = {row["id"] for row in rows}
+            if not selected_document_ids.issubset(available_document_ids):
+                raise ValueError("所选资料不属于此知识库")
+            rows = [row for row in rows if row["id"] in selected_document_ids]
+            table_rows = []
         audio_segments_by_document: dict[int, list[dict[str, Any]]] = {}
         table_exists = connection.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='audio_segments'"
@@ -73,6 +100,11 @@ def export_collection_archive(collection: Collection, output: str | Path) -> dic
                 (collection_id,),
             ).fetchall()
             for audio_row in audio_rows:
+                if (
+                    selected_document_ids is not None
+                    and audio_row["document_id"] not in selected_document_ids
+                ):
+                    continue
                 audio_segments_by_document.setdefault(audio_row["document_id"], []).append({
                     "text": audio_row["content"],
                     "location": audio_row["location"],
@@ -81,6 +113,7 @@ def export_collection_archive(collection: Collection, output: str | Path) -> dic
                     "index": audio_row["segment_index"],
                 })
 
+    archive_path.parent.mkdir(parents=True, exist_ok=True)
     manifest: dict[str, Any] = {
         "format": _FORMAT,
         "version": _VERSION,

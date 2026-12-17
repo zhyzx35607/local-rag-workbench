@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from local_rag.storage import Collection
+from rag_workbench.audio_ingest import TranscriptSegment, persist_audio_segments
 import rag_workbench.knowledge_archive_export.core as archive_core
 from rag_workbench.knowledge_archive_export import (
     export_collection_archive,
@@ -163,5 +164,93 @@ def test_archive_export_rejects_files_larger_than_import_limit(tmp_path, monkeyp
 
     with pytest.raises(ValueError, match="单文件大小限制"):
         export_collection_archive(collection, archive)
+
+    assert not archive.exists()
+
+
+def test_archive_export_includes_only_selected_documents_and_no_tables(tmp_path):
+    collection = Collection(tmp_path / "collection.sqlite3")
+    document_paths = []
+    for filename, title, content in (
+        ("first.wav", "第一份资料", "第一份音频内容"),
+        ("second.wav", "第二份资料", "第二份音频内容"),
+    ):
+        source = tmp_path / filename
+        source.write_bytes(content.encode("utf-8"))
+        collection.add_document(
+            str(source.resolve()), title, "wav", [(content, "00:00:01.000–00:00:02.000")]
+        )
+        persist_audio_segments(
+            collection,
+            source,
+            [TranscriptSegment(text=content, start=1.0, end=2.0, index=0)],
+        )
+        document_paths.append(source)
+    table_source = tmp_path / "table.csv"
+    table_source.write_text("name,value\nexample,1\n", encoding="utf-8")
+    collection.add_table(
+        "table-id", table_source, "table.csv", "csv", {"source_type": "表格"}
+    )
+    selected_id = collection.document_record(document_paths[0])["id"]
+    archive = tmp_path / "selected.zip"
+
+    exported = export_collection_archive(collection, archive, [selected_id])
+
+    with zipfile.ZipFile(archive) as package:
+        manifest = json.loads(package.read("manifest.json"))
+        members = set(package.namelist())
+        assert len(manifest["documents"]) == 1
+        assert manifest["documents"][0]["title"] == "第一份资料"
+        assert manifest["tables"] == []
+        assert manifest["documents"][0]["audio_segments"] == [
+            {
+                "text": "第一份音频内容",
+                "location": "00:00:01.000–00:00:02.000",
+                "start": 1.0,
+                "end": 2.0,
+                "index": 0,
+            }
+        ]
+        assert package.read(manifest["documents"][0]["file"]).decode("utf-8") == "第一份音频内容"
+        assert members == {"manifest.json", manifest["documents"][0]["file"]}
+
+    assert exported["document_count"] == 1
+    assert exported["table_count"] == 0
+
+
+@pytest.mark.parametrize(
+    "document_ids",
+    ([1, 1], [0], [-1], [True], ["1"]),
+)
+def test_archive_export_rejects_duplicate_or_invalid_selected_ids(tmp_path, document_ids):
+    source = tmp_path / "source.md"
+    source.write_text("资料内容", encoding="utf-8")
+    collection = Collection(tmp_path / "collection.sqlite3")
+    collection.add_document(
+        str(source.resolve()), "示例资料", "md", [("资料内容", "")]
+    )
+    archive = tmp_path / "selected.zip"
+
+    with pytest.raises(ValueError):
+        export_collection_archive(collection, archive, document_ids)
+
+    assert not archive.exists()
+
+
+def test_archive_export_rejects_document_ids_from_another_collection(tmp_path):
+    database = tmp_path / "collection.sqlite3"
+    collection = Collection(database)
+    collection.create_collection("other")
+    other_collection = Collection(database, "other")
+    source = tmp_path / "other.md"
+    source.write_text("其他知识库资料", encoding="utf-8")
+    other_collection.add_document(
+        str(source.resolve()), "其他知识库资料", "md", [("其他知识库资料", "")]
+    )
+    other_id = other_collection.document_record(source)["id"]
+    archive = tmp_path / "selected.zip"
+
+    with pytest.raises(ValueError, match="不属于此知识库"):
+        export_collection_archive(collection, archive, [other_id])
 
     assert not archive.exists()

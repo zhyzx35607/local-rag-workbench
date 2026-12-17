@@ -127,6 +127,10 @@ class BatchDocumentTagsRequest(DocumentTagsRequest):
     document_ids: list[StrictInt]
 
 
+class SelectedArchiveExportRequest(BaseModel):
+    document_ids: list[StrictInt] = Field(min_length=1)
+
+
 class SelectionAskTurn(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     answer: str = Field(min_length=1, max_length=20000)
@@ -676,6 +680,31 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             background=BackgroundTask(archive_path.unlink, missing_ok=True),
         )
 
+    @app.post("/api/collections/{name}/archive/selected")
+    async def export_selected_knowledge_archive(
+        name: str, request: SelectedArchiveExportRequest
+    ) -> FileResponse:
+        from rag_workbench.knowledge_archive_export import export_collection_archive
+
+        selected = get_collection(name)
+        database_file.parent.mkdir(parents=True, exist_ok=True)
+        archive_path = database_file.parent / f".knowledge-archive-export-{uuid4().hex}.zip"
+        try:
+            await run_in_threadpool(
+                export_collection_archive, selected, archive_path, request.document_ids
+            )
+        except (OSError, ValueError, RuntimeError) as error:
+            archive_path.unlink(missing_ok=True)
+            raise HTTPException(status_code=400, detail=f"无法导出资料档案：{error}") from error
+        safe_name = "".join(character if character.isalnum() or character in "-_" else "_" for character in name)
+        safe_name = safe_name.strip("._-") or "collection"
+        return FileResponse(
+            archive_path,
+            media_type="application/zip",
+            filename=f"资料档案-{safe_name}-选中项.zip",
+            background=BackgroundTask(archive_path.unlink, missing_ok=True),
+        )
+
     @app.post("/api/collections/{name}/archive")
     async def import_knowledge_archive(name: str, request: Request) -> dict[str, object]:
         from rag_workbench.audio_ingest import (
@@ -692,6 +721,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         destination = knowledge_archive_directory(name) / uuid4().hex
         completed = False
         try:
+            selected.pin_collection_identity()
             total_bytes = 0
             with uploaded_archive.open("wb") as output:
                 async for chunk in request.stream():
@@ -704,6 +734,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 archive = import_collection_archive(uploaded_archive, destination)
                 indexed_paths: list[Path] = []
                 indexed_table_ids: list[str] = []
+                restored_documents: list[dict[str, str]] = []
                 try:
                     for document in archive["documents"]:
                         path = Path(str(document["path"]))
@@ -756,6 +787,16 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                             modified_at=str(document.get("modified_at") or ""),
                             metadata=metadata,
                         )
+                        restored_documents.append({
+                            "title": str(document["title"]),
+                            "filename": str(document["filename"]),
+                            "source_path": str(
+                                document.get("source_path") or metadata.get("source_path") or ""
+                            ),
+                            "source_url": str(
+                                document.get("source_url") or metadata.get("source_url") or ""
+                            ),
+                        })
                     for table in archive.get("tables", []):
                         path = Path(str(table["path"]))
                         archived_metadata = dict(table.get("metadata") or {})
@@ -802,6 +843,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     "source_collection": archive["collection"],
                     "document_count": archive["document_count"],
                     "table_count": archive["table_count"],
+                    "documents": restored_documents,
                 }
 
             result = await run_in_threadpool(import_and_index)

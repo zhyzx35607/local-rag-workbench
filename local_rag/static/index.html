@@ -726,6 +726,22 @@
           <p id="offline-bundle-feedback" class="offline-bundle-feedback" role="status" aria-live="polite"></p>
           <div id="offline-bundle-preview" class="offline-bundle-preview" hidden></div>
         </section>
+        <section class="offline-bundle-tools" aria-labelledby="source-collection-transfer-title">
+          <div class="offline-bundle-copy">
+            <h3 id="source-collection-transfer-title">所选资料传输（ZIP）</h3>
+            <p>勾选下方资料后，可导出所选原文件及来源信息；ZIP 档案可导入到当前知识库空间。</p>
+            <p>已选 <strong id="source-collection-selection-count">0</strong> 份资料 · 导入目标 <strong id="source-collection-transfer-target">正在加载…</strong></p>
+          </div>
+          <div class="offline-bundle-actions">
+            <button id="source-collection-export-button" class="button button-green" type="button" disabled>导出所选资料</button>
+            <button id="source-collection-select-button" class="button button-outline" type="button">选择 ZIP 档案</button>
+            <label class="visually-hidden" for="source-collection-transfer-file">资料集 ZIP 档案</label>
+            <input id="source-collection-transfer-file" type="file" accept=".zip,application/zip" hidden>
+            <button id="source-collection-import-button" class="button button-outline" type="button" disabled>导入到当前空间</button>
+          </div>
+          <p id="source-collection-transfer-feedback" class="offline-bundle-feedback" role="status" aria-live="polite"></p>
+          <div id="source-collection-transfer-documents" class="offline-bundle-preview" hidden></div>
+        </section>
         <section class="offline-bundle-tools" aria-labelledby="knowledge-archive-title">
           <div class="offline-bundle-copy">
             <h3 id="knowledge-archive-title">资料档案（ZIP）</h3>
