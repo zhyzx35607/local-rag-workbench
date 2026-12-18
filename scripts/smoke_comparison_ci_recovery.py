@@ -163,13 +163,24 @@ def compare_response(response, action: str) -> None:
         raise RuntimeError(f"{action} failed (HTTP {response.status}): {body[:1000]}")
 
 
+def close_browser_session(context, browser) -> None:
+    if context is not None:
+        try:
+            context.close()
+        finally:
+            if browser is not None:
+                browser.close()
+    elif browser is not None:
+        browser.close()
+
+
 def run_browser_flow(work: Path, base_url: str, state: dict) -> dict:
     from playwright.sync_api import sync_playwright
 
-    browser = None
-    context = None
-    try:
-        with sync_playwright() as playwright:
+    with sync_playwright() as playwright:
+        browser = None
+        context = None
+        try:
             browser = playwright.chromium.launch(headless=True)
             context = browser.new_context(accept_downloads=True)
 
@@ -319,11 +330,8 @@ def run_browser_flow(work: Path, base_url: str, state: dict) -> dict:
             if not csv_bytes or csv_bytes != csv_api:
                 raise RuntimeError("Browser CSV download differs from its export API response")
             return detail
-    finally:
-        if context is not None:
-            context.close()
-        if browser is not None:
-            browser.close()
+        finally:
+            close_browser_session(context, browser)
 
 
 def main() -> int:
