@@ -82,10 +82,14 @@ def _sources(session: Mapping[str, Any], base_url: str) -> list[dict[str, Any]]:
     ):
         raise ValueError("回答的原文出处必须是列表。")
     sources = [dict(source) for source in raw_sources]
+    citation_numbers = set()
     for index, source in enumerate(sources, start=1):
         number = source.get("citation_number", index)
         if isinstance(number, bool) or not isinstance(number, int) or number < 1:
             raise ValueError("引用编号无效，请重新提问后分享。")
+        if number in citation_numbers:
+            raise ValueError("引用编号重复，请重新提问后分享。")
+        citation_numbers.add(number)
         for field in ("url", "page_url"):
             if field in source:
                 source[field] = _safe_url(source[field], base_url)
@@ -202,6 +206,12 @@ def render_share_html(
         if page:
             location = f"{location} · 第 {page} 页" if location else f"第 {page} 页"
         excerpt = html.escape(str(source.get("content") or source.get("excerpt") or ""))
+        availability_status = str(source.get("availability_status") or "")
+        status_html = (
+            f'<p class="source-status">{html.escape(availability_status)}</p>'
+            if availability_status
+            else ""
+        )
         links = []
         for field, label in (("url", "打开原文"), ("page_url", "打开原始页面")):
             url = source.get(field)
@@ -212,7 +222,7 @@ def render_share_html(
                 )
         source_cards.append(
             f'<article class="source" id="source-{number}"><h3>[{number}] {title}</h3>'
-            f'<p class="location">{html.escape(location)}</p>'
+            f'<p class="location">{html.escape(location)}</p>{status_html}'
             f'<div class="source-links">{"".join(links)}</div>'
             f'<blockquote class="excerpt">{excerpt}</blockquote></article>'
         )

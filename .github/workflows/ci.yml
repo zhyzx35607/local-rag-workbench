@@ -151,3 +151,12 @@ jobs:
         run: uv run --no-sync batch-answers --help
       - name: 验收带引用的回答分享页
         run: uv run --no-sync python scripts/smoke_answer_share.py
+      - name: 验收分享回答中的过期引用恢复提示
+        run: uv run --no-sync python scripts/smoke_shared_answer_citations.py
+      - name: 保存分享回答过期引用验收产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shared-answer-citations
+          path: .tmp/shared-answer-citations-*/
+          if-no-files-found: warn

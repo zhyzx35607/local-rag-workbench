@@ -13,7 +13,7 @@ import zipfile
 from io import BytesIO
 from pathlib import Path
 from pathlib import PurePosixPath
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 from uuid import uuid4
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
@@ -70,6 +70,18 @@ def _catalog_summary(document: dict[str, object]) -> str:
     if len(summary) > 800:
         return summary[:800].rstrip() + "…"
     return summary
+
+
+def _url_with_query_parameters(url: str, parameters: dict[str, str]) -> str:
+    parts = urlsplit(url)
+    replaced = set(parameters)
+    query = [
+        (key, value)
+        for key, value in parse_qsl(parts.query, keep_blank_values=True)
+        if key not in replaced
+    ]
+    query.extend(parameters.items())
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
 
 
 class ImportRequest(BaseModel):
@@ -2310,8 +2322,25 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             verified_source["content_sha256"] = current_hash
             if not str(verified_source["url"]).partition("?")[2]:
                 verified_source["url"] = f"{verified_source['url']}?collection={quote(payload.collection)}"
+            selected_excerpt = source.get("selected_excerpt")
+            selected_start = None
+            if (
+                isinstance(selected_excerpt, str)
+                and selected_excerpt
+                and selected_excerpt in passage.content
+            ):
+                verified_source["selected_excerpt"] = selected_excerpt
+                selected_start = passage.content.find(selected_excerpt)
             if for_share:
-                verified_source["url"] = f"{verified_source['url']}&content_sha256={current_hash}"
+                query = {"content_sha256": current_hash}
+                if selected_start is not None:
+                    query.update({
+                        "selection_start": str(selected_start),
+                        "selection_end": str(selected_start + len(selected_excerpt)),
+                    })
+                verified_source["url"] = _url_with_query_parameters(
+                    str(verified_source["url"]), query
+                )
             sources.append(verified_source)
         return selected, {
             "question": payload.question,
@@ -2408,7 +2437,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         selected: Collection,
         session: dict[str, object],
         source_fields: tuple[str, ...] = (
-            "id", "citation_number", "title", "location", "excerpt", "page", "region"
+            "id", "citation_number", "title", "location", "excerpt", "page", "region",
+            "selected_excerpt",
         ),
     ) -> dict[str, object] | None:
         from rag_workbench.answer_share import list_shares
@@ -2484,7 +2514,47 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         share = get_share(collection, token)
         if share is None:
             raise HTTPException(status_code=404, detail="分享页面不存在或已撤销。")
-        session = {key: share[key] for key in ("question", "collection", "answer", "mode", "sources")}
+        selected = get_collection(str(share["collection"]))
+        sources = []
+        for index, stored_source in enumerate(share["sources"], start=1):
+            source = dict(stored_source)
+            passage_id = source.get("id")
+            citation_number = source.get("citation_number", index)
+            passage = (
+                selected.passage(passage_id)
+                if isinstance(passage_id, int) and not isinstance(passage_id, bool)
+                else None
+            )
+            snapshot_hash = source.get("content_sha256")
+            current_hash = (
+                hashlib.sha256(passage.content.encode("utf-8")).hexdigest()
+                if passage is not None
+                else None
+            )
+            if passage is None:
+                source["url"] = ""
+                source["page_url"] = ""
+                source["availability_status"] = "原文已删除或已失效，以下保留分享时的快照。"
+            elif not isinstance(snapshot_hash, str) or current_hash != snapshot_hash:
+                source["url"] = ""
+                source["page_url"] = ""
+                source["availability_status"] = "原文已更新，以下保留分享时的快照。"
+            else:
+                source_url = str(source.get("url") or "")
+                if source_url and isinstance(citation_number, int) and not isinstance(citation_number, bool):
+                    source["url"] = _url_with_query_parameters(
+                        source_url,
+                        {
+                            "share_token": token,
+                            "source_number": str(citation_number),
+                        },
+                    )
+            sources.append(source)
+        session = {
+            key: share[key]
+            for key in ("question", "collection", "answer", "mode")
+        }
+        session["sources"] = sources
         try:
             return render_share_html(session)
         except ValueError as error:
@@ -3315,10 +3385,71 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         content_sha256: str | None = None,
         selection_start: int | None = None,
         selection_end: int | None = None,
+        share_token: str | None = Query(default=None, min_length=1, max_length=128),
+        source_number: int | None = Query(default=None, ge=1),
     ) -> HTMLResponse:
-        passage = get_collection(name).passage(passage_id)
+        selected = get_collection(name)
+
+        def share_return_target() -> str | None:
+            if not share_token or source_number is None or not content_sha256:
+                return None
+            from rag_workbench.answer_share import get_share
+
+            share = get_share(selected, share_token)
+            if share is None or share.get("collection") != selected.collection_name:
+                return None
+            matching_source = next(
+                (
+                    source
+                    for index, source in enumerate(share["sources"], start=1)
+                    if source.get("citation_number", index) == source_number
+                    and source.get("id") == passage_id
+                ),
+                None,
+            )
+            if (
+                matching_source is None
+                or matching_source.get("content_sha256") != content_sha256
+            ):
+                return None
+            excerpt = matching_source.get("selected_excerpt")
+            snapshot = matching_source.get("excerpt")
+            expected_selection = None
+            if isinstance(excerpt, str) and excerpt and isinstance(snapshot, str):
+                start = snapshot.find(excerpt)
+                if start >= 0:
+                    expected_selection = (start, start + len(excerpt))
+            has_selection_start = selection_start is not None
+            has_selection_end = selection_end is not None
+            if has_selection_start != has_selection_end:
+                return None
+            actual_selection = (
+                (selection_start, selection_end)
+                if has_selection_start and has_selection_end
+                else None
+            )
+            if actual_selection != expected_selection:
+                return None
+            return f"/s/{quote(share_token, safe='')}#source-{source_number}"
+
+        return_target = share_return_target()
+
+        def status_page(title: str, message: str, status_code: int) -> HTMLResponse:
+            return_link = (
+                f'<p><a href="{html.escape(return_target, quote=True)}">返回分享回答</a></p>'
+                if return_target
+                else ""
+            )
+            return HTMLResponse(
+                '<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
+                f"<title>{html.escape(title)}</title><h1>{html.escape(title)}</h1>"
+                f"<p>{html.escape(message)}</p>{return_link}</html>",
+                status_code=status_code,
+            )
+
+        passage = selected.passage(passage_id)
         if passage is None:
-            raise HTTPException(status_code=404, detail="找不到原文片段")
+            return status_page("找不到原文片段", "该原文片段已删除或无法访问。", 404)
         if (selection_start is not None and selection_start < 0) or (
             selection_end is not None and selection_end < 0
         ):
@@ -3326,11 +3457,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         if content_sha256 is not None and content_sha256 != hashlib.sha256(
             passage.content.encode("utf-8")
         ).hexdigest():
-            return HTMLResponse(
-                '<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
-                '<title>原文已更新</title><h1>原文已更新</h1>'
-                '<p>请返回分享页查看生成时的引用快照。</p></html>',
-                status_code=410,
+            return status_page(
+                "原文已更新",
+                "请返回分享页查看生成时的引用快照。",
+                410,
             )
         title = html.escape(passage.title)
         location = html.escape(passage.location)
@@ -3478,12 +3608,18 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         annotation_context = json.dumps(
             {"collection": passage.collection, "passageId": passage.id}, ensure_ascii=False
         ).replace("<", "\\u003c")
+        share_return_link = (
+            f'<p><a href="{html.escape(return_target, quote=True)}">返回分享回答</a></p>'
+            if return_target
+            else ""
+        )
         return HTMLResponse(
             "<!doctype html><html lang='zh-CN'><meta charset='utf-8'>"
             "<meta name='viewport' content='width=device-width,initial-scale=1'>"
             f"<title>{title} · 原文依据</title><link rel='stylesheet' href='/static/styles.css'>"
             "<body class='source-page-body'><main class='source-page-workspace'>"
-            f"<p><a href='/?collection={quote(passage.collection, safe='')}'>← 返回资料工作台</a></p><h1>{title}</h1>"
+            f"<p><a href='/?collection={quote(passage.collection, safe='')}'>← 返回资料工作台</a></p>"
+            f"{share_return_link}<h1>{title}</h1>"
             f"<p>知识库空间：{html.escape(passage.collection)}</p>"
             f"{provenance_view}"
             f"<small class='source-location'>{location}</small>{original_note_link}{document_tags_editor}"
