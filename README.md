@@ -362,6 +362,12 @@ uv run rag-workbench serve
 
 `examples/comparison_matrices/` 中的三份原创产品方案都给出价格与部署方式，均没有提供服务期限；其中出现的“每年”只描述价格计费周期，不能推断为合同或服务期限。运行 `uv run python scripts/smoke_comparison_matrices.py` 可通过真实浏览器工作台导入样例、生成比较表、核对引用跳转、编辑并重新打开单元格，再下载并检查 Markdown 与 CSV。冒烟脚本会逐字节比对浏览器下载与导出 API 响应，并检查真实响应头中的附件文件名。该流程使用当前配置的模型；若尚无可用模型，可用 `uv run python scripts/smoke_comparison_matrices.py --retrieval-only` 单独验证检索、保存、出处和导出，但此模式不验收模型生成。浏览器验收记录见 [`examples/comparison_matrices/冒烟记录.md`](examples/comparison_matrices/冒烟记录.md)。
 
+CI 还运行 `uv run --no-sync python scripts/smoke_comparison_ci_recovery.py`，使用两份隔离的临时资料和独立数据库，通过真实浏览器验收导入、比较表显示、两份资料的来源定位，以及 Markdown／CSV 下载内容与比较表及导出 API 的一致性。在已安装项目依赖的 Python 环境中，也可直接执行 `python3 scripts/smoke_comparison_ci_recovery.py`。验收诊断、完整异常堆栈、服务日志、下载文件和网页截图保留在脚本输出的临时目录中，CI 会上传这些产物。
+
+本次恢复对应的失败运行为 `50192050427`，`head_sha` 为 `31972c2cc7672a2c841dfcb0e948c082015ee093`。公开 job 页面显示第 17 步 `uv run --no-sync python scripts/smoke_comparison_ci_recovery.py` 以退出码 1 失败。本次访问未取得官方步骤日志，日志地址返回 404，匿名 Actions API 返回请求限额错误，官方失败根因仍待日志确认。[查看失败运行](https://github.com/zhyzx35607/local-rag-workbench/actions/runs/50192050427)
+
+在 Python 3.11 隔离环境中原样运行该失败提交的冒烟脚本，本地退出码为 1，异常为 `Event loop is closed! Is Playwright already stopped?`。当次导入、比较、来源和导出请求均已成功，异常发生在 `sync_playwright()` 退出后关闭浏览器上下文的清理阶段。恢复分支已调整清理顺序，并保留对应回归测试。此前本地冒烟中的 `ModuleNotFoundError: No module named 'pypdf'` 则发生在依赖安装不完整的启动尝试中，可由该次 `serve.log` 和 `diagnostics.json` 核对。
+
 如果只需不保存编辑的一次性对照结果，可使用下方的 `compare-sources` 命令行功能。
 
 命令行 `compare-sources` 仍适合一次性生成不需保存编辑的对照结果。先导入资料并查看编号：
