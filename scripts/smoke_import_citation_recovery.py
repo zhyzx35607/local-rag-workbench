@@ -163,7 +163,7 @@ def verify_answer(
     document_id: int,
     all_document_ids: set[int],
     source_path: Path,
-) -> str:
+) -> int:
     result = request_json(
         base_url,
         "/api/ask",
@@ -215,7 +215,7 @@ def verify_answer(
         or title not in source_page
     ):
         raise RuntimeError(f"{title} 引用原文页面与导入资料不匹配：{source_page}")
-    return answer
+    return passage_id
 
 
 def verify_http_workflow(
@@ -223,7 +223,7 @@ def verify_http_workflow(
     work: Path,
     source_paths: dict[str, Path],
     document_ids: dict[str, int],
-) -> list[tuple[str, str]]:
+) -> list[tuple[str, int]]:
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -266,9 +266,9 @@ def verify_http_workflow(
                 )
 
             all_document_ids = set(document_ids.values())
-            answers = []
+            verified_sources = []
             for title, document in DOCUMENTS.items():
-                answer = verify_answer(
+                passage_id = verify_answer(
                     base_url,
                     title,
                     document,
@@ -276,8 +276,8 @@ def verify_http_workflow(
                     all_document_ids,
                     source_paths[title],
                 )
-                answers.append((title, answer))
-            return answers
+                verified_sources.append((title, passage_id))
+            return verified_sources
         finally:
             if server.poll() is None:
                 server.terminate()
@@ -316,11 +316,16 @@ def main() -> int:
         document_ids = verify_persistence(
             environment, work / "collection.sqlite3", source_paths
         )
-        answers = verify_http_workflow(environment, work, source_paths, document_ids)
-        for title, answer in answers:
-            print(f"摘录式回答（extractive）[{title}]：{answer}")
+        verified_sources = verify_http_workflow(environment, work, source_paths, document_ids)
+        print("通过：正式 CLI 分别导入 2 份不同中文资料，单次新增 1 份且无错误。")
+        print("通过：SQLite 持久化及独立 CLI 重载一致，2 个资料 ID 互不相同。")
+        for index, (title, passage_id) in enumerate(verified_sources, start=1):
+            print(
+                f"通过：资料{index} document_id={document_ids[title]}，source_id={passage_id}；"
+                "mode=extractive，检索范围、引用归属、逐字摘录和原文页面一致。"
+            )
 
-    print("通过：两份资料经真实 CLI 导入后，SQLite 记录、HTTP 检索引用及原文回看均匹配；临时数据和服务已清理。")
+    print("通过：临时资料库、资料正文与本地服务已清理。")
     return 0
 
 

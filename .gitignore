@@ -6,6 +6,9 @@ __pycache__/
 /.tasktmp/
 /.smoke-comparison-matrices-*/
 /.scanned-pdf-acceptance-*/
+/.smoke-source-compare-*/
+/library-catalog-*/
+/study-cards-smoke-*/
 .tmp-playwright/
 dist/
 build/
