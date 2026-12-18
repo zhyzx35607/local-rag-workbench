@@ -139,6 +139,8 @@ jobs:
         run: uv run --no-sync python scripts/smoke_folder_import.py
       - name: 验收单文件失败后的批量导入恢复和新资料问答
         run: uv run --no-sync python scripts/smoke_current_pytest_recovery.py
+      - name: 验收真实 CLI 导入、问答引用和原文回看
+        run: uv run --no-sync python scripts/smoke_current_head_ci_recovery.py
       - name: 验收资料目录同步和问答更新
         run: uv run --no-sync python scripts/smoke_directory_sync.py
       - name: 检查已安装命令
