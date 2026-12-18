@@ -143,6 +143,8 @@ jobs:
         run: uv run --no-sync python scripts/smoke_current_head_ci_recovery.py
       - name: 验收两份中文资料持久化、独立标识和引用原文
         run: uv run --no-sync python scripts/smoke_import_citation_recovery.py
+      - name: 验收当前 CI 真实导入、问答引用和原文回看
+        run: uv run --no-sync python scripts/smoke_import_citation_ci_recovery.py
       - name: 验收资料目录同步和问答更新
         run: uv run --no-sync python scripts/smoke_directory_sync.py
       - name: 检查已安装命令

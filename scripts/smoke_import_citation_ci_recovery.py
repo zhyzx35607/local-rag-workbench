@@ -60,7 +60,10 @@ def run_json_cli(environment: dict[str, str], *arguments: str) -> dict[str, obje
 
 
 def request_json(
-    base_url: str, route: str, payload: dict[str, object] | None = None
+    base_url: str,
+    route: str,
+    payload: dict[str, object] | None = None,
+    timeout: float = 30,
 ) -> dict[str, object]:
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload else None
     request = Request(
@@ -69,7 +72,7 @@ def request_json(
         headers={"Content-Type": "application/json"},
         method="POST" if data else "GET",
     )
-    with urlopen(request, timeout=30) as response:
+    with urlopen(request, timeout=timeout) as response:
         result = json.load(response)
     if not isinstance(result, dict):
         raise RuntimeError(f"{route} 未返回 JSON 对象：{result!r}")
@@ -126,7 +129,7 @@ def verify_http_workflow(
                         f"{log_path.read_text(encoding='utf-8')}"
                     )
                 try:
-                    status = request_json(base_url, "/api/status")
+                    status = request_json(base_url, "/api/status", timeout=2)
                     break
                 except (HTTPError, URLError, OSError, TimeoutError):
                     time.sleep(0.1)
@@ -146,11 +149,19 @@ def verify_http_workflow(
             )
             answer_text = answer.get("answer")
             sources = answer.get("sources")
+            scope = answer.get("source_scope")
             if (
                 answer.get("mode") != "extractive"
                 or not isinstance(answer_text, str)
                 or "17 天" not in answer_text
                 or "3 个工作日" not in answer_text
+                or not isinstance(scope, dict)
+                or scope.get("mode") != "all"
+                or scope.get("document_count") != 1
+                or not isinstance(scope.get("documents"), list)
+                or len(scope["documents"]) != 1
+                or not isinstance(scope["documents"][0], dict)
+                or scope["documents"][0].get("title") != TITLE
                 or not isinstance(sources, list)
                 or len(sources) != 1
                 or not isinstance(sources[0], dict)
@@ -164,6 +175,9 @@ def verify_http_workflow(
                 or passage_id <= 0
                 or type(source.get("document_id")) is not int
                 or source.get("document_id", 0) <= 0
+                or scope["documents"][0].get("id") != source.get("document_id")
+                or scope.get("matched_document_ids") != [source.get("document_id")]
+                or scope.get("result_count") != 1
                 or source.get("title") != TITLE
                 or source.get("file") != str(source_path.resolve())
                 or source.get("collection") != "default"
@@ -184,6 +198,7 @@ def verify_http_workflow(
                 or "text/html" not in content_type
                 or TITLE not in page
                 or TEXT not in page
+                or f"data-passage-id='{passage_id}'" not in page
             ):
                 raise RuntimeError("引用原文页未返回本次资料的标题和完整原文")
         except HTTPError as error:
