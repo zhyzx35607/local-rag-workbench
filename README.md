@@ -1077,7 +1077,15 @@ uv run --no-sync python scripts/smoke_import_citation_recovery.py
 
 脚本在系统临时目录生成两份不同的合成中文资料，分别调用正式 CLI 的 `import` 入口；随后核对 SQLite 正文持久化、互不相同的资料 ID，以及独立 CLI 进程的 `documents` 重载结果。再通过正式 `serve` 入口启动本地服务，逐份调用 `/api/ask`，核对检索范围、引用资料 ID、文件路径、资料集、逐字摘录和 `/source/{id}` 原文页面。
 
-这是仓库本地 `extractive` 摘录式回放：脚本清除子进程的模型环境变量，不调用外部模型，也不以生成质量代替引用断言。成功输出只含校验状态和临时资料/片段 ID，不打印问题、正文或绝对路径；退出时停止服务并自动删除临时数据库、正文与日志，不修改默认资料库。失败时异常仍保留合成资料的诊断信息。实际脱敏成功输出、前序修复提交对应关系和工作流复核记录见[资料导入与引用恢复复核](docs/验收/资料导入与引用恢复复核-20261218.md)。
+这是仓库本地 `extractive` 摘录式回放：脚本清除子进程的模型环境变量，不调用外部模型，也不以生成质量代替引用断言。成功输出只含校验状态和临时资料/片段 ID，不打印问题、正文或绝对路径；退出时停止服务并自动删除临时数据库、正文与日志，不修改默认资料库。失败时异常仍保留合成资料的诊断信息。
+
+若只需最小真实 CLI + HTTP 引用复验，可在仓库根目录运行：
+
+```sh
+uv run --no-sync python scripts/smoke_import_citation_ci_recovery.py
+```
+
+该脚本使用临时数据库和合成资料，不调用外部模型，结束后自动清理；本地结果不代表根因已确认或远端 CI 已通过。
 
 ### 当前 HEAD 的 CI 恢复验证
 
@@ -1093,6 +1101,7 @@ uv run --no-sync python scripts/smoke_import_citation_recovery.py
   uv sync --python 3.11 --dev --extra ocr --extra audio --locked
   uv run --no-sync python scripts/smoke_current_head_ci_recovery.py
   uv run --no-sync python scripts/smoke_import_citation_recovery.py
+  uv run --no-sync python scripts/smoke_import_citation_ci_recovery.py
   uv run --no-sync pytest -q
 )
 ```
