@@ -2427,8 +2427,25 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def answer_share_response(share: dict[str, object], http_request: Request) -> dict[str, object]:
         token = str(share["token"])
         base_url = str(http_request.base_url).rstrip("/")
+        sources = []
+        raw_sources = share.get("sources", [])
+        if isinstance(raw_sources, list):
+            for index, stored_source in enumerate(raw_sources, start=1):
+                source = dict(stored_source)
+                citation_number = source.get("citation_number", index)
+                source_url = str(source.get("url") or "")
+                if source_url and isinstance(citation_number, int) and not isinstance(citation_number, bool):
+                    source["url"] = _url_with_query_parameters(
+                        source_url,
+                        {
+                            "share_token": token,
+                            "source_number": str(citation_number),
+                        },
+                    )
+                sources.append(source)
+        response = {**share, "sources": sources}
         return {
-            **share,
+            **response,
             "url": f"{base_url}/s/{quote(token, safe='')}",
             "download_url": f"{base_url}/s/{quote(token, safe='')}/download",
         }
