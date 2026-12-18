@@ -70,6 +70,7 @@ uv run rag-workbench serve --demo
 ```sh
 uv sync --dev
 uv run python scripts/smoke_current_head_ci_recovery.py
+uv run --no-sync python scripts/smoke_import_citation_recovery.py
 uv run pytest -q
 ```
 
@@ -1066,28 +1067,37 @@ uv run python scripts/smoke_current_pytest_recovery.py
 
 脚本使用临时资料和独立数据库，不会修改默认知识库。它检查 2 个文件成功导入、1 个空文件失败，且成功资料仍可立即被问答检索并返回正确来源；是否通过以本次实际输出为准。
 
+### 两份中文资料的持久化与引用核查
+
+完成快速开始中的 `uv sync --dev` 后，在仓库根目录运行：
+
+```sh
+uv run --no-sync python scripts/smoke_import_citation_recovery.py
+```
+
+脚本在系统临时目录生成两份不同的合成中文资料，分别调用正式 CLI 的 `import` 入口；随后核对 SQLite 正文持久化、互不相同的资料 ID，以及独立 CLI 进程的 `documents` 重载结果。再通过正式 `serve` 入口启动本地服务，逐份调用 `/api/ask`，核对检索范围、引用资料 ID、文件路径、资料集、逐字摘录和 `/source/{id}` 原文页面。
+
+这是仓库本地 `extractive` 摘录式回放：脚本清除子进程的模型环境变量，不调用外部模型，也不以生成质量代替引用断言。成功输出只含校验状态和临时资料/片段 ID，不打印问题、正文或绝对路径；退出时停止服务并自动删除临时数据库、正文与日志，不修改默认资料库。失败时异常仍保留合成资料的诊断信息。实际脱敏成功输出、前序修复提交对应关系和工作流复核记录见[资料导入与引用恢复复核](docs/验收/资料导入与引用恢复复核-20261218.md)。
+
 ### 当前 HEAD 的 CI 恢复验证
 
-在 macOS / Linux 的仓库根目录执行以下命令。`uv --no-config lock --refresh` 会使用官方 PyPI 重新解析依赖并更新仓库中的 `uv.lock`，不要直接替换锁文件中的下载地址。先清除额外索引环境变量并忽略本地 uv 配置，防止旧清华镜像索引再次混入；虚拟环境与缓存均放在 `$TMPDIR` 下的独立临时目录，不复用仓库 `.venv` 或已有缓存。
+在 macOS / Linux 的仓库根目录执行以下命令。沿用已提交的 `uv.lock`，不要为了验收刷新锁文件或直接替换其中的下载地址；`--locked` 会在依赖声明与锁文件不一致时停止。虚拟环境与缓存均放在 `$TMPDIR` 下的独立临时目录，不复用仓库 `.venv` 或已有缓存。
 
 ```sh
 (
   set -eu
   workdir=$(mktemp -d "${TMPDIR:-/tmp}/local-rag-ci-recovery.XXXXXX")
   trap 'rm -rf "$workdir"' EXIT
-  unset UV_INDEX UV_EXTRA_INDEX_URL UV_DEFAULT_INDEX UV_FIND_LINKS
-  export UV_INDEX_URL=https://pypi.org/simple
   export UV_PROJECT_ENVIRONMENT="$workdir/venv"
   export UV_CACHE_DIR="$workdir/uv-cache"
-  uv --no-config lock --refresh
-  uv --no-config sync --python 3.11 --dev --extra ocr --extra audio --frozen
-  export PATH="$UV_PROJECT_ENVIRONMENT/bin:$PATH"
-  python scripts/smoke_current_head_ci_recovery.py
-  pytest -q
+  uv sync --python 3.11 --dev --extra ocr --extra audio --locked
+  uv run --no-sync python scripts/smoke_current_head_ci_recovery.py
+  uv run --no-sync python scripts/smoke_import_citation_recovery.py
+  uv run --no-sync pytest -q
 )
 ```
 
-Python 3.11 与 CI 配置一致；`--frozen` 确保安装使用刚生成的锁文件。冒烟脚本用于检查真实资料导入、问答结果与引用原文回看，随后运行完整测试；具体结果以本次脚本和 pytest 输出为准。本地验证不代表远端 CI 已通过，仍需查看对应提交的 GitHub Actions 结果。
+Python 3.11 与 CI 配置一致；该片段只检查导入、问答引用和完整 pytest，不替代 `.github/workflows/ci.yml` 中的构建、wheel 安装、Ruff、密钥检查及全部浏览器、OCR、音频冒烟。首次执行完整工作流还需按 YAML 安装系统依赖与 Chromium。具体结果以实际输出为准；本地验证不代表远端 CI 已通过，仍需查看对应提交的 GitHub Actions 结果。
 
 ### 普通连续追问的浏览器冒烟
 

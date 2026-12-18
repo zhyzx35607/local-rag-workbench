@@ -123,6 +123,20 @@ def test_web_folder_import_answers_and_single_file_import_still_works(tmp_path, 
         answer.raise_for_status()
         assert "RF-2084" in answer.json()["answer"]
         assert answer.json()["mode"] == "extractive"
+        citation = answer.json()["sources"][0]
+        documents_response = client.get("/api/documents", params={"collection": collection})
+        documents_response.raise_for_status()
+        emergency_document = next(
+            document
+            for document in documents_response.json()["documents"]
+            if document["title"] == "应急.pdf"
+        )
+        assert citation["document_id"] == emergency_document["id"]
+        assert citation["id"] == emergency_document["source_id"]
+        assert citation["excerpt"] == "The emergency contact code is RF-2084."
+        source_page = client.get(citation["url"])
+        assert source_page.status_code == 200
+        assert "The emergency contact code is RF-2084." in source_page.text
 
         uploaded = client.post(
             "/api/folder-import/upload",
