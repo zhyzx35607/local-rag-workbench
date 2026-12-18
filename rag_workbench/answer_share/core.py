@@ -90,7 +90,7 @@ def _sources(session: Mapping[str, Any], base_url: str) -> list[dict[str, Any]]:
         if number in citation_numbers:
             raise ValueError("引用编号重复，请重新提问后分享。")
         citation_numbers.add(number)
-        for field in ("url", "page_url"):
+        for field in ("url", "original_url", "precise_url", "page_url"):
             if field in source:
                 source[field] = _safe_url(source[field], base_url)
     return sources
@@ -213,11 +213,14 @@ def render_share_html(
             else ""
         )
         links = []
-        for field, label in (("url", "打开原文"), ("page_url", "打开原始页面")):
-            url = source.get(field)
+        for url, label, class_name in (
+            (source.get("precise_url"), "打开原文（定位引用并可返回回答）", "source-precise-link"),
+            (source.get("original_url") or source.get("url"), "打开原文", "source-link"),
+            (source.get("page_url"), "打开原始页面", "source-link"),
+        ):
             if url:
                 links.append(
-                    f'<a class="source-link" href="{html.escape(url, quote=True)}" '
+                    f'<a class="{class_name}" href="{html.escape(url, quote=True)}" '
                     f'target="_blank" rel="noopener noreferrer">{label}</a>'
                 )
         source_cards.append(
@@ -227,12 +230,21 @@ def render_share_html(
             f'<blockquote class="excerpt">{excerpt}</blockquote></article>'
         )
     answer_html = html.escape(answer)
-    if session.get("mode") != "extractive":
-        answer_html = re.sub(
-            r"\[(\d+)\]",
-            lambda match: citation_links.get(match.group(1), match.group(0)),
-            answer_html,
-        )
+    answer_html = re.sub(
+        r"\[(\d+)\]",
+        lambda match: citation_links.get(match.group(1), match.group(0)),
+        answer_html,
+    )
+    answer_citations = ""
+    if session.get("mode") == "extractive":
+        cited_numbers = set(re.findall(r"\[(\d+)\]", answer))
+        missing_links = [link for number, link in citation_links.items() if number not in cited_numbers]
+        if missing_links:
+            answer_citations = (
+                '<p class="answer-citations" aria-label="回答引用来源">原文依据：'
+                + " ".join(missing_links)
+                + "</p>"
+            )
     question = html.escape(str(session.get("question") or "（未记录问题）"))
     collection = html.escape(str(session.get("collection") or "default"))
     preview_message = '<p class="preview">分享页预览，生成后可获取分享链接。</p>' if preview else ""
@@ -247,7 +259,7 @@ def render_share_html(
         '<button id="print-share" type="button">打印 / 保存 PDF</button>'
         '<button id="save-share" type="button">保存 HTML</button></nav>'
         f'{preview_message}<p class="meta">知识库空间 {collection}</p><h1>{question}</h1>'
-        f'<section id="answer"><h2>回答</h2><div class="answer">{answer_html}</div></section>'
+        f'<section id="answer"><h2>回答</h2><div class="answer">{answer_html}</div>{answer_citations}</section>'
         f'<section id="sources"><h2>引用来源与原文定位</h2>{citations}</section>'
         '<footer>本页面保存生成时的回答与引用快照。原文链接由本地知识库应用提供。</footer>'
         f'</main><script>{_SCRIPT}</script></body></html>\n'

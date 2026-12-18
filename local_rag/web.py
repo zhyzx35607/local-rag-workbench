@@ -2332,6 +2332,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 verified_source["selected_excerpt"] = selected_excerpt
                 selected_start = passage.content.find(selected_excerpt)
             if for_share:
+                verified_source["original_url"] = verified_source["url"]
                 query = {"content_sha256": current_hash}
                 if selected_start is not None:
                     query.update({
@@ -2341,6 +2342,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 verified_source["url"] = _url_with_query_parameters(
                     str(verified_source["url"]), query
                 )
+                verified_source["precise_url"] = verified_source["url"]
             sources.append(verified_source)
         return selected, {
             "question": payload.question,
@@ -2550,16 +2552,20 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             )
             if passage is None:
                 source["url"] = ""
+                source["original_url"] = ""
+                source["precise_url"] = ""
                 source["page_url"] = ""
                 source["availability_status"] = "原文已删除或已失效，以下保留分享时的快照。"
             elif not isinstance(snapshot_hash, str) or current_hash != snapshot_hash:
                 source["url"] = ""
+                source["original_url"] = ""
+                source["precise_url"] = ""
                 source["page_url"] = ""
                 source["availability_status"] = "原文已更新，以下保留分享时的快照。"
             else:
                 source_url = str(source.get("url") or "")
                 if source_url and isinstance(citation_number, int) and not isinstance(citation_number, bool):
-                    source["url"] = _url_with_query_parameters(
+                    source["precise_url"] = _url_with_query_parameters(
                         source_url,
                         {
                             "share_token": token,

@@ -162,6 +162,64 @@ def test_share_html_escapes_content_and_preserves_citation_numbers():
     assert page.index("另一份资料") < page.index("&lt;危险来源&gt;")
 
 
+def test_extractive_share_html_links_citations_to_source_cards():
+    page = render_share_html({
+        "question": "退货运费由谁承担？",
+        "answer": "质量问题退货由商家承担退货运费 [1]；未拆封商品可在 30 天内退款 [2]。",
+        "mode": "extractive",
+        "sources": [
+            {"citation_number": 1, "title": "售后规则", "excerpt": "质量问题退货由商家承担退货运费。"},
+            {"citation_number": 2, "title": "退款规则", "excerpt": "未拆封商品购买后 30 天内可以申请退款。"},
+        ],
+    })
+    assert 'href="#source-1">[1]</a>' in page
+    assert 'href="#source-2">[2]</a>' in page
+
+
+@pytest.mark.parametrize("numbers", [(1, 2), (7, 3), ()])
+def test_extractive_share_adds_source_navigation_without_changing_answer(numbers):
+    answer = "质量问题退货由商家承担退货运费。未拆封商品可在 30 天内退款。"
+    page = render_share_html({
+        "answer": answer,
+        "mode": "extractive",
+        "sources": [{"citation_number": number, "title": f"规则 {number}"} for number in numbers],
+    })
+    assert f'<div class="answer">{answer}</div>' in page
+    assert ('aria-label="回答引用来源"' in page) == bool(numbers)
+    for number in numbers:
+        assert f'href="#source-{number}">[{number}]</a>' in page
+
+
+def test_real_extractive_share_preserves_legacy_links_and_adds_precise_navigation(answered_collection):
+    client, _database, payload, _excerpt = answered_collection
+    assert payload["mode"] == "extractive"
+    assert not re.search(r"\[\d+\]", payload["answer"])
+    legacy_url = urljoin(str(client.base_url), payload["sources"][0]["url"])
+    preview = client.post("/api/answer-shares/preview", json=payload)
+    preview.raise_for_status()
+    assert escape(legacy_url, quote=True) in preview.json()["html"]
+    response = client.post("/api/answer-shares", json=payload)
+    response.raise_for_status()
+    share = response.json()["share"]
+    for route in (share["url"], share["download_url"]):
+        page = client.get(route)
+        page.raise_for_status()
+        assert escape(payload["answer"]) in page.text
+        assert 'href="#source-1">[1]</a>' in page.text
+        card = _source_card(page.text, 1)
+        assert f'class="source-link" href="{escape(legacy_url, quote=True)}"' in card
+        assert f'class="source-precise-link" href="{escape(share["sources"][0]["url"], quote=True)}"' in card
+
+
+@pytest.mark.parametrize("field", ["original_url", "precise_url"])
+def test_share_html_rejects_unsafe_navigation_urls(field):
+    page = render_share_html({
+        "answer": "回答",
+        "sources": [{"title": "出处", field: "javascript:alert(1)"}],
+    })
+    assert "javascript:" not in page
+
+
 def test_share_html_rejects_duplicate_citation_numbers():
     with pytest.raises(ValueError, match="引用编号重复"):
         render_share_html({

@@ -158,5 +158,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: shared-answer-citations
-          path: .tmp/shared-answer-citations-*/
+          path: ${{ runner.temp }}/localrag-shared-answer-citations-*/
           if-no-files-found: warn
