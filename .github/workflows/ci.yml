@@ -43,6 +43,8 @@ jobs:
         run: uv run --no-sync python scripts/smoke_glossaries.py
       - name: 验收网页比较表、来源和导出
         run: uv run --no-sync python scripts/smoke_comparison_matrices.py --retrieval-only
+      - name: 验收比较 CI 恢复
+        run: uv run --no-sync python scripts/smoke_comparison_ci_recovery.py
       - name: 验收命令行和浏览器流程
         run: uv run --no-sync python scripts/smoke_workflow.py
       - name: 验收知识库资料档案迁移、检索和来源定位
