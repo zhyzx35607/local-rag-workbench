@@ -204,6 +204,7 @@ let selectedKnowledgeBases = new Set();
 let currentComparisonMatrix = null;
 let currentAnswerForExport = null;
 let pendingAnswerSnapshot = null;
+let answerSourceTargetSequence = 0;
 let chatPins = [];
 let chatPinsRequestVersion = 0;
 let chatPinsCollection = null;
@@ -287,6 +288,70 @@ function node(tag, className, text) {
   if (className) element.className = className;
   if (text !== undefined) element.textContent = text;
   return element;
+}
+
+function normalizeCitationSources(sources) {
+  const items = Array.isArray(sources) ? sources : [];
+  const reserved = new Set();
+  items.forEach((source) => {
+    const number = source?.citation_number;
+    if (Number.isInteger(number) && number > 0) reserved.add(number);
+  });
+  const used = new Set();
+  return items.map((source, index) => {
+    const validNumber = Number.isInteger(source?.citation_number) && source.citation_number > 0;
+    let citationNumber = validNumber && !used.has(source.citation_number) ? source.citation_number : null;
+    if (citationNumber === null) {
+      citationNumber = index + 1;
+      while (reserved.has(citationNumber) || used.has(citationNumber)) citationNumber += 1;
+    }
+    used.add(citationNumber);
+    return { ...source, citation_number: citationNumber };
+  });
+}
+
+function citationTargetIds(sources) {
+  const prefix = `answer-source-target-${++answerSourceTargetSequence}`;
+  return new Map(sources.map((source, index) => [source.citation_number, `${prefix}-${index + 1}`]));
+}
+
+function renderAnswerWithCitations(answer, sources, targets, onCitationClick) {
+  const paragraph = node('p', 'answer-text');
+  const text = String(answer || '没有返回答案。');
+  const sourceByNumber = new Map(sources.map((source) => [source.citation_number, source]));
+  const citationPattern = /\[(\d+)\]/g;
+  let lastIndex = 0;
+  let match;
+  while ((match = citationPattern.exec(text))) {
+    paragraph.append(document.createTextNode(text.slice(lastIndex, match.index)));
+    const citationNumber = Number(match[1]);
+    const source = sourceByNumber.get(citationNumber);
+    const targetId = targets.get(citationNumber);
+    if (!source || !targetId) {
+      paragraph.append(document.createTextNode(match[0]));
+    } else {
+      const title = source.title || source.document || '原文片段';
+      const link = node('a', 'answer-citation-link', match[0]);
+      link.href = `#${targetId}`;
+      link.setAttribute('aria-label', `跳转到引用 [${citationNumber}]：${title}`);
+      link.addEventListener('click', (event) => {
+        event.preventDefault();
+        onCitationClick(targetId);
+      });
+      paragraph.append(link);
+    }
+    lastIndex = citationPattern.lastIndex;
+  }
+  paragraph.append(document.createTextNode(text.slice(lastIndex)));
+  return paragraph;
+}
+
+function focusCitationTarget(targetId) {
+  const target = document.getElementById(targetId);
+  if (!target) return;
+  target.hidden = false;
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  target.focus({ preventScroll: true });
 }
 
 async function request(url, options = {}) {
@@ -856,7 +921,8 @@ function renderKnowledgeBaseComparison(comparison) {
     const card = node('article', 'knowledge-base-answer-card');
     card.dataset.collection = answer.collection;
     card.setAttribute('aria-label', `知识库 ${answer.collection} 的回答`);
-    const sources = answer.sources || [];
+    const sources = normalizeCitationSources(answer.sources);
+    const targets = citationTargetIds(sources);
     const badge = node('span', 'answer-mode', '未找到匹配资料');
     if (sources.length) {
       badge.dataset.mode = answer.mode;
@@ -866,12 +932,17 @@ function renderKnowledgeBaseComparison(comparison) {
     }
     card.append(node('h3', 'knowledge-base-answer-title', answer.collection), badge);
     if (answer.notice) card.append(node('p', 'answer-notice', answer.notice));
-    card.append(node('p', 'answer-text', answer.answer || '没有返回答案。'));
+    card.append(renderAnswerWithCitations(answer.answer, sources, targets, focusCitationTarget));
     if (sources.length) {
       const sourceList = node('div', 'source-list');
-      sourceList.append(...sources.map((source, index) => (
-        makeSourceCard(source, true, index + 1, answer.collection, true, false, true)
-      )));
+      sourceList.append(...sources.map((source) => {
+        const citationNumber = source.citation_number;
+        const sourceCard = makeSourceCard(source, true, citationNumber, answer.collection, true, false, true, true);
+        sourceCard.id = targets.get(citationNumber);
+        sourceCard.tabIndex = -1;
+        sourceCard.setAttribute('aria-label', `引用 [${citationNumber}]：${source.title || source.document || '未命名文档'}`);
+        return sourceCard;
+      }));
       card.append(node('h4', 'sources-heading', `${sources.length} 条原文引用`), sourceList);
     }
     cards.append(card);
@@ -1024,6 +1095,7 @@ function makeSourceCard(source, compact = false, citation = '', collection = cur
   if (showPreview && source.id !== undefined && source.id !== null) {
     const preview = node('button', 'text-button source-preview-button', '查看段落预览');
     preview.type = 'button';
+    preview.setAttribute('aria-label', `查看引用 [${citation || source.citation_number || ''}] 的段落预览：${source.title || source.document || '未命名文档'}`);
     preview.addEventListener('click', () => openSourcePreview(source, collection));
     actions.append(preview);
     hasActions = true;
@@ -3964,8 +4036,13 @@ elements.askForm.addEventListener('submit', async (event) => {
     const selectedText = renderAnswerSelection(answer.selection);
     if (selectedText) content.append(selectedText);
     if (answer.notice) content.append(node('p', 'answer-notice', answer.notice));
-    content.append(node('p', 'answer-text', answer.answer || '没有返回答案。'));
-    const sources = answer.sources || [];
+    const sources = normalizeCitationSources(answer.sources);
+    const targets = citationTargetIds(sources);
+    let clearSourceFilter = () => {};
+    content.append(renderAnswerWithCitations(answer.answer, sources, targets, (targetId) => {
+      clearSourceFilter();
+      focusCitationTarget(targetId);
+    }));
     if (!sources.length) {
       content.append(node('p', 'answer-notice', '未检索到可引用的原文出处；此回答没有文档来源支持。'));
     }
@@ -3974,9 +4051,12 @@ elements.askForm.addEventListener('submit', async (event) => {
       const sourceList = node('div', 'source-list');
       sourceList.id = 'answer-source-filter-results';
       const sourcePackCheckboxes = [];
-      const sourceRows = sources.map((source, index) => {
-        const citationNumber = index + 1;
+      const sourceRows = sources.map((source) => {
+        const citationNumber = source.citation_number;
         const row = node('div', 'source-pack-source-row');
+        row.id = targets.get(citationNumber);
+        row.tabIndex = -1;
+        row.setAttribute('aria-label', `引用 [${citationNumber}]：${source.title || source.document || '未命名文档'}`);
         const checkboxLabel = node('label', 'source-pack-source-select');
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
@@ -3984,7 +4064,7 @@ elements.askForm.addEventListener('submit', async (event) => {
         checkbox.classList.add('answer-note-source-checkbox');
         checkbox.setAttribute('aria-label', `选择引用 [${citationNumber}] ${source.title || source.document || '未命名文档'}`);
         checkboxLabel.append(checkbox, node('span', '', `选择 [${citationNumber}]`));
-        row.append(checkboxLabel, makeSourceCard(source, true, citationNumber, collection, true, false, true));
+        row.append(checkboxLabel, makeSourceCard(source, true, citationNumber, collection, true, false, true, true));
         sourcePackCheckboxes.push(checkbox);
         return row;
       });
@@ -4021,6 +4101,10 @@ elements.askForm.addEventListener('submit', async (event) => {
         sourceFilterStatus.textContent = `显示 ${matched} / ${sources.length} 条引用`;
         sourceFilterEmpty.hidden = matched > 0;
       };
+      clearSourceFilter = () => {
+        sourceSearch.value = '';
+        updateSourceFilter();
+      };
       sourceSearch.addEventListener('input', updateSourceFilter);
       updateSourceFilter();
       sourceFilter.append(sourceSearchLabel, sourceSearch, sourceFilterStatus, sourceFilterHint);
@@ -4055,7 +4139,7 @@ elements.askForm.addEventListener('submit', async (event) => {
       sourceStudyButton.addEventListener('click', () => {
         if (currentAnswerForExport !== answerForExport || currentCollection !== collection || sourceStudyButton.disabled) return;
         const selectedSources = sources.flatMap((source, index) => sourcePackCheckboxes[index].checked
-          ? [{ ...source, citation_number: index + 1 }]
+          ? [{ ...source, citation_number: source.citation_number }]
           : []);
         const passages = selectedSources.map((source) => Number(source.id)).filter((id) => Number.isInteger(id) && id > 0);
         if (!passages.length) {
@@ -4072,7 +4156,7 @@ elements.askForm.addEventListener('submit', async (event) => {
       sourcePackButton.addEventListener('click', async () => {
         if (currentAnswerForExport !== answerForExport || currentCollection !== collection || sourcePackButton.disabled) return;
         const selectedSources = sources.flatMap((source, index) => sourcePackCheckboxes[index].checked
-          ? [{ ...source, citation_number: index + 1 }]
+          ? [{ ...source, citation_number: source.citation_number }]
           : []);
         if (!selectedSources.length) return;
         sourcePackButton.disabled = true;
@@ -4245,7 +4329,7 @@ elements.askForm.addEventListener('submit', async (event) => {
         const hasExcerpt = excerpt && String(source.excerpt || source.content || '').includes(excerpt);
         return [{
           ...source,
-          citation_index: index + 1,
+          citation_index: source.citation_number,
           ...(hasExcerpt ? { selected_excerpt: excerpt } : {}),
         }];
       });
