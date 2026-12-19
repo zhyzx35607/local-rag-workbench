@@ -3316,13 +3316,28 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         selection_start: int | None = None,
         selection_end: int | None = None,
     ) -> HTMLResponse:
-        passage = get_collection(name).passage(passage_id)
+        collection = get_collection(name)
+        passage = collection.passage(passage_id)
         if passage is None:
             raise HTTPException(status_code=404, detail="找不到原文片段")
         if (selection_start is not None and selection_start < 0) or (
             selection_end is not None and selection_end < 0
         ):
             raise HTTPException(status_code=422, detail="原文选区位置无效")
+        if not Path(passage.path).is_file():
+            title = html.escape(passage.title)
+            workspace_url = f"/?collection={quote(passage.collection, safe='')}"
+            return HTMLResponse(
+                "<!doctype html><html lang='zh-CN'><meta charset='utf-8'>"
+                "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+                f"<title>{title} · 原文不可访问</title>"
+                "<body class='source-page-body'><main class='source-page-workspace'>"
+                f"<p><a href='{workspace_url}'>← 返回资料工作台</a></p>"
+                f"<h1>{title}</h1><p role='status'>原文件已移动、删除或当前不可访问。"
+                "请恢复文件，或从新位置重新导入后再查看原文。</p>"
+                "</main></body></html>",
+                status_code=410,
+            )
         if content_sha256 is not None and content_sha256 != hashlib.sha256(
             passage.content.encode("utf-8")
         ).hexdigest():
@@ -3351,7 +3366,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         document = next(
             (
                 item
-                for item in get_collection(name).document_catalog()
+                for item in collection.document_catalog()
                 if item["path"] == passage.path
             ),
             None,
@@ -3414,6 +3429,32 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "<section class='source-transcript' id='source-text-view'><h2>引用片段</h2>"
             f"<pre {source_text_attributes}>{body}</pre></section>"
         )
+        if passage.document_id is not None and passage.file_type != "pdf":
+            document_passages = collection.document_passages(passage.document_id)
+            current_index = next(
+                (index for index, item in enumerate(document_passages) if item.id == passage.id),
+                None,
+            )
+            if current_index is not None:
+                first_index = max(0, current_index - 1)
+                last_index = min(len(document_passages), current_index + 2)
+                context_entries = []
+                for index in range(first_index, last_index):
+                    item = document_passages[index]
+                    is_current = item.id == passage.id
+                    label = "命中片段" if is_current else ("前一处" if index < current_index else "后一处")
+                    attributes = source_text_attributes if is_current else ""
+                    item_body = body if is_current else html.escape(item.content)
+                    context_entries.append(
+                        f"<article class='source-context-item{' is-current' if is_current else ''}'>"
+                        f"<small>{label} · {html.escape(item.location)}</small>"
+                        f"<pre {attributes}>{item_body}</pre></article>"
+                    )
+                transcript_view = (
+                    "<section class='source-transcript' id='source-text-view'>"
+                    "<h2>引用片段与相邻内容</h2>"
+                    f"{''.join(context_entries)}</section>"
+                )
         original_note_view = ""
         original_note_link = ""
         if (
