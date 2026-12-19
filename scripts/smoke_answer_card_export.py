@@ -156,6 +156,28 @@ def main(*, verify_no_citations: bool = False) -> int:
                         ).wait_for(state="visible")
                         answer = page.locator(".answer-text").inner_text()
                         assert "30 天内可申请退款" in answer, f"检索问答未使用预期原文：{answer}"
+                        citation_links = page.locator(".answer-text a.answer-citation-link")
+                        assert citation_links.count() > 0, "答案中的来源编号不可点击"
+                        citation_link = citation_links.first
+                        citation_href = citation_link.get_attribute("href")
+                        assert citation_href and citation_href.startswith(
+                            "#answer-source-target-"
+                        ), f"引用没有对应来源目标：{citation_href}"
+                        citation_target = page.locator(citation_href)
+                        source_search = page.locator("#answer-source-file-search")
+                        source_search.fill("不存在的来源文件")
+                        assert citation_target.is_hidden(), "来源筛选未隐藏不匹配引用"
+                        citation_link.click()
+                        assert citation_target.is_visible(), "点击引用后没有恢复对应来源"
+                        assert citation_target.locator(".source-card").inner_text().find(
+                            SAMPLE.name
+                        ) >= 0
+                        assert EXPECTED_EXCERPT in citation_target.locator(
+                            ".source-card"
+                        ).inner_text(), "引用跳转目标没有对应的命中段落"
+                        assert citation_target.evaluate(
+                            "element => document.activeElement === element"
+                        ), "点击引用后焦点没有到达对应来源"
 
                         with page.expect_response("**/api/answer-preview") as preview_info:
                             page.get_by_role(

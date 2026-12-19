@@ -10,6 +10,10 @@
 - [功能亮点](#功能亮点)
 - [文档问答与检索](#文档问答与检索)
 - [配置模型服务](#配置模型服务)
+- [只在选定资料中提问](#只在选定资料中提问)
+- [按来源文件筛选回答引用](#按来源文件筛选回答引用)
+- [预览与下载 Markdown 答案卡](#预览与下载-markdown-答案卡)
+- [命令行 Markdown 答案导出](#命令行-markdown-答案导出)
 - [验证](#验证)
 
 ## 快速开始
@@ -662,12 +666,16 @@ uv run python scripts/smoke-answer-doc-export.py
 
 如尚未安装 Playwright 浏览器，先运行 `uv run playwright install chromium`。下载文件和验收记录保存在 `.tmp/answer-doc-export-smoke/`。
 
-命令行也可以将 JSON 问答结果导出为 Markdown，适合保存回答和原文摘录。此方式保留 JSON 中的出处路径；若要直接点击链接回到正在运行的工作台，请从浏览器回答页预览或下载答案卡，链接会使用工作台地址并指向对应知识库空间。
+### 命令行 Markdown 答案导出
+
+命令行可将 `ask --format json` 保存的问答结果导出为带引用的 Markdown，保留回答、原文摘录和 JSON 中的出处路径。默认导出第 1 条答案；会话包含多条答案时，可用 `--answer` 指定答案序号，序号从 1 开始。省略 `--out` 时，Markdown 会写入标准输出，可在终端查看或用 `>` 重定向到文件。
 
 ```sh
 uv run rag-workbench ask "未拆封商品购买后多少天内可以申请退款？" --collection answer-demo --format json > answer.json
 uv run rag-workbench answer-export answer.json --out answer.md
 ```
+
+例如，`uv run rag-workbench answer-export answer.json --answer 2 --out answer-2.md` 会导出第 2 条答案；`uv run rag-workbench answer-export answer.json > answer.md` 会将默认的第 1 条答案写入 `answer.md`。从网页回答页预览或下载[Markdown 答案卡](#预览与下载-markdown-答案卡)时，出处链接会使用工作台地址并指向对应知识库空间。
 
 ### 收藏问答并快速回看
 
@@ -1210,5 +1218,3 @@ uv run --extra ocr python scripts/smoke_folder_import.py
 ```
 
 脚本在临时目录中复制混合资料并创建独立数据库，启动真实工作台，验证文件夹选择、递归预览、逐文件结果、三类资料的离线问答和引用原文、两轮追问以及新会话隔离；结束时关闭服务，不会修改默认知识库。请求/响应 JSON、服务日志与截图会保留在运行时打印的 `folder-import-smoke-*` 目录，便于复核。
-
-本 README 正文使用简体中文。

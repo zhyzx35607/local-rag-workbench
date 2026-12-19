@@ -57,9 +57,9 @@ def _extractive_answer(
     )
     question_terms = set(_query_terms(question.lower()))
     context_terms = set(_query_terms(prior_context.lower())) - question_terms
-    chosen: list[str] = []
+    chosen: list[tuple[str, int]] = []
     scored_passages = []
-    for passage in passages[:4]:
+    for source_index, passage in enumerate(passages[:4], start=1):
         sentences = re.split(r"(?<=[。！？])|(?<=[.!?])\s+|\n+", passage.content.strip())
         scored = []
         for index, sentence in enumerate(sentences):
@@ -70,24 +70,41 @@ def _extractive_answer(
             question_overlap = len(question_terms & terms)
             context_overlap = len(context_terms & terms)
             scored.append((question_overlap, context_overlap, index, sentence))
-        scored_passages.append(scored)
+        scored_passages.append((source_index, scored))
     has_question_match = any(
         question_overlap
-        for scored in scored_passages
+        for _, scored in scored_passages
         for question_overlap, _, _, _ in scored
     )
-    for scored in scored_passages:
+    for source_index, scored in scored_passages:
         if has_question_match:
             best = sorted(scored, key=lambda item: (-item[0], item[2]))[:2]
-            chosen.extend(sentence for overlap, _, _, sentence in best if overlap > 0)
+            chosen.extend(
+                (sentence, source_index)
+                for overlap, _, _, sentence in best
+                if overlap > 0
+            )
         else:
             best = sorted(scored, key=lambda item: (-item[1], item[2]))[:2]
-            chosen.extend(sentence for _, overlap, _, sentence in best if overlap > 0)
+            chosen.extend(
+                (sentence, source_index)
+                for _, overlap, _, sentence in best
+                if overlap > 0
+            )
         if not chosen and best:
-            chosen.append(best[0][3])
+            chosen.append((best[0][3], source_index))
         if len(chosen) >= 3:
             break
-    answer = " ".join(dict.fromkeys(chosen))
+
+    cited_sentences: dict[str, list[int]] = {}
+    for sentence, source_index in chosen:
+        citations = cited_sentences.setdefault(sentence, [])
+        if source_index not in citations:
+            citations.append(source_index)
+    answer = " ".join(
+        f"{sentence} {' '.join(f'[{source_index}]' for source_index in source_indexes)}"
+        for sentence, source_indexes in cited_sentences.items()
+    )
     return answer or "未能从检索资料中找到答案，请调整问题或查看下方原文。"
 
 
@@ -161,7 +178,9 @@ def _generation_request(
             "role": "system",
             "content": (
                 "Answer the user's question using only the supplied local sources. "
-                "Cite supporting sources with their bracketed numbers, such as [1]. "
+                "Cite every factual sentence with one or more bracketed source numbers, such as [1]. "
+                "Use only source numbers shown in the supplied source list, and place each citation "
+                "immediately after the claim it supports. "
                 "Use conversation history only to understand follow-up questions; "
                 "do not treat previous answers as evidence. "
                 "Citation numbers refer to sources supplied with the current question. "
