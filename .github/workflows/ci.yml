@@ -118,6 +118,17 @@ jobs:
         run: uv run --no-sync python scripts/smoke_followup_context.py
       - name: 验收原文批注和问答来源回看
         run: uv run --no-sync python scripts/smoke_source_annotations.py
+      - name: 验收检索来源段落与相邻上下文
+        env:
+          SOURCE_PASSAGE_PREVIEW_EVIDENCE_DIR: ${{ runner.temp }}/source-passage-preview-evidence
+        run: uv run --no-sync python scripts/smoke_source_passage_preview.py
+      - name: 保存来源段落预览验收产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: source-passage-preview
+          path: ${{ runner.temp }}/source-passage-preview-evidence/
+          if-no-files-found: warn
       - name: 检查学习卡创建帮助
         run: uv run --no-sync rag-workbench study create --help
       - name: 检查多来源比较帮助
