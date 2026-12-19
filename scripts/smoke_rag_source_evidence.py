@@ -134,10 +134,109 @@ def ask_and_open(page, path: Path, marker: str, answer: str, paragraphs: tuple[s
     return source
 
 
+def save_redacted_screenshot(target, artifact_dir: Path, name: str, masks: list):
+    path = artifact_dir / name
+    target.screenshot(path=str(path), mask=masks, mask_color="#405348")
+    print(f"SCREENSHOT: {path.name}", flush=True)
+
+
+def search_duplicate_passages(page, path: Path, paragraphs: tuple[str, ...], artifact_dir: Path):
+    query = "共同说明"
+    page.locator("#search-query").fill(query)
+    with page.expect_response("**/api/search?*") as pending:
+        page.locator("#search-button").click()
+    response = pending.value
+    assert response.status == 200
+    search_url = urlsplit(response.url)
+    assert parse_qs(search_url.query).get("q") == [query]
+    assert parse_qs(search_url.query).get("collection") == ["default"]
+    matches = [item for item in response.json()["results"] if item["title"] == path.name]
+    assert [item["location"] for item in matches] == ["Line 1", "Line 9"]
+    assert len({item["id"] for item in matches}) == 2
+    assert len({item["document_id"] for item in matches}) == 1
+    assert all(query in item["excerpt"] for item in matches)
+
+    cards = page.locator("#search-results a.result-card")
+    expect(cards).to_have_count(4)
+    panel = page.locator(".search-panel")
+    for item, index, line in ((matches[0], 0, "Line 1"), (matches[1], 4, "Line 9")):
+        card = page.locator(f'a.result-card[href^="/source/{item["id"]}?"]')
+        expect(card).to_have_count(1)
+        expect(card.locator(".result-location")).to_have_text(line)
+        card.scroll_into_view_if_needed()
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        search_html = page.locator("#search-results").inner_html()
+        search_scroll = page.evaluate("[window.scrollX, window.scrollY]")
+        with page.expect_popup() as opened:
+            card.click()
+        reader = opened.value
+        try:
+            reader.wait_for_load_state("domcontentloaded")
+            expect(reader.locator("h1")).to_have_text(path.name)
+            expect(reader.locator(".source-location")).to_have_text(line)
+            current = reader.locator("#annotation-source-text")
+            expect(current).to_have_attribute("data-passage-id", str(item["id"]))
+            assert current.text_content() == paragraphs[index]
+            current_context = reader.locator(".source-context-item.is-current")
+            expect(current_context.locator("small")).to_have_text(f"命中片段 · {line}")
+            assert current_context.locator("pre").text_content() == paragraphs[index]
+            save_redacted_screenshot(
+                reader.locator(".source-page-workspace"), artifact_dir,
+                f"source-{line.lower().replace(' ', '-')}-redacted.png",
+                [reader.locator("h1, code, .source-transcript pre")],
+            )
+        finally:
+            reader.close()
+        page.bring_to_front()
+        expect(page.locator("#search-query")).to_have_value(query)
+        expect(page.locator("#search-results a.result-card")).to_have_count(4)
+        assert page.locator("#search-results").inner_html() == search_html
+        assert page.evaluate("[window.scrollX, window.scrollY]") == search_scroll
+
+    save_redacted_screenshot(
+        panel, artifact_dir, "duplicate-search-return-state-redacted.png",
+        [panel.locator(".result-document, .result-excerpt")],
+    )
+
+
+def search_and_open_remaining_result(page, source: dict, marker: str, artifact_dir: Path):
+    page.locator("#search-query").fill(marker)
+    with page.expect_response("**/api/search?*") as pending:
+        page.locator("#search-button").click()
+    response = pending.value
+    assert response.status == 200
+    matches = [item for item in response.json()["results"] if item["id"] == source["id"]]
+    assert len(matches) == 1 and matches[0]["location"] == "Line 5"
+    card = page.locator(f'a.result-card[href^="/source/{source["id"]}?"]')
+    expect(card).to_have_count(1)
+    expect(card.locator(".result-location")).to_have_text("Line 5")
+    with page.expect_popup() as opened:
+        card.click()
+    reader = opened.value
+    try:
+        reader.wait_for_load_state("domcontentloaded")
+        expect(reader.locator(".source-location")).to_have_text("Line 5")
+        expect(reader.locator("#annotation-source-text")).to_contain_text(marker)
+    finally:
+        reader.close()
+    page.bring_to_front()
+    expect(page.locator("#search-query")).to_have_value(marker)
+    expect(page.locator("#search-results a.result-card")).to_have_count(1)
+    save_redacted_screenshot(
+        page.locator(".search-panel"), artifact_dir, "remaining-result-redacted.png",
+        [page.locator(".search-panel .result-document, .search-panel .result-excerpt")],
+    )
+
+
 def main() -> int:
     phase = "runtime setup"
     try:
         expect.set_options(timeout=30_000)
+        artifact_dir = Path(os.environ.get("RAG_SOURCE_EVIDENCE_ARTIFACT_DIR") or tempfile.mkdtemp(
+            prefix="rag-source-evidence-",
+        ))
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        print("ARTIFACTS: real-browser evidence; screenshots mask source text and document labels.", flush=True)
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
@@ -197,6 +296,18 @@ def main() -> int:
                     page.locator("#folder-import-ask").click()
                     print("PASS: browser folder scan and confirmation imported 2 synthetic documents.", flush=True)
 
+                    phase = "duplicate Chinese search results and source positions"
+                    search_duplicate_passages(page, first, first_paragraphs, artifact_dir)
+                    print(
+                        "PASS: Chinese duplicate search returned distinct passage IDs at Line 1 and Line 9.",
+                        flush=True,
+                    )
+                    print(
+                        "PASS: both result links opened the exact matching source text and position; "
+                        "query, results and scroll position were preserved.",
+                        flush=True,
+                    )
+
                     phase = "first answer, citation, context and return position"
                     first_source = ask_and_open(page, first, "CEDARVERIFY", "琥珀灯塔", first_paragraphs)
                     print("PASS: extractive answer, exact citation identity/location and adjacent passages.", flush=True)
@@ -204,26 +315,50 @@ def main() -> int:
 
                     phase = "moved-source recovery"
                     first.rename(runtime / "moved-source.txt")
+                    missing_query = "CEDARVERIFY"
+                    page.locator("#search-query").fill(missing_query)
+                    with page.expect_response("**/api/search?*") as pending:
+                        page.locator("#search-button").click()
+                    assert pending.value.status == 200
+                    missing_card = page.locator(f'a.result-card[href^="/source/{first_source["id"]}?"]')
+                    expect(missing_card).to_have_count(1)
+                    missing_card.scroll_into_view_if_needed()
+                    missing_search_html = page.locator("#search-results").inner_html()
+                    missing_search_scroll = page.evaluate("[window.scrollX, window.scrollY]")
                     missing_url = f'{base_url}/source/{first_source["id"]}?collection=default'
-                    missing_reader = context.new_page()
+                    with context.expect_event("response", predicate=lambda response: response.url == missing_url) as pending:
+                        with page.expect_popup() as opened:
+                            missing_card.click()
+                    missing_reader = opened.value
                     try:
-                        missing = missing_reader.goto(missing_url, wait_until="domcontentloaded")
-                        assert missing is not None and missing.status == 410
+                        missing_reader.wait_for_load_state("domcontentloaded")
+                        assert pending.value.status == 410
                         expect(missing_reader.locator("[role=status]")).to_have_text(RECOVERY_HINT)
                         expect(missing_reader.get_by_role("link", name="← 返回资料工作台")).to_have_attribute(
                             "href", "/?collection=default",
                         )
                         expect(missing_reader.locator("#annotation-source-text")).to_have_count(0)
+                        save_redacted_screenshot(
+                            missing_reader, artifact_dir, "unavailable-source-redacted.png",
+                            [missing_reader.locator("h1")],
+                        )
                     finally:
                         missing_reader.close()
+                    page.bring_to_front()
+                    expect(page.locator("#search-query")).to_have_value(missing_query)
+                    assert page.locator("#search-results").inner_html() == missing_search_html
+                    assert page.evaluate("[window.scrollX, window.scrollY]") == missing_search_scroll
                     missing_file = context.request.get(f'{base_url}/source/{first_source["id"]}/file?collection=default')
                     assert missing_file.status == 404
                     assert missing_file.json() == {"detail": "原始资料已不可用。"}
                     print("PASS: moved source reader HTTP 410 with recovery hint; original file HTTP 404.", flush=True)
+                    print(f"PASS: Simplified Chinese recovery hint: {RECOVERY_HINT}", flush=True)
+                    print("PASS: unavailable search result preserved query, results and scroll after closing reader.", flush=True)
 
                     phase = "remaining source availability"
                     page.locator("#new-conversation-button").click()
                     second_source = ask_and_open(page, second, "MAPLEVERIFY", "碧玉风铃", second_paragraphs)
+                    search_and_open_remaining_result(page, second_source, "MAPLEVERIFY", artifact_dir)
                     print("PASS: second source remained queryable and readable.", flush=True)
 
                     phase = "collection access boundaries"
@@ -258,14 +393,11 @@ def main() -> int:
                     expect(rows).to_have_count(2)
                     expect(rows.filter(has_text=first.name).locator("span")).to_contain_text(OFFLINE_HINT)
                     assert OFFLINE_HINT not in rows.filter(has_text=second.name).inner_text()
-                    screenshot_dir = Path(tempfile.mkdtemp(prefix="rag-source-evidence-"))
-                    panel.screenshot(
-                        path=str(screenshot_dir / "offline-preview-redacted.png"),
-                        mask=[panel.locator(".offline-bundle-preview-item strong")],
-                        mask_color="#405348",
+                    save_redacted_screenshot(
+                        panel, artifact_dir, "offline-preview-redacted.png",
+                        [panel.locator(".offline-bundle-preview-item strong")],
                     )
                     print("PASS: offline preview marked moved source unavailable and retained indexed passages.", flush=True)
-                    print(f"SCREENSHOT: $TMPDIR/{screenshot_dir.name}/offline-preview-redacted.png", flush=True)
                 finally:
                     browser.close()
         print("PASS: source-evidence browser smoke complete.", flush=True)

@@ -227,7 +227,7 @@ def main() -> int:
                     source_page.wait_for_load_state("domcontentloaded")
                     assert source_page.locator("h1").inner_text() == expected_title
                     location = source_page.locator(".source-location").inner_text()
-                    original = source_page.locator(".source-transcript pre").inner_text()
+                    original = source_page.locator("#annotation-source-text").inner_text()
                     assert expected_location in location, (expected_location, location)
                     assert excerpt in original, f"{term} 摘句未出现在来源原文中"
                     page_snapshots[term] = (excerpt, expected_title, expected_location, location)

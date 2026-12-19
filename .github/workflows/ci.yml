@@ -2,7 +2,7 @@ name: 持续集成
 
 on:
   push:
-    branches: [main]
+    branches: [main, ai/auto-20261219-rag-open-source-evidence]
   pull_request:
     branches: [main]
 
@@ -41,6 +41,20 @@ jobs:
         run: uv run --no-sync python scripts/smoke_knowledge_base_compare.py
       - name: 验收可编辑术语表
         run: uv run --no-sync python scripts/smoke_glossaries.py
+      - name: 验收检索命中原文、重复段落和失效来源
+        env:
+          RAG_SOURCE_EVIDENCE_ARTIFACT_DIR: ${{ runner.temp }}/rag-source-evidence
+        run: |
+          set -o pipefail
+          mkdir -p "$RAG_SOURCE_EVIDENCE_ARTIFACT_DIR"
+          uv run --no-sync python scripts/smoke_rag_source_evidence.py 2>&1 | tee "$RAG_SOURCE_EVIDENCE_ARTIFACT_DIR/browser-smoke.log"
+      - name: 保存检索原文浏览器完整输出和脱敏截图
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rag-source-evidence
+          path: ${{ runner.temp }}/rag-source-evidence/
+          if-no-files-found: warn
       - name: 验收网页比较表、来源和导出
         run: uv run --no-sync python scripts/smoke_comparison_matrices.py --retrieval-only
       - name: 验收比较 CI 恢复

@@ -1072,7 +1072,11 @@ class Collection:
 def passage_json(passage: Passage, excerpt_limit: int = 480) -> dict[str, Any]:
     excerpt = passage.content.strip()
     if len(excerpt) > excerpt_limit:
-        excerpt = excerpt[:excerpt_limit].rsplit(" ", 1)[0].rstrip() + "…"
+        excerpt = excerpt[:excerpt_limit]
+        word_boundary = excerpt.rfind(" ", max(0, excerpt_limit - 40))
+        if word_boundary > 0:
+            excerpt = excerpt[:word_boundary]
+        excerpt = excerpt.rstrip() + "…"
     is_audio = passage.file_type.lower().lstrip(".") in {"wav", "mp3", "m4a", "flac", "ogg"}
     url = f"/audio/{passage.id}" if is_audio else f"/source/{passage.id}"
     if passage.collection != "default":

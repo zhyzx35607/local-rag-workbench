@@ -1,11 +1,28 @@
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from local_rag.ingest import import_path
+from local_rag.storage import Passage, passage_json
 from local_rag.web import create_app
+
+
+@pytest.mark.parametrize("prefix", ["", "CEDARVERIFY 的专属核验代码是琥珀灯塔。"])
+def test_long_chinese_excerpt_preserves_text_up_to_limit(prefix):
+    content = prefix + "资料管理员需要保留完整的复核记录。" * 40
+    passage = Passage(id=1, document="核验说明.txt", title="核验说明.txt", content=content, location="Line 5")
+
+    assert passage_json(passage)["excerpt"] == content[:480] + "…"
+
+
+def test_english_excerpt_still_ends_at_nearby_word_boundary():
+    content = "The archive contains a copper compass. " * 30
+    passage = Passage(id=1, document="notes.txt", title="notes.txt", content=content, location="Line 1")
+
+    assert passage_json(passage)["excerpt"] == content[:480].rsplit(" ", 1)[0] + "…"
 
 
 def _write_text_pdf(path: Path, pages: list[str]) -> None:
