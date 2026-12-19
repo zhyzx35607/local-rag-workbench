@@ -585,6 +585,7 @@ class Collection:
                 """SELECT d.id, d.path, d.title, d.file_type, d.imported_at, d.modified_at,
                           d.page_count, d.metadata_json,
                           d.searchable_pages, d.ocr_pages, p.id AS source_id,
+                          (SELECT COUNT(*) FROM passages WHERE document_id=d.id) AS passages,
                           p.content AS summary, p.location AS source_location,
                           COALESCE((SELECT json_group_array(tag) FROM (
                               SELECT tag FROM document_tags WHERE document_id=d.id ORDER BY tag COLLATE NOCASE
@@ -815,6 +816,7 @@ class Collection:
             row = connection.execute(
                 """SELECT d.id, d.path, d.title, d.file_type, d.imported_at, d.modified_at,
                           d.page_count, d.searchable_pages, d.ocr_pages, d.metadata_json,
+                          (SELECT COUNT(*) FROM passages WHERE document_id=d.id) AS passages,
                           COALESCE((SELECT json_group_array(tag) FROM (
                               SELECT tag FROM document_tags WHERE document_id=d.id ORDER BY tag COLLATE NOCASE
                           )), '[]') AS tags_json

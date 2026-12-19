@@ -8,6 +8,7 @@ import importlib.util
 import json
 import os
 import shutil
+import sqlite3
 import threading
 import zipfile
 from io import BytesIO
@@ -997,6 +998,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     "file_type": document["file_type"],
                     "imported_at": document.get("imported_at"),
                     "page_count": document.get("page_count"),
+                    "passages": document.get("passages", 0),
                     "searchable_pages": document.get("searchable_pages", 0),
                     "ocr_pages": document.get("ocr_pages", 0),
                     "summary": _catalog_summary(document),
@@ -1314,13 +1316,57 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 ocr=request.ocr,
                 on_page_progress=update_page_progress,
             )
+            errors = result.get("errors") or []
+            if errors:
+                reason = errors[0].get("error", "无法读取源文件。")
+                message = (
+                    "刷新失败，旧索引已保留。请检查源文件内容和可读性，修复后重试。"
+                    f"原因：{reason}"
+                )
+                return {
+                    "success": False,
+                    "error": message,
+                    "document_id": document_id,
+                    "imported": 0,
+                    "unchanged": 0,
+                    "errors": [{"error": message}],
+                }
             result = imported_pdf_documents(selected, request.collection, str(document["path"]), result)
+            updated_document = selected.document(document_id)
+            if updated_document is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail="刷新失败，旧索引已保留。请检查资料集状态后重试。",
+                )
+            result.update(
+                success=True,
+                error=None,
+                document_id=document_id,
+                document=updated_document,
+                chunks=updated_document["passages"],
+            )
             with progress_lock:
                 nonlocal last_import
                 last_import = result
             return result
         except ValueError as error:
-            raise HTTPException(status_code=400, detail=str(error)) from error
+            message = (
+                "刷新失败，旧索引已保留。请检查源文件是否存在且格式受支持。"
+                f"原因：{error}"
+            )
+            return {
+                "success": False,
+                "error": message,
+                "document_id": document_id,
+                "imported": 0,
+                "unchanged": 0,
+                "errors": [{"error": message}],
+            }
+        except (RuntimeError, sqlite3.Error) as error:
+            raise HTTPException(
+                status_code=422,
+                detail=f"刷新失败，旧索引已保留。请检查源文件和本地索引状态，修复后重试。原因：{error}",
+            ) from error
         finally:
             with progress_lock:
                 progress["active"] = False

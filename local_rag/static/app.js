@@ -2685,6 +2685,25 @@ function renderDocumentList(documents) {
       source.rel = 'noopener noreferrer';
       detail.append(source);
     }
+    const passageCount = Number(document.passages ?? 0);
+    detail.append(node('span', 'document-passage-count', `${passageCount} 个原文片段`));
+    if (document.source_id !== null && document.source_id !== undefined) {
+      const preview = node('button', 'text-button document-preview', '预览来源');
+      preview.type = 'button';
+      preview.addEventListener('click', () => {
+        if (documentCollection !== currentCollection || documentRevision !== collectionRevision) return;
+        openSourcePreview({
+          id: document.source_id,
+          title: document.title,
+          document: document.title,
+          excerpt: document.summary,
+          location: document.source_location,
+          document_id: document.id,
+          file_type: document.file_type,
+        }, documentCollection);
+      });
+      detail.append(preview);
+    }
     if (document.file_type === 'pdf') {
       const pageSummary = Number.isInteger(document.page_count)
         ? `可搜索 ${document.searchable_pages || 0}/${document.page_count} 页 · OCR ${document.ocr_pages || 0} 页`
@@ -2797,12 +2816,13 @@ function renderDocumentList(documents) {
       moveControls.append(destination, move);
       actions.append(moveControls);
     }
-    const reindex = node('button', 'button button-outline document-reindex', '重新索引');
+    const reindex = node('button', 'button button-outline document-reindex', '刷新来源');
     reindex.type = 'button';
     reindex.addEventListener('click', async () => {
       if (documentCollection !== currentCollection || documentRevision !== collectionRevision) return;
       reindex.disabled = true;
-      showCollectionFeedback(`正在重新索引“${document.title}”…`);
+      reindex.textContent = '正在刷新…';
+      showCollectionFeedback(`正在刷新来源“${document.title}”…`);
       try {
         const result = await request(`/api/documents/${encodeURIComponent(document.id)}/reindex`, {
           method: 'POST',
@@ -2810,19 +2830,30 @@ function renderDocumentList(documents) {
           body: JSON.stringify({ collection: documentCollection }),
         });
         if (documentCollection !== currentCollection || documentRevision !== collectionRevision) return;
-        await Promise.all([refreshDocuments(), refreshStatus()]);
+        const refreshResults = await Promise.allSettled([refreshDocuments(), refreshStatus()]);
+        if (documentCollection !== currentCollection || documentRevision !== collectionRevision) return;
         const errors = result.errors || [];
-        if (errors.length) {
-          showCollectionFeedback(`“${document.title}”重新索引失败：${errors[0].error}`, 'error');
+        if (result.success === false || errors.length) {
+          const detail = result.error || errors[0]?.error || '刷新未能完成。';
+          showCollectionFeedback(`刷新来源“${document.title}”失败，原有内容仍可检索。${detail}`, 'error');
         } else {
-          showCollectionFeedback(`已重新索引“${document.title}”。`);
+          const chunks = Number.isFinite(Number(result.chunks))
+            ? Number(result.chunks)
+            : Number(result.document?.passages ?? 0);
+          showCollectionFeedback(`已刷新来源“${result.document?.title || document.title}”，共 ${chunks} 个片段。`);
+        }
+        if (refreshResults[0].status === 'rejected') {
+          showCollectionFeedback('来源已刷新，但来源列表更新失败，请重新加载资料列表。', 'error');
+        } else if (refreshResults[1].status === 'rejected') {
+          showCollectionFeedback('来源已刷新，资料列表已更新，但状态统计更新失败。', 'error');
         }
       } catch (error) {
         if (documentCollection === currentCollection && documentRevision === collectionRevision) {
-          showCollectionFeedback(error.message, 'error');
+          showCollectionFeedback(`刷新来源“${document.title}”失败，原有内容仍可检索。请检查文件是否可用后重试：${error.message}`, 'error');
         }
       } finally {
         if (documentCollection === currentCollection && documentRevision === collectionRevision) {
+          reindex.textContent = '刷新来源';
           reindex.disabled = false;
         }
       }

@@ -138,6 +138,7 @@ uv run rag-workbench serve
 | 列出知识库 | `uv run rag-workbench collection list` |
 | 创建知识库 | `uv run rag-workbench collection create 资料集名称` |
 | 导入文件或同步目录 | `uv run rag-workbench collection add 资料集名称 资料路径` |
+| 刷新一份已导入资料 | `uv run rag-workbench collection reindex 资料集名称 资料路径` |
 | 查看知识库中的文档 | `uv run rag-workbench documents --collection 资料集名称` |
 | 提问并显示引用 | `uv run rag-workbench ask "你的问题" --collection 资料集名称` |
 | 只在指定资料中提问 | `uv run rag-workbench ask "你的问题" --collection 资料集名称 --source 文件名或路径` |
@@ -162,7 +163,28 @@ uv run rag-workbench collection add demo ./examples/docs/refund-policy.md
 uv run rag-workbench collection reindex demo ./examples/docs/refund-policy.md
 ```
 
-也可在网页工作台的资料列表中找到对应资料，点击“重新索引”。两种方式都只重建指定资料的索引。
+也可在网页工作台的资料列表中找到对应资料，点击“刷新来源”。刷新会重新读取导入时记录的本地文件路径，并重建该资料的索引。命令行参数可通过 `uv run rag-workbench collection reindex --help` 查看。
+
+可用下面的步骤验证本地文件修改后的刷新与原文预览。
+
+1. 在仓库目录下用文本编辑器新建 `refresh-demo.md`，写入以下内容并保存。
+
+   ```markdown
+   # 差旅报销制度
+
+   国内出差住宿报销上限为每人每晚 300 元。
+   ```
+
+2. 在仓库根目录按本地路径导入，再启动工作台。若使用 `LOCAL_RAG_DB`，两条命令需使用相同设置。
+
+   ```sh
+   uv run rag-workbench collection add refresh-demo ./refresh-demo.md
+   uv run rag-workbench serve
+   ```
+
+3. 在网页选择 `refresh-demo` 知识库，提问“国内出差住宿报销上限是多少？”。在“文档中的依据”找到 `refresh-demo.md`，点击“查看段落预览”，核对原文中的“300 元”。
+4. 保持服务运行，用外部文本编辑器将同一文件中的“300 元”改为“500 元”并保存。在资料列表找到 `refresh-demo.md`，点击该资料的“刷新来源”，等待成功提示。
+5. 再次提交相同问题，核对新回答引用中的“500 元”。点击新引用的“查看段落预览”，确认命中段落和来源位置对应更新后的文件。
 
 若导入或重新索引时解析失败，结果会报告错误，已有索引不会先被删除；修复文件后重新运行原命令即可。内容成功更新后，已生成的回答不会自动改写：引用保留回答时的原文摘录，版本化原文链接会在资料变化后提示“原文已更新”。基于旧出处的答案预览和导出会提示出处已过期，请重新提问后再生成；已发布的问答分享仍保留发布时的回答和引用快照。
 
