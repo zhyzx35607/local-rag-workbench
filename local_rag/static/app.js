@@ -883,7 +883,102 @@ function renderKnowledgeBaseComparison(comparison) {
   );
 }
 
-function makeSourceCard(source, compact = false, citation = '', collection = currentCollection, showAnnotations = false, sameTab = false, pinToVersion = false) {
+function createSourcePreviewSection(title, text = '') {
+  const section = node('section', 'source-preview-section');
+  section.append(node('h3', '', title));
+  const content = node('p', 'source-preview-text', text);
+  section.append(content);
+  return { section, content };
+}
+
+function renderSourcePreviewContext(container, context, label) {
+  if (!context) return;
+  const item = node('article', 'source-preview-context-item');
+  if (label === '命中段落') item.classList.add('is-hit');
+  const heading = node('h4', '', label);
+  const passageLocation = context.location ?? (context.page !== undefined && context.page !== null
+    ? { page: context.page }
+    : null);
+  if (passageLocation) {
+    heading.append(node('span', 'source-preview-context-location', formatLocation(passageLocation)));
+  }
+  item.append(heading, node('p', 'source-preview-text', context.text || '没有可显示的段落内容。'));
+  container.append(item);
+}
+
+async function openSourcePreview(source, collection) {
+  const dialog = node('dialog', 'source-preview-dialog');
+  dialog.setAttribute('aria-labelledby', 'source-preview-title');
+  const controller = new AbortController();
+  const heading = node('header', 'source-preview-heading');
+  const headingText = node('div', '');
+  const title = node('h2', '', '来源段落预览');
+  title.id = 'source-preview-title';
+  headingText.append(
+    title,
+    node('p', 'source-preview-document', source.title || source.document || '未命名文档'),
+  );
+  const closeButton = node('button', 'text-button source-preview-close', '关闭');
+  closeButton.type = 'button';
+  closeButton.addEventListener('click', () => dialog.close());
+  heading.append(headingText, closeButton);
+
+  const content = node('div', 'source-preview-content');
+  const summary = createSourcePreviewSection('检索摘要', source.excerpt || '没有可用的检索摘要。');
+  const location = createSourcePreviewSection('原文定位', formatLocation(source.location));
+  const body = createSourcePreviewSection('来源正文', '正在加载命中段落…');
+  const context = node('section', 'source-preview-section source-preview-neighbors');
+  context.append(node('h3', '', '段落上下文'));
+  const contextItems = node('div', 'source-preview-context-list');
+  contextItems.append(node('p', 'source-preview-text', '正在加载相邻上下文…'));
+  context.append(contextItems);
+  content.append(summary.section, location.section, body.section, context);
+  dialog.append(heading, content);
+  dialog.addEventListener('close', () => {
+    controller.abort();
+    dialog.remove();
+  }, { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+
+  const params = new URLSearchParams({ collection });
+  try {
+    const payload = await request(`/api/source-preview/${encodeURIComponent(source.id)}?${params}`, {
+      signal: controller.signal,
+    });
+    const hit = payload.hit;
+    const hitText = typeof hit?.text === 'string' ? hit.text.trim() : '';
+    const hitLocation = hit?.location ?? (hit?.page !== undefined && hit?.page !== null ? { page: hit.page } : source.location);
+    location.content.textContent = formatLocation(hitLocation);
+    const originLabels = {
+      original: '命中段落（已核对原文）',
+      pdf_text: '命中段落（PDF 文本层）',
+      ocr_index: '命中段落（OCR 识别与索引文本）',
+      index: '命中段落（索引快照，非原文）',
+    };
+    body.section.querySelector('h3').textContent = originLabels[payload.text_origin] || originLabels.index;
+    body.content.textContent = hitText || '没有可显示的命中段落。';
+    const snapshotNotice = node(
+      'p',
+      payload.source_verified ? 'source-preview-confirmation' : 'source-preview-warning',
+      payload.message || '以下仅展示索引快照，非原文。',
+    );
+    body.section.append(snapshotNotice);
+    contextItems.replaceChildren();
+    renderSourcePreviewContext(contextItems, payload.previous, '前一段');
+    renderSourcePreviewContext(contextItems, hit, '命中段落');
+    renderSourcePreviewContext(contextItems, payload.next, '后一段');
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+    body.section.replaceChildren(
+      node('h3', '', '索引快照加载失败'),
+      node('p', 'source-preview-warning', `无法加载命中段落：${error.message}`),
+    );
+    contextItems.replaceChildren(node('p', 'source-preview-warning', `无法加载段落上下文：${error.message}`));
+  }
+}
+
+function makeSourceCard(source, compact = false, citation = '', collection = currentCollection, showAnnotations = false, sameTab = false, pinToVersion = false, showPreview = false) {
   const card = showAnnotations ? node('div', 'source-card-with-annotations') : null;
   const link = node('a', compact ? 'source-card' : 'result-card');
   if (sameTab) link.classList.add('chat-pin-source-link');
@@ -924,14 +1019,23 @@ function makeSourceCard(source, compact = false, citation = '', collection = cur
   const annotations = node('div', 'source-card-annotations');
   card.append(link);
   const documentId = source.document_id ?? source.annotations?.[0]?.document_id;
+  const actions = node('div', 'annotation-actions');
+  let hasActions = false;
+  if (showPreview && source.id !== undefined && source.id !== null) {
+    const preview = node('button', 'text-button source-preview-button', '查看段落预览');
+    preview.type = 'button';
+    preview.addEventListener('click', () => openSourcePreview(source, collection));
+    actions.append(preview);
+    hasActions = true;
+  }
   if (documentId !== undefined && documentId !== null) {
-    const actions = node('div', 'annotation-actions');
     const browse = node('button', 'text-button annotation-jump source-annotations-browse', '查看此资料的批注');
     browse.type = 'button';
     browse.addEventListener('click', () => window.openSourceAnnotations({ documentId, collection }));
     actions.append(browse);
-    card.append(actions);
+    hasActions = true;
   }
+  if (hasActions) card.append(actions);
   card.append(annotations);
   window.sourceAnnotations?.renderRelated(annotations, source, collection);
   return card;
@@ -3734,7 +3838,7 @@ elements.searchForm.addEventListener('submit', async (event) => {
       showEmpty(elements.searchResults, '没有匹配的原文片段', '请尝试其他短语或导入更多文档。');
     } else {
       elements.searchResults.replaceChildren(...results.map((result) => (
-        makeSourceCard(result, false, '', collection, true)
+        makeSourceCard(result, false, '', collection, true, false, false, true)
       )));
     }
   } catch (error) {

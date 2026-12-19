@@ -12,12 +12,13 @@ import threading
 import zipfile
 from io import BytesIO
 from pathlib import Path
-from pathlib import PurePosixPath
+from pathlib import PurePosixPath, PureWindowsPath
 from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response
+from pypdf.errors import PdfReadError
 from starlette.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictInt, field_validator
@@ -28,8 +29,8 @@ from rag_workbench.question_source_filters import resolve_document_scope
 from rag_workbench.selection_ask import answer_selection, verify_selection
 from .document_compare import compare_documents
 from rag_workbench.document_compare import compare_document_versions
-from .ingest import import_path, ocr_status, reindex_document
-from .storage import Collection, passage_json
+from .ingest import SUPPORTED_SUFFIXES, _read_document, import_path, ocr_status, reindex_document
+from .storage import Collection, Passage, passage_json
 from rag_workbench.folder_import import import_folder, preview_folder, sync_folder
 from rag_workbench.answer_export import render_answer_markdown
 from rag_workbench.source_pack import render_source_pack_markdown
@@ -2190,11 +2191,133 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             document_ids=scope["document_ids"],
         )
         sources = sources_with_annotations(selected, [passage_json(item) for item in results])
+        for source in sources:
+            source_file = str(source.get("file") or "")
+            posix_path = Path(source_file)
+            windows_path = PureWindowsPath(source_file)
+            if posix_path.is_absolute() or windows_path.is_absolute():
+                source["file"] = windows_path.name if windows_path.is_absolute() else posix_path.name
         scope["matched_document_ids"] = list(dict.fromkeys(
             source["document_id"] for source in sources if source["document_id"] is not None
         ))
         scope["result_count"] = len(sources)
         return {"results": sources, "source_scope": scope}
+
+    @app.get("/api/source-preview/{passage_id}")
+    def source_preview(
+        passage_id: int,
+        name: str = Query(default="default", alias="collection"),
+    ) -> dict[str, object]:
+        selected = get_collection(name)
+        hit = selected.passage(passage_id)
+        if hit is None:
+            raise HTTPException(status_code=404, detail="找不到该资料集中的索引段落。")
+        if hit.document_id is None:
+            raise HTTPException(status_code=404, detail="找不到该段落所属的资料。")
+
+        passages = selected.document_passages(hit.document_id)
+        hit_index = next((index for index, passage in enumerate(passages) if passage.id == hit.id), None)
+        if hit_index is None:
+            raise HTTPException(status_code=404, detail="该段落已不在当前索引中。")
+
+        def passage_context(passage: Passage) -> dict[str, object]:
+            return {
+                "id": passage.id,
+                "text": passage.content,
+                "location": passage.location,
+                "page": passage.page,
+                "region": passage.region,
+            }
+
+        original_file = Path(hit.path)
+        document_record = selected.document_record(hit.path)
+        original_file_available = bool(
+            document_record
+            and document_record.get("id") == hit.document_id
+            and document_record.get("path") == hit.path
+            and original_file.is_file()
+            and original_file.suffix.lower() in SUPPORTED_SUFFIXES
+        )
+        text_origin = "index"
+        message = "原始资料不可取得；以下段落与上下文仅为索引快照，非原文。"
+        preview_passages = passages
+
+        if original_file_available and document_record is not None:
+            checksum = hashlib.sha256()
+            try:
+                with original_file.open("rb") as source_stream:
+                    for block in iter(lambda: source_stream.read(1024 * 1024), b""):
+                        checksum.update(block)
+            except OSError:
+                original_file_available = False
+
+            if original_file_available:
+                is_pdf = original_file.suffix.lower() == ".pdf"
+                checksum_matches = checksum.hexdigest() == document_record.get("checksum")
+                ocr_enabled = False
+                if is_pdf and not checksum_matches:
+                    checksum.update(b"\0local-rag-tesseract-ocr-v1")
+                    checksum_matches = checksum.hexdigest() == document_record.get("checksum")
+                    ocr_enabled = checksum_matches
+
+                if checksum_matches and not (is_pdf and document_record.get("ocr_pages", 0)):
+                    try:
+                        extracted, _ = _read_document(original_file, ocr=ocr_enabled)
+                        extracted_matches = len(extracted) == len(passages) and all(
+                            item[0] == passage.content
+                            and item[1] == passage.location
+                            and (item[2] if len(item) > 2 else None) == passage.page
+                            and (item[3] if len(item) > 3 else None) == passage.region
+                            for item, passage in zip(extracted, passages, strict=True)
+                        )
+                    except (OSError, ValueError, RuntimeError, ImportError, PdfReadError):
+                        extracted_matches = False
+                    if extracted_matches:
+                        text_origin = "pdf_text" if is_pdf else "original"
+                        preview_passages = [
+                            Passage(
+                                id=passage.id,
+                                document=passage.document,
+                                title=passage.title,
+                                content=item[0],
+                                location=item[1],
+                                page=item[2] if len(item) > 2 else None,
+                                region=item[3] if len(item) > 3 else None,
+                            )
+                            for item, passage in zip(extracted, passages, strict=True)
+                        ]
+                        message = (
+                            "原始资料校验成功；以下内容从文件重新读取，并与检索索引逐段核对。"
+                            if not is_pdf
+                            else "PDF 未变更；以下内容从 PDF 文本层重新提取并与索引逐段核对，不代表扫描页的视觉原文。"
+                        )
+                elif is_pdf and document_record.get("ocr_pages", 0):
+                    text_origin = "ocr_index"
+                    message = "以下是 PDF 扫描页的 OCR 识别与索引文本，不是视觉原文；可按页码查看 PDF 页面。"
+                if text_origin == "index":
+                    message = "原始资料文件已变更或无法与索引逐段对应；以下内容仅为索引快照，非原文。"
+            else:
+                message = "原始资料文件不可读取；以下内容仅为索引快照，非原文。"
+
+        visible_hit = next(item for item in preview_passages if item.id == hit.id)
+        visible_index = next(index for index, item in enumerate(preview_passages) if item.id == hit.id)
+        return {
+            "text_origin": text_origin,
+            "original_file_available": original_file_available,
+            "source_verified": text_origin in {"original", "pdf_text"},
+            "message": message,
+            "collection": selected.collection_name,
+            "source": {
+                "document_id": hit.document_id,
+                "title": hit.title,
+                "filename": original_file.name,
+                "file_type": hit.file_type,
+            },
+            "hit": passage_context(visible_hit),
+            "previous": passage_context(preview_passages[visible_index - 1]) if visible_index > 0 else None,
+            "next": passage_context(preview_passages[visible_index + 1])
+            if visible_index + 1 < len(preview_passages) else None,
+        }
 
     @app.post("/api/ask")
     def ask(request: AskRequest) -> dict[str, object]:
