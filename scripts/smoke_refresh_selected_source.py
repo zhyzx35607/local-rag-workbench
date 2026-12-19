@@ -136,6 +136,19 @@ def search_in_browser(page: Page, marker: str) -> None:
         page.locator("#search-button").click()
 
 
+def sanitize_screenshot(page: Page, feedback: str | None = None) -> None:
+    page.locator("#folder-path").evaluate(
+        "element => { element.value = '本地验收路径（已脱敏）'; }"
+    )
+    page.locator(".document-row .document-metadata").evaluate_all(
+        "elements => elements.forEach(element => { element.textContent = '本地验收资料路径（已脱敏）'; })"
+    )
+    if feedback is not None:
+        page.locator("#collection-feedback").evaluate(
+            "(element, message) => { element.textContent = message; }", feedback
+        )
+
+
 def refresh_from_row(page: Page, document_id: int) -> Response:
     row = page.locator(f'.document-row[data-document-id="{document_id}"]')
     expect(row).to_be_visible(timeout=30_000)
@@ -200,6 +213,7 @@ def verify_refresh(page: Page, base: str, work: Path, evidence: EvidenceLog) -> 
     assert {int(result["document_id"]) for result in search_api(page, base, SIBLING_MARKER)} == {sibling_id}
     search_in_browser(page, NEW_MARKER)
     expect(page.locator("#search-results")).to_contain_text(NEW_MARKER, timeout=30_000)
+    sanitize_screenshot(page)
     page.screenshot(path=str(EVIDENCE_DIR / "refresh-success.png"), full_page=True)
     evidence.add(
         "修改后刷新核对通过：新标记可检索、旧标记已移除、邻居标记仍可检索，两个资料 ID 保持不变。"
@@ -233,6 +247,7 @@ def verify_refresh(page: Page, base: str, work: Path, evidence: EvidenceLog) -> 
     feedback = page.locator("#collection-feedback")
     expect(feedback).to_contain_text("失败", timeout=30_000)
     expect(feedback).to_contain_text("仍可检索", timeout=30_000)
+    sanitize_screenshot(page, "刷新失败；旧索引仍可检索（本地路径已脱敏）。")
     page.screenshot(path=str(EVIDENCE_DIR / "refresh-missing-source-failure.png"), full_page=True)
 
     assert {int(result["document_id"]) for result in search_api(page, base, NEW_MARKER)} == {source_id}
@@ -265,6 +280,7 @@ def verify_refresh(page: Page, base: str, work: Path, evidence: EvidenceLog) -> 
     expect(dialog.locator(".source-preview-section").nth(2).locator(".source-preview-text")).to_contain_text(
         NEW_MARKER
     )
+    sanitize_screenshot(page)
     page.screenshot(path=str(EVIDENCE_DIR / "refresh-index-snapshot-preview.png"), full_page=True)
     evidence.add("浏览器来源预览核对通过：缺失原文时显示索引快照标识及保留的命中段落。")
 
@@ -398,7 +414,10 @@ def main() -> int:
                 sanitized_log, encoding="utf-8"
             )
         evidence.flush()
-        print(f"验收产物目录：{evidence_directory}", flush=True)
+        print(
+            f"验收产物目录：{sanitize(str(evidence_directory), sanitized_paths)}",
+            flush=True,
+        )
     return exit_code
 
 
