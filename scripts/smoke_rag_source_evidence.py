@@ -180,10 +180,12 @@ def search_duplicate_passages(page, path: Path, paragraphs: tuple[str, ...], art
             current_context = reader.locator(".source-context-item.is-current")
             expect(current_context.locator("small")).to_have_text(f"命中片段 · {line}")
             assert current_context.locator("pre").text_content() == paragraphs[index]
+            expect(reader.locator(".source-transcript pre")).to_have_count(1)
+            assert reader.locator(".source-transcript pre").text_content() == paragraphs[index]
             save_redacted_screenshot(
                 reader.locator(".source-page-workspace"), artifact_dir,
                 f"source-{line.lower().replace(' ', '-')}-redacted.png",
-                [reader.locator("h1, code, .source-transcript pre")],
+                [reader.locator("h1, code, .source-context-item pre")],
             )
         finally:
             reader.close()

@@ -3444,14 +3444,20 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     is_current = item.id == passage.id
                     label = "命中片段" if is_current else ("前一处" if index < current_index else "后一处")
                     attributes = source_text_attributes if is_current else ""
+                    entry_class = (
+                        "source-transcript source-context-item is-current"
+                        if is_current
+                        else "source-context-item"
+                    )
+                    entry_id = " id='source-text-view'" if is_current else ""
                     item_body = body if is_current else html.escape(item.content)
                     context_entries.append(
-                        f"<article class='source-context-item{' is-current' if is_current else ''}'>"
+                        f"<article class='{entry_class}'{entry_id}>"
                         f"<small>{label} · {html.escape(item.location)}</small>"
                         f"<pre {attributes}>{item_body}</pre></article>"
                     )
                 transcript_view = (
-                    "<section class='source-transcript' id='source-text-view'>"
+                    "<section class='source-context'>"
                     "<h2>引用片段与相邻内容</h2>"
                     f"{''.join(context_entries)}</section>"
                 )
