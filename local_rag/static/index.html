@@ -801,6 +801,16 @@
             <input id="search-query" name="q" type="search" placeholder="输入主题、短语或关键词…" autocomplete="off" required>
             <button class="button button-green" id="search-button" type="submit">搜索</button>
           </form>
+          <div class="search-result-controls">
+            <label class="search-source-filter" for="search-source-filter">
+              <span>按来源筛选</span>
+              <input id="search-source-filter" type="search" list="search-source-options" placeholder="输入来源名称或关键词" autocomplete="off" disabled>
+              <datalist id="search-source-options"></datalist>
+            </label>
+            <button class="button button-outline search-export-button" id="search-export-button" type="button" disabled>导出所选 Markdown</button>
+            <p class="search-result-count" id="search-result-count" aria-live="polite">显示 0 / 0 条片段</p>
+            <p class="search-export-status" id="search-export-status" role="status" aria-live="polite"></p>
+          </div>
           <div id="search-results" class="result-list" aria-live="polite">
             <div class="empty-state">
               <span class="empty-icon" aria-hidden="true">⌕</span>

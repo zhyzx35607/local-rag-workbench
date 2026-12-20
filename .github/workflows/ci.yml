@@ -112,6 +112,8 @@ jobs:
         run: uv run --no-sync python scripts/smoke_prequery_sources.py
       - name: 验收按来源文件筛选回答引用和原文定位
         run: uv run --no-sync python scripts/smoke_source_file_filter.py
+      - name: 验收网页检索来源筛选和片段 Markdown 导出
+        run: uv run --no-sync python scripts/smoke_source_filter_export.py
       - name: 验收来源筛选和单份资料重新索引
         run: uv run --no-sync python scripts/smoke_source_filter_reindex.py
       - name: 验收刷新所选资料和失败时保留索引
