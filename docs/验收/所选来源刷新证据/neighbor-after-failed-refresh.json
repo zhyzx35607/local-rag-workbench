@@ -1,0 +1,29 @@
+{
+  "document": {
+    "id": 2,
+    "collection_id": 2,
+    "path": "<workspace>/fixtures/锅炉手册.md",
+    "title": "锅炉手册.md",
+    "file_type": "md",
+    "modified_at": "2026-12-20T02:36:30+00:00",
+    "mtime_ns": 1797734190904000000,
+    "size": 57,
+    "checksum": "6b4e65e6d54ec45fd365ae0821a6c6a18919102e3eb5a454a8825b1a4ee4d643",
+    "metadata_json": "{}",
+    "page_count": null,
+    "searchable_pages": 0,
+    "ocr_pages": 0,
+    "imported_at": "2026-12-20 02:36:34"
+  },
+  "passages": [
+    {
+      "id": 3,
+      "document_id": 2,
+      "content": "The boiler status token is NEIGHBOR5842.",
+      "location": "Heading: 锅炉手册 · line 3",
+      "page_number": null,
+      "region_json": null
+    }
+  ],
+  "tags": []
+}

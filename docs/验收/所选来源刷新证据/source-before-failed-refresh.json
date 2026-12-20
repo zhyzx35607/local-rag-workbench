@@ -1,0 +1,45 @@
+{
+  "document": {
+    "id": 1,
+    "collection_id": 2,
+    "path": "<workspace>/fixtures/设备手册.md",
+    "title": "设备手册.md",
+    "file_type": "md",
+    "modified_at": "2026-12-20T02:36:39+00:00",
+    "mtime_ns": 1797734199693000000,
+    "size": 191,
+    "checksum": "88714aa5e05e09d25ad790093ba296199b0a2140ef76c3141ffb030c0330e6b4",
+    "metadata_json": "{}",
+    "page_count": null,
+    "searchable_pages": 0,
+    "ocr_pages": 0,
+    "imported_at": "2026-12-20 02:36:53"
+  },
+  "passages": [
+    {
+      "id": 4,
+      "document_id": 1,
+      "content": "The controller status token is ORBITNEW4826.",
+      "location": "Heading: 设备手册 › 状态 · line 5",
+      "page_number": null,
+      "region_json": null
+    },
+    {
+      "id": 5,
+      "document_id": 1,
+      "content": "The controller inspection interval is 30 days.",
+      "location": "Heading: 设备手册 › 维护 · line 9",
+      "page_number": null,
+      "region_json": null
+    },
+    {
+      "id": 6,
+      "document_id": 1,
+      "content": "Record the inspection result before restarting.",
+      "location": "Heading: 设备手册 › 复核 · line 13",
+      "page_number": null,
+      "region_json": null
+    }
+  ],
+  "tags": []
+}
