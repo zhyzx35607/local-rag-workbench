@@ -12,6 +12,7 @@
 - [配置模型服务](#配置模型服务)
 - [只在选定资料中提问](#只在选定资料中提问)
 - [按来源文件筛选回答引用](#按来源文件筛选回答引用)
+- [筛选网页检索片段并导出 Markdown](#筛选网页检索片段并导出-markdown)
 - [预览与下载 Markdown 答案卡](#预览与下载-markdown-答案卡)
 - [命令行 Markdown 答案导出](#命令行-markdown-答案导出)
 - [验证](#验证)
@@ -243,6 +244,23 @@ uv run rag-workbench serve
 可用引用卡片的编号对照当前回答。Markdown 引用清单使用完整回答中的引用。引用资料包收录已勾选的引用。
 
 可运行浏览器脚本复现从导入到打开引用原文的流程。[中文资料导入与引用验证](#中文资料导入与引用验证)
+
+### 筛选网页检索片段并导出 Markdown
+
+网页“搜索原文片段”用于直接查找已导入资料，不需要先提问。以下导入三份资料到同一知识库并启动工作台：
+
+```sh
+uv run rag-workbench collection add snippet-export-demo examples/question_source_filters/差旅报销制度_2024版.md
+uv run rag-workbench collection add snippet-export-demo examples/question_source_filters/差旅报销制度_2025版.md
+uv run rag-workbench collection add snippet-export-demo examples/question_source_filters/会议室使用须知.md
+uv run rag-workbench serve
+```
+
+1. 在网页选择 `snippet-export-demo`，于“搜索原文片段”输入“住宿报销上限”并搜索。结果来自该知识库已索引的多份资料。
+2. 在检索结果的来源筛选框中输入 `差旅报销制度_2025版.md`，只查看该来源命中的片段；结果计数显示筛选后片段数和总片段数。改为 `会议室使用须知.md` 时，页面会提示没有匹配结果；清空筛选可恢复当前搜索的全部结果。
+3. 勾选要保留的匹配片段并下载 Markdown。导出逐条包含来源、页码或其他可用位置，以及原文片段。
+
+来源筛选只缩小当前网页检索结果列表，片段下载也只是导出所选内容；两者都不会改变资料索引，也不会改变问答检索或答案引用流程。
 
 ### 文件夹批量导入
 

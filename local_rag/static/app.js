@@ -99,6 +99,11 @@ const elements = {
   searchForm: document.querySelector('#search-form'),
   searchQuery: document.querySelector('#search-query'),
   searchButton: document.querySelector('#search-button'),
+  searchSourceFilter: document.querySelector('#search-source-filter'),
+  searchSourceOptions: document.querySelector('#search-source-options'),
+  searchResultCount: document.querySelector('#search-result-count'),
+  searchExportButton: document.querySelector('#search-export-button'),
+  searchExportStatus: document.querySelector('#search-export-status'),
   searchResults: document.querySelector('#search-results'),
   askForm: document.querySelector('#ask-form'),
   question: document.querySelector('#question'),
@@ -198,6 +203,9 @@ let collectionRevision = 0;
 let statusRequestVersion = 0;
 let documentRequestVersion = 0;
 let searchRequestVersion = 0;
+let searchExportRequestVersion = 0;
+let searchExportController = null;
+let searchExportBusy = false;
 let askRequestVersion = 0;
 let availableCollections = [];
 let selectedKnowledgeBases = new Set();
@@ -1812,6 +1820,8 @@ function collectionChanged({ restore = false } = {}) {
   collectionRevision += 1;
   documentRequestVersion += 1;
   searchRequestVersion += 1;
+  cancelSearchExport();
+  resetSearchResultControls();
   showPdfImportPreview([], currentCollection);
   obsidianRequestVersion += 1;
   obsidianPreviewState = null;
@@ -3922,10 +3932,203 @@ elements.refreshTablesButton.addEventListener('click', () => {
   refreshTableList().catch((error) => showTableFeedback(error.message, 'error'));
 });
 
+function setSearchExportStatus(message, kind = '') {
+  elements.searchExportStatus.textContent = message;
+  if (kind) elements.searchExportStatus.dataset.kind = kind;
+  else delete elements.searchExportStatus.dataset.kind;
+}
+
+function cancelSearchExport() {
+  searchExportRequestVersion += 1;
+  searchExportController?.abort();
+  searchExportController = null;
+  searchExportBusy = false;
+  elements.searchExportButton.textContent = '导出所选 Markdown';
+}
+
+function resetSearchResultControls() {
+  elements.searchSourceFilter.value = '';
+  elements.searchSourceFilter.disabled = true;
+  elements.searchSourceOptions.replaceChildren();
+  elements.searchResultCount.textContent = '显示 0 / 0 条片段';
+  elements.searchExportButton.disabled = true;
+  setSearchExportStatus('');
+}
+
+function updateSearchResultControls() {
+  const rows = [...elements.searchResults.querySelectorAll('.search-result-item')];
+  const query = elements.searchSourceFilter.value.trim().toLowerCase();
+  let visibleCount = 0;
+  let selectedVisibleCount = 0;
+  rows.forEach((row) => {
+    const matches = row.dataset.sourceTitle.toLowerCase().includes(query);
+    row.hidden = !matches;
+    if (!matches) return;
+    visibleCount += 1;
+    if (row.querySelector('.search-result-checkbox')?.checked) selectedVisibleCount += 1;
+  });
+  const empty = elements.searchResults.querySelector('.search-filter-empty');
+  if (empty) empty.hidden = !rows.length || visibleCount > 0;
+  elements.searchSourceFilter.disabled = rows.length === 0;
+  elements.searchResultCount.textContent = `显示 ${visibleCount} / ${rows.length} 条片段 · 当前筛选下已选 ${selectedVisibleCount} 条`;
+  elements.searchExportButton.disabled = searchExportBusy || selectedVisibleCount === 0;
+}
+
+function searchSourceTitle(source) {
+  return source.title || source.document || '未命名文档';
+}
+
+function createSearchResultRow(source, collection) {
+  const title = searchSourceTitle(source);
+  const row = node('div', 'search-result-item');
+  row.dataset.sourceTitle = title;
+  const canExport = source.id !== undefined && source.id !== null
+    && Number.isSafeInteger(Number(source.id)) && Number(source.id) > 0;
+  if (canExport) row.dataset.sourceId = String(source.id);
+  const selectLabel = node('label', 'search-result-select');
+  const checkbox = document.createElement('input');
+  checkbox.type = 'checkbox';
+  checkbox.className = 'search-result-checkbox';
+  checkbox.disabled = !canExport;
+  checkbox.setAttribute('aria-label', `选择用于导出：${title}`);
+  checkbox.addEventListener('change', () => {
+    setSearchExportStatus('');
+    updateSearchResultControls();
+  });
+  selectLabel.append(checkbox, node('span', '', canExport ? '选择片段' : '此片段暂不可导出'));
+  row.append(selectLabel, makeSourceCard(source, false, '', collection, true, false, false, true));
+  return row;
+}
+
+function renderSearchResults(results, collection) {
+  const rows = results.map((result) => createSearchResultRow(result, collection));
+  const titles = [...new Set(results.map(searchSourceTitle))];
+  elements.searchSourceOptions.replaceChildren(...titles.map((title) => {
+    const option = node('option');
+    option.value = title;
+    return option;
+  }));
+  const noMatches = node('div', 'empty-state search-filter-empty');
+  noMatches.hidden = true;
+  noMatches.append(
+    node('span', 'empty-icon', '⌕'),
+    node('p', '', '没有匹配的来源'),
+    node('span', '', '请修改来源名称或关键词。'),
+  );
+  elements.searchResults.replaceChildren(...rows, noMatches);
+  updateSearchResultControls();
+}
+
+function escapeMarkdownText(value) {
+  return String(value ?? '').replace(/[\r\n]+/g, ' ').trim()
+    .replace(/([\\`*_{}\[\]()#+\-.!|>~])/g, '\\$1') || '原文片段';
+}
+
+function markdownCodeBlock(text) {
+  const longestBacktickRun = (text.match(/`+/g) || []).reduce(
+    (longest, run) => Math.max(longest, run.length),
+    0,
+  );
+  const fence = '`'.repeat(Math.max(3, longestBacktickRun + 1));
+  return `${fence}\n${text}\n${fence}`;
+}
+
+function searchExportTextOrigin(payload) {
+  if (payload.text_origin === 'original' && payload.source_verified) {
+    return '原始文件文本（已与索引逐段核对）';
+  }
+  if (payload.text_origin === 'pdf_text' && payload.source_verified) {
+    return 'PDF 文本层（已与索引逐段核对；不代表扫描页视觉原文）';
+  }
+  if (payload.text_origin === 'ocr_index') {
+    return 'OCR 识别与索引文本（非视觉原文）';
+  }
+  if (payload.text_origin === 'index') {
+    return '索引快照（非原文）';
+  }
+  return payload.source_verified ? '已校验来源文本' : '来源未验证（不得视为原文）';
+}
+
+function buildSearchExportMarkdown(sources) {
+  const sections = sources.map((source, index) => {
+    const location = escapeMarkdownText(formatLocation(source.location));
+    const file = source.filename ? `\n- 文件：${escapeMarkdownText(source.filename)}` : '';
+    return `## ${index + 1}. ${escapeMarkdownText(source.title)}\n\n- 来源：${escapeMarkdownText(source.title)}${file}\n- 位置：${location}\n- 文本状态：${escapeMarkdownText(source.textOrigin)}\n\n${markdownCodeBlock(source.text)}`;
+  });
+  return `# 搜索片段导出\n\n${sections.join('\n\n')}\n`;
+}
+
+async function exportSelectedSearchResults() {
+  const selectedRows = [...elements.searchResults.querySelectorAll('.search-result-item')]
+    .filter((row) => !row.hidden && row.querySelector('.search-result-checkbox:checked:not(:disabled)'));
+  if (!selectedRows.length || searchExportBusy) return;
+
+  const collection = currentCollection;
+  const revision = collectionRevision;
+  const requestVersion = ++searchExportRequestVersion;
+  const controller = new AbortController();
+  searchExportController = controller;
+  searchExportBusy = true;
+  elements.searchExportButton.textContent = '正在导出…';
+  updateSearchResultControls();
+  setSearchExportStatus(`正在读取 ${selectedRows.length} 个搜索片段…`);
+  try {
+    const sources = await Promise.all(selectedRows.map(async (row) => {
+      const params = new URLSearchParams({ collection });
+      const payload = await request(`/api/source-preview/${encodeURIComponent(row.dataset.sourceId)}?${params}`, {
+        signal: controller.signal,
+      });
+      if (typeof payload.hit?.text !== 'string') {
+        throw new Error(`“${row.dataset.sourceTitle}”未返回段落文本。`);
+      }
+      const hit = payload.hit;
+      return {
+        title: payload.source?.title || row.dataset.sourceTitle,
+        filename: payload.source?.filename || '',
+        location: hit.location ?? (hit.page !== undefined && hit.page !== null ? { page: hit.page } : null),
+        textOrigin: searchExportTextOrigin(payload),
+        text: hit.text,
+      };
+    }));
+    if (requestVersion !== searchExportRequestVersion || collection !== currentCollection || revision !== collectionRevision) return;
+    const file = new Blob([buildSearchExportMarkdown(sources)], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(file);
+    const link = node('a');
+    link.href = url;
+    link.download = '搜索片段.md';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setSearchExportStatus(`已导出 ${sources.length} 个搜索片段（含来源、位置与文本状态）。`, 'success');
+  } catch (error) {
+    if (requestVersion === searchExportRequestVersion && error.name !== 'AbortError') {
+      setSearchExportStatus(`导出失败：${error.message}`, 'error');
+    }
+  } finally {
+    if (requestVersion === searchExportRequestVersion) {
+      searchExportController = null;
+      searchExportBusy = false;
+      elements.searchExportButton.textContent = '导出所选 Markdown';
+      updateSearchResultControls();
+    }
+  }
+}
+
+elements.searchSourceFilter.addEventListener('input', () => {
+  setSearchExportStatus('');
+  updateSearchResultControls();
+});
+elements.searchExportButton.addEventListener('click', () => {
+  void exportSelectedSearchResults();
+});
+
 elements.searchForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const query = elements.searchQuery.value.trim();
   if (!query) return;
+  cancelSearchExport();
+  resetSearchResultControls();
   const collection = currentCollection;
   const revision = collectionRevision;
   const requestVersion = ++searchRequestVersion;
@@ -3940,9 +4143,7 @@ elements.searchForm.addEventListener('submit', async (event) => {
     if (!results.length) {
       showEmpty(elements.searchResults, '没有匹配的原文片段', '请尝试其他短语或导入更多文档。');
     } else {
-      elements.searchResults.replaceChildren(...results.map((result) => (
-        makeSourceCard(result, false, '', collection, true, false, false, true)
-      )));
+      renderSearchResults(results, collection);
     }
   } catch (error) {
     if (collection === currentCollection && revision === collectionRevision && requestVersion === searchRequestVersion) {
