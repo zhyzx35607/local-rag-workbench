@@ -1,4 +1,5 @@
 import sqlite3
+from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -101,10 +102,11 @@ def test_refresh_replaces_selected_source_and_preserves_identity_and_collection_
     catalog = client.get("/api/documents", params={"collection": COLLECTION}).json()
     updated = next(item for item in catalog["documents"] if item["id"] == document_id)
     assert updated["passages"] == 3
+    question = "What is the controller status token?"
     answer_response = client.post(
         "/api/ask",
         json={
-            "question": "What is the controller status token?",
+            "question": question,
             "collection": COLLECTION,
             "document_ids": [document_id],
         },
@@ -115,6 +117,20 @@ def test_refresh_replaces_selected_source_and_preserves_identity_and_collection_
     assert OLD_MARKER not in answer["answer"]
     assert answer["source_scope"]["document_ids"] == [document_id]
     assert {item["document_id"] for item in answer["sources"]} == {document_id}
+    source_url = (
+        f"http://testserver/source/{matches[0]['id']}?collection={quote(COLLECTION)}"
+    )
+    for endpoint in ("/api/answer-export", "/api/citations-export"):
+        exported = client.post(
+            endpoint, json={"question": question, "collection": COLLECTION, **answer}
+        )
+        exported.raise_for_status()
+        markdown = exported.content.decode("utf-8")
+        assert f"> The controller status token is {NEW_MARKER}." in markdown
+        assert OLD_MARKER not in markdown
+        assert SIBLING_MARKER not in markdown
+        assert sibling["title"] not in markdown
+        assert source_url in markdown
     preview_response = client.get(
         f"/api/source-preview/{matches[0]['id']}", params={"collection": COLLECTION}
     )
