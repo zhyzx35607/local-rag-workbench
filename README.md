@@ -193,6 +193,8 @@ uv run rag-workbench collection reindex demo ./examples/docs/refund-policy.md
 
 若导入或重新索引时解析失败，结果会报告错误，已有索引不会先被删除；修复文件后重新运行原命令即可。内容成功更新后，已生成的回答不会自动改写：引用保留回答时的原文摘录，版本化原文链接会在资料变化后提示“原文已更新”。基于旧出处的答案预览和导出会提示出处已过期，请重新提问后再生成；已发布的问答分享仍保留发布时的回答和引用快照。
 
+从网页导入、本地修改到刷新、来源筛选问答、引用导出与失败保留索引的自动验证，见[单份来源刷新的浏览器冒烟](#单份来源刷新的浏览器冒烟)。
+
 ### 只在选定资料中提问
 
 同一知识库可同时保留新旧制度。“本次提问资料”默认使用当前知识库的全部资料。要限定本次提问，可搜索文档名称或路径并勾选一份或多份资料；已选资料会显示在清单中，数量会同步更新。搜索只筛选候选清单，不会取消其他已选资料。取消勾选或点击清单项的“×”即可移除单份资料。
@@ -1161,6 +1163,25 @@ uv run python scripts/smoke_followup_context.py
 Linux 若提示缺少浏览器系统依赖，可使用 `uv run playwright install --with-deps chromium` 安装。脚本会自行启动服务、使用独立临时数据库，并通过真实浏览器建库、导入资料、连续提问和核对引用，无需模型或 OCR 配置。它还会检查会话回看、新建会话和新浏览器上下文的隔离，以及浏览器控制台、页面和网络请求错误。
 
 脚本将日志、请求与响应 JSON、截图保留在系统临时目录下的 `followup-context-smoke-*` 目录；设置了 `TMPDIR` 时使用该位置，实际路径会在运行结果中显示。
+
+### 单份来源刷新的浏览器冒烟
+
+完成快速开始中的安装后，在仓库根目录运行。尚未安装开发依赖时先执行 `uv sync --dev`；仅首次运行浏览器流程、且本机尚无 Playwright Chromium 时执行 `uv run playwright install chromium`。已有可用浏览器时无需重复下载；Linux 若提示缺少系统依赖，可参考上一节的安装方式。
+
+```sh
+uv run --no-sync python scripts/smoke_source_refresh.py
+```
+
+脚本会自行启动真实工作台，在临时目录创建两份合成本地资料，通过网页逐份导入并检查初始检索；随后修改其中一份文件，点击该来源的“刷新来源”，核对新内容可检索、旧内容已移除，另一份资料不受影响。流程还会验证按来源筛选提问、引用原文和 Markdown 引用导出，以及源文件不可读时刷新报错、上次成功建立的索引仍可检索。脚本使用独立临时数据库，无需模型或 OCR 服务，也不会修改默认知识库。
+
+证据默认写入系统临时目录；可用 `SOURCE_REFRESH_EVIDENCE_DIR` 指定保留位置。例如在 macOS / Linux 下，将证据放在 `$TMPDIR/source-refresh-evidence`（未设置 `TMPDIR` 时使用 `/tmp`）：
+
+```sh
+SOURCE_REFRESH_EVIDENCE_DIR="${TMPDIR:-/tmp}/source-refresh-evidence" \
+  uv run --no-sync python scripts/smoke_source_refresh.py
+```
+
+原有 `REFRESH_SELECTED_SOURCE_EVIDENCE_DIR` 环境变量仍兼容。产物包括刷新前、刷新后和源文件不可读时的页面截图、步骤记录、浏览器诊断 JSON 与脱敏服务日志；以本次脚本退出状态和输出判断是否通过。
 
 ### 开发检查与功能专项
 

@@ -2915,7 +2915,8 @@ function renderDocumentList(documents) {
         const refreshResults = await Promise.allSettled([refreshDocuments(), refreshStatus()]);
         if (documentCollection !== currentCollection || documentRevision !== collectionRevision) return;
         const errors = result.errors || [];
-        if (result.success === false || errors.length) {
+        const refreshFailed = result.success === false || errors.length > 0;
+        if (refreshFailed) {
           const detail = result.error || errors[0]?.error || '刷新未能完成。';
           showCollectionFeedback(`刷新来源“${document.title}”失败，原有内容仍可检索。${detail}`, 'error');
         } else {
@@ -2925,9 +2926,13 @@ function renderDocumentList(documents) {
           showCollectionFeedback(`已刷新来源“${result.document?.title || document.title}”，共 ${chunks} 个片段。`);
         }
         if (refreshResults[0].status === 'rejected') {
-          showCollectionFeedback('来源已刷新，但来源列表更新失败，请重新加载资料列表。', 'error');
+          showCollectionFeedback(refreshFailed
+            ? '来源刷新失败，原有索引已保留，来源列表更新失败，请重新加载资料列表。'
+            : '来源已刷新，但来源列表更新失败，请重新加载资料列表。', 'error');
         } else if (refreshResults[1].status === 'rejected') {
-          showCollectionFeedback('来源已刷新，资料列表已更新，但状态统计更新失败。', 'error');
+          showCollectionFeedback(refreshFailed
+            ? '来源刷新失败，原有索引已保留，资料列表已更新，但状态统计更新失败。'
+            : '来源已刷新，资料列表已更新，但状态统计更新失败。', 'error');
         }
       } catch (error) {
         if (documentCollection === currentCollection && documentRevision === collectionRevision) {

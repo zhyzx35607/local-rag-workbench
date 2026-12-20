@@ -1,3 +1,2 @@
-$ uv run --no-sync pytest -q tests/test_refresh_selected_source.py
 ........                                                                 [100%]
-8 passed in 32.39s
+8 passed in 37.90s
