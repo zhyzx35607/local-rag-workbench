@@ -160,10 +160,14 @@ def preview_folder(
             "reason": "待导入",
         }
         try:
-            if path.is_symlink() and sync and not path.resolve().is_relative_to(folder):
-                item.update(status="unsupported", reason="跳过指向文件夹外的符号链接")
-            elif path.is_symlink():
-                item.update(status="unsupported", reason="不支持符号链接，已跳过")
+            if path.is_symlink():
+                try:
+                    outside = sync and not path.resolve().is_relative_to(folder)
+                except (OSError, RuntimeError):
+                    item.update(status="unsupported", reason="无法解析符号链接，已跳过")
+                else:
+                    reason = "跳过指向文件夹外的符号链接" if outside else "不支持符号链接，已跳过"
+                    item.update(status="unsupported", reason=reason)
             elif sync and not path.resolve().is_relative_to(folder):
                 item.update(status="unsupported", reason="跳过指向文件夹外的符号链接")
             elif suffix not in SUPPORTED_SUFFIXES:

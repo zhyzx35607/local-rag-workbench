@@ -64,6 +64,29 @@ def test_nested_symlinks_are_not_imported_and_are_excluded_from_supported_count(
     assert collection.counts()["documents"] == 0
 
 
+def test_sync_skips_symlink_loops_without_aborting_folder_preview(tmp_path):
+    folder = tmp_path / "documents"
+    folder.mkdir()
+    first_link = folder / "first.txt"
+    second_link = folder / "second.txt"
+    first_link.symlink_to(second_link)
+    second_link.symlink_to(first_link)
+    collection = Collection(tmp_path / "knowledge.sqlite3")
+
+    preview = preview_folder(folder, collection, sync=True)
+    assert [(row["path"], row["status"]) for row in preview["files"]] == [
+        ("first.txt", "unsupported"),
+        ("second.txt", "unsupported"),
+    ]
+    assert all("无法解析符号链接" in row["reason"] for row in preview["files"])
+
+    result = sync_folder(collection, folder)
+    assert result["skipped"] == 2
+    assert result["failed"] == 0
+    assert [row["status"] for row in result["results"]] == ["skipped", "skipped"]
+    assert collection.counts()["documents"] == 0
+
+
 def test_sync_reports_changes_and_limits_deletion_to_folder_and_collection(tmp_path):
     database_path = tmp_path / "knowledge.sqlite3"
     folder = tmp_path / "library"
