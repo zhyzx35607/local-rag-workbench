@@ -6,6 +6,7 @@
 
 ## 文档导航
 
+- [安装、复现与本地资料使用](#安装复现与本地资料使用)
 - [快速开始：安装与运行演示](#快速开始)
 - [功能亮点](#功能亮点)
 - [文档问答与检索](#文档问答与检索)
@@ -17,6 +18,63 @@
 - [预览与下载 Markdown 答案卡](#预览与下载-markdown-答案卡)
 - [命令行 Markdown 答案导出](#命令行-markdown-答案导出)
 - [验证](#验证)
+
+## 安装、复现与本地资料使用
+
+项目要求 Python 3.10 或更新版本。日常使用推荐用 uv 固定到 Python 3.12，再同步开发依赖；下方的 CI 复现段固定使用 Python 3.11，以便与 `.github/workflows/ci.yml` 保持一致：
+
+```sh
+uv python install 3.12
+uv sync --python 3.12 --dev
+```
+
+扫描版 PDF 需要 OCR 依赖，音频资料需要音频依赖。按需额外同步对应功能：
+
+```sh
+uv sync --python 3.12 --dev --extra ocr
+uv sync --python 3.12 --dev --extra audio
+```
+
+要在不复用仓库虚拟环境或 uv 缓存的干净目录中复现当前 HEAD 的导入、问答引用恢复和测试结果，可运行：
+
+```sh
+(
+  set -eu
+  workdir=$(mktemp -d "${TMPDIR:-/tmp}/local-rag-ci-recovery.XXXXXX")
+  trap 'rm -rf "$workdir"' EXIT
+  export UV_PROJECT_ENVIRONMENT="$workdir/venv"
+  export UV_CACHE_DIR="$workdir/uv-cache"
+  uv sync --python 3.11 --dev --extra ocr --extra audio --locked
+  uv run --no-sync python scripts/smoke_current_head_ci_recovery.py
+  uv run --no-sync python scripts/smoke_rag_import_citation_recovery.py
+  uv run --no-sync pytest -q
+)
+```
+
+其中 `smoke_current_head_ci_recovery.py` 验证当前入口的真实 CLI 导入、HTTP 问答和引用原文回看，`smoke_rag_import_citation_recovery.py` 是导入、检索和引用验收的正式 RAG 命名入口，与 CI 使用的 `smoke_import_citation_recovery.py` 共用同一套真实 CLI、SQLite 和 HTTP 校验。两个脚本均使用临时数据库并在结束时清理；任一命令退出失败都应先查看该命令的异常输出，再判断修复是否完成。
+
+下面的命令演示本地资料从导入到检索、问答和引用核对的完整路径。仓库附带三份简体中文样例资料：`examples/question_source_filters/差旅报销制度_2024版.md`、`examples/question_source_filters/差旅报销制度_2025版.md` 和 `examples/question_source_filters/会议室使用须知.md`。
+
+```sh
+uv run rag-workbench collection create zh-citation-demo
+uv run rag-workbench collection add zh-citation-demo examples/question_source_filters/差旅报销制度_2024版.md
+uv run rag-workbench collection add zh-citation-demo examples/question_source_filters/差旅报销制度_2025版.md
+uv run rag-workbench collection add zh-citation-demo examples/question_source_filters/会议室使用须知.md
+uv run rag-workbench documents --collection zh-citation-demo
+uv run rag-workbench ask "国内公务出差住宿报销上限是多少？" --collection zh-citation-demo --format json
+uv run rag-workbench ask "国内公务出差住宿报销上限是多少？" --collection zh-citation-demo --source "差旅报销制度_2025版.md" --format json
+uv run rag-workbench serve
+```
+
+`search` 命令当前只检索 `default` 资料集。若要使用该命令查询上面导入的资料，请把资料导入 `default`，或改用网页检索；`ask` 可以通过 `--collection` 指定资料集，并用 `--source` 限定来源文件。`ask --format json` 返回 `sources` 列表，其中包含原文摘录、来源文件、资料集和 `/source/{id}` 地址。启动 `serve` 后可点击回答中的来源，或直接访问该地址核对原文。
+
+默认 SQLite 数据库为 `~/.local/share/local-rag/collection.sqlite3`。需要隔离本次复现或演示的数据时，先设置 `LOCAL_RAG_DB`，再让导入、检索、问答和 `serve` 使用同一值：
+
+```sh
+export LOCAL_RAG_DB=./zh-citation-demo.sqlite3
+```
+
+Windows PowerShell 可使用 `$env:LOCAL_RAG_DB=".\zh-citation-demo.sqlite3"`。退出服务不会删除数据库，改用另一个路径会连接到新的空资料库。
 
 ## 快速开始
 
@@ -76,7 +134,7 @@ uv run rag-workbench serve --demo
 ```sh
 uv sync --dev
 uv run python scripts/smoke_current_head_ci_recovery.py
-uv run --no-sync python scripts/smoke_import_citation_recovery.py
+uv run --no-sync python scripts/smoke_rag_import_citation_recovery.py
 uv run pytest -q
 ```
 
@@ -1074,7 +1132,7 @@ Linux 若提示缺少浏览器系统依赖，使用 `uv run playwright install -
 ```sh
 export LOCAL_RAG_BASE_URL=http://127.0.0.1:11434/v1
 export LOCAL_RAG_MODEL=llama3.2
-uv run python scripts/smoke_selected_source_question.py --output ./artifacts/selected-source-question
+uv run python scripts/smoke_question_source_filters.py
 ```
 
 Windows PowerShell 使用以下等价命令：
@@ -1082,19 +1140,19 @@ Windows PowerShell 使用以下等价命令：
 ```powershell
 $env:LOCAL_RAG_BASE_URL="http://127.0.0.1:11434/v1"
 $env:LOCAL_RAG_MODEL="llama3.2"
-uv run python scripts/smoke_selected_source_question.py --output ./artifacts/selected-source-question
+uv run python scripts/smoke_question_source_filters.py
 ```
 
 若使用其他已配置的兼容服务或本地模型，沿用对应的 `LOCAL_RAG_BASE_URL`、`LOCAL_RAG_MODEL` 和必要的 `LOCAL_RAG_API_KEY`，不要复制覆盖为示例值。脚本自行启动工作台并导入三份差旅与会议室样例，使用独立数据库，无需预先手动启动工作台或向默认知识库导入资料。
 
 验收通过真实浏览器选择新版、旧版和无关资料，核对提问请求、实际检索范围、模型回答、引用与原文回跳，并检查多选、搜索、清除选择和恢复全库。新版应依据 500 元条款，旧版应依据 300 元条款；只选会议室资料时应明确未命中，不能借用未选差旅制度作答。
 
-`--output` 指定保留证据的目录。运行结束后查看脚本打印的结果与证据路径，结合请求和响应记录、截图、引用原文与服务日志核对本次结果；不要只凭终端出现“回答”判断模型正常。证据是否齐全及模型验收是否通过，以本次实际输出为准。分享证据前请检查文件内容，避免附带私有资料或服务凭据。
+脚本使用独立临时数据库，结果通过终端输出；失败时查看异常信息以及临时工作目录中的服务日志。结合请求和响应记录、引用原文与服务日志核对本次结果，不要只凭终端出现“回答”判断模型正常。模型验收是否通过，以本次实际输出为准。
 
 模型尚未准备好、服务不可达或模型调用失败时，默认流程不能报告完整通过。若只排查资料选择与检索链路，可显式运行：
 
 ```sh
-uv run python scripts/smoke_selected_source_question.py --retrieval-only --output ./artifacts/selected-source-question-retrieval
+uv run python scripts/smoke_question_source_filters.py --retrieval-only
 ```
 
 `--retrieval-only` 仅验证检索与网页交互，不验收真实模型生成；即使该模式完成，也不能据此宣称指定资料问答已完整通过。准备好模型后，需重新运行不带 `--retrieval-only` 的命令。
@@ -1151,10 +1209,10 @@ uv run python scripts/smoke_current_pytest_recovery.py
 完成快速开始中的 `uv sync --dev` 后，在仓库根目录运行：
 
 ```sh
-uv run --no-sync python scripts/smoke_import_citation_recovery.py
+uv run --no-sync python scripts/smoke_rag_import_citation_recovery.py
 ```
 
-脚本在系统临时目录生成两份不同的合成中文资料，分别调用正式 CLI 的 `import` 入口；随后核对 SQLite 正文持久化、互不相同的资料 ID，以及独立 CLI 进程的 `documents` 重载结果。再通过正式 `serve` 入口启动本地服务，逐份调用 `/api/ask`，核对检索范围、引用资料 ID、文件路径、资料集、逐字摘录和 `/source/{id}` 原文页面。
+该 RAG 命名入口复用 CI 中的 `smoke_import_citation_recovery.py` 实现：脚本在系统临时目录生成两份不同的合成中文资料，分别调用正式 CLI 的 `import` 入口；随后核对 SQLite 正文持久化、互不相同的资料 ID，以及独立 CLI 进程的 `documents` 重载结果。再通过正式 `serve` 入口启动本地服务，逐份调用 `/api/ask`，核对检索范围、引用资料 ID、文件路径、资料集、逐字摘录和 `/source/{id}` 原文页面。
 
 这是仓库本地 `extractive` 摘录式回放：脚本清除子进程的模型环境变量，不调用外部模型，也不以生成质量代替引用断言。成功输出只含校验状态和临时资料/片段 ID，不打印问题、正文或绝对路径；退出时停止服务并自动删除临时数据库、正文与日志，不修改默认资料库。失败时异常仍保留合成资料的诊断信息。实际脱敏成功输出、前序修复提交对应关系和工作流复核记录见[资料导入与引用恢复复核](docs/验收/资料导入与引用恢复复核-20261218.md)。
 
@@ -1171,7 +1229,7 @@ uv run --no-sync python scripts/smoke_import_citation_recovery.py
   export UV_CACHE_DIR="$workdir/uv-cache"
   uv sync --python 3.11 --dev --extra ocr --extra audio --locked
   uv run --no-sync python scripts/smoke_current_head_ci_recovery.py
-  uv run --no-sync python scripts/smoke_import_citation_recovery.py
+  uv run --no-sync python scripts/smoke_rag_import_citation_recovery.py
   uv run --no-sync pytest -q
 )
 ```
