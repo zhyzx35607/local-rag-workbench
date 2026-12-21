@@ -355,7 +355,7 @@ async def browser_smoke(base_url: str, folder: Path, evidence_dir: Path) -> None
             )
             await page.locator("#folder-import-ask").click()
             await expect(page.locator("#question-source-summary")).to_have_text(
-                "整个知识库 · 共 4 份资料"
+                "当前范围：整个知识库 · 共 4 份资料"
             )
             for selector in (
                 "#question-source-search", "#filter-file", "#filter-type", "#filter-after", "#filter-before",
