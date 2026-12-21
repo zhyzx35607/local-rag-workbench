@@ -1,0 +1,167 @@
+{
+  "request": {
+    "question": "What is the replacement filter part number?",
+    "collection": "文件夹导入冒烟验证",
+    "file": null,
+    "file_type": null,
+    "modified_after": null,
+    "modified_before": null,
+    "document_tags": [],
+    "document_ids": null,
+    "history": [
+      {
+        "question": "未拆封商品最晚可以在购买后多少天申请退款？",
+        "answer": "未拆封商品自购买之日起 30 天内可申请退款。 [1] 因质量问题退货，由商家承担退货运费；其他退货由购买人承担运费。 [2]"
+      },
+      {
+        "question": "How much water should each person carry for a day hike?",
+        "answer": "For a day hike, carry at least two liters of water per person and pack a warm layer, a rain shell, and a paper map. [1] Record each service visit in the maintenance log. [2]"
+      }
+    ]
+  },
+  "status": 200,
+  "response": {
+    "answer": "After removing the old cartridge, install replacement part number RF-2084. [1] The spare filter box is stored in cabinet C. [1] Filter Replacement [2]",
+    "mode": "extractive",
+    "sources": [
+      {
+        "id": 11,
+        "document_id": 2,
+        "document": "scanned-manual.pdf",
+        "title": "scanned-manual.pdf",
+        "file": "/data/factory-tmp/auto-20261222-rag-folder-import-current-ci-repair/folder-import-smoke-d9zkcjj0/collection.sqlite3.folder-imports/470a23d8d6ec/混合资料-530aaf075ad2/手册/scanned-manual.pdf",
+        "file_type": "pdf",
+        "modified_at": "2026-12-21T20:01:29+00:00",
+        "collection": "文件夹导入冒烟验证",
+        "excerpt": "After removing the old cartridge, install replacement part number RF-2084. The spare filter box is stored in cabinet C.",
+        "location": "第 2 页 · OCR",
+        "page": 2,
+        "region": {
+          "x": 0.06941176470588235,
+          "y": 0.1759090909090909,
+          "width": 0.8947058823529411,
+          "height": 0.0659090909090909
+        },
+        "url": "/source/11?collection=%E6%96%87%E4%BB%B6%E5%A4%B9%E5%AF%BC%E5%85%A5%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81",
+        "score": 6.990254602806727,
+        "content_sha256": "46115c530d36f425096d1c3d31d573ea70639c5ea395b296268fcf36e98e7b3c",
+        "annotations": []
+      },
+      {
+        "id": 10,
+        "document_id": 2,
+        "document": "scanned-manual.pdf",
+        "title": "scanned-manual.pdf",
+        "file": "/data/factory-tmp/auto-20261222-rag-folder-import-current-ci-repair/folder-import-smoke-d9zkcjj0/collection.sqlite3.folder-imports/470a23d8d6ec/混合资料-530aaf075ad2/手册/scanned-manual.pdf",
+        "file_type": "pdf",
+        "modified_at": "2026-12-21T20:01:29+00:00",
+        "collection": "文件夹导入冒烟验证",
+        "excerpt": "Filter Replacement",
+        "location": "第 2 页 · OCR",
+        "page": 2,
+        "region": {
+          "x": 0.07176470588235294,
+          "y": 0.13318181818181818,
+          "width": 0.27705882352941175,
+          "height": 0.022727272727272728
+        },
+        "url": "/source/10?collection=%E6%96%87%E4%BB%B6%E5%A4%B9%E5%AF%BC%E5%85%A5%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81",
+        "score": 4.1380568890371805,
+        "content_sha256": "030f62295f42a7340d8760b602f6892e9eddaff7b8923850da6f8a8867c5e8bb",
+        "annotations": []
+      },
+      {
+        "id": 6,
+        "document_id": 2,
+        "document": "scanned-manual.pdf",
+        "title": "scanned-manual.pdf",
+        "file": "/data/factory-tmp/auto-20261222-rag-folder-import-current-ci-repair/folder-import-smoke-d9zkcjj0/collection.sqlite3.folder-imports/470a23d8d6ec/混合资料-530aaf075ad2/手册/scanned-manual.pdf",
+        "file_type": "pdf",
+        "modified_at": "2026-12-21T20:01:29+00:00",
+        "collection": "文件夹导入冒烟验证",
+        "excerpt": "Check the inlet pressure before replacing a filter",
+        "location": "第 1 页 · OCR",
+        "page": 1,
+        "region": {
+          "x": 0.07058823529411765,
+          "y": 0.1759090909090909,
+          "width": 0.7288235294117648,
+          "height": 0.023181818181818182
+        },
+        "url": "/source/6?collection=%E6%96%87%E4%BB%B6%E5%A4%B9%E5%AF%BC%E5%85%A5%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81",
+        "score": 1.2274987959402361,
+        "content_sha256": "ac60acab48f8d3d94018c8b3f375825cdf0fec51c264f91e3274726d861e14fa",
+        "annotations": []
+      },
+      {
+        "id": 8,
+        "document_id": 2,
+        "document": "scanned-manual.pdf",
+        "title": "scanned-manual.pdf",
+        "file": "/data/factory-tmp/auto-20261222-rag-folder-import-current-ci-repair/folder-import-smoke-d9zkcjj0/collection.sqlite3.folder-imports/470a23d8d6ec/混合资料-530aaf075ad2/手册/scanned-manual.pdf",
+        "file_type": "pdf",
+        "modified_at": "2026-12-21T20:01:29+00:00",
+        "collection": "文件夹导入冒烟验证",
+        "excerpt": "Use the filter housing latch to open the clear cover.",
+        "location": "第 1 页 · OCR",
+        "page": 1,
+        "region": {
+          "x": 0.0711764705882353,
+          "y": 0.305,
+          "width": 0.7658823529411765,
+          "height": 0.023181818181818182
+        },
+        "url": "/source/8?collection=%E6%96%87%E4%BB%B6%E5%A4%B9%E5%AF%BC%E5%85%A5%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81",
+        "score": 1.1615960966155467,
+        "content_sha256": "ddbf637e1a82418e9a955da76c39aa3585308b75e9f8257a279725cacf8a59f5",
+        "annotations": []
+      },
+      {
+        "id": 14,
+        "document_id": 3,
+        "document": "退款须知.md",
+        "title": "退款须知.md",
+        "file": "/data/factory-tmp/auto-20261222-rag-folder-import-current-ci-repair/folder-import-smoke-d9zkcjj0/collection.sqlite3.folder-imports/470a23d8d6ec/混合资料-530aaf075ad2/退款须知.md",
+        "file_type": "md",
+        "modified_at": "2026-12-21T20:01:29+00:00",
+        "collection": "文件夹导入冒烟验证",
+        "excerpt": "因质量问题退货，由商家承担退货运费；其他退货由购买人承担运费。",
+        "location": "Heading: 退款须知 › 退货运费 · line 9",
+        "page": null,
+        "region": null,
+        "url": "/source/14?collection=%E6%96%87%E4%BB%B6%E5%A4%B9%E5%AF%BC%E5%85%A5%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81",
+        "score": 43.208766369253134,
+        "content_sha256": "a151302dcb201f086f096d8465feba904a8dbb4e5c3c9e3ec1b7b02db5291bd4",
+        "annotations": []
+      }
+    ],
+    "source_scope": {
+      "mode": "all",
+      "document_ids": null,
+      "documents": [
+        {
+          "id": 2,
+          "title": "scanned-manual.pdf"
+        },
+        {
+          "id": 4,
+          "title": "trail-guide.txt"
+        },
+        {
+          "id": 1,
+          "title": "会议室使用须知.md"
+        },
+        {
+          "id": 3,
+          "title": "退款须知.md"
+        }
+      ],
+      "document_count": 4,
+      "matched_document_ids": [
+        2,
+        3
+      ],
+      "result_count": 5
+    }
+  }
+}

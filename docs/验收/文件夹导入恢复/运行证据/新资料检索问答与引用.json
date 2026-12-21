@@ -1,0 +1,83 @@
+{
+  "request": {
+    "question": "未拆封商品最晚可以在购买后多少天申请退款？",
+    "collection": "文件夹导入冒烟验证",
+    "file": null,
+    "file_type": null,
+    "modified_after": null,
+    "modified_before": null,
+    "document_tags": [],
+    "document_ids": null,
+    "history": []
+  },
+  "status": 200,
+  "response": {
+    "answer": "未拆封商品自购买之日起 30 天内可申请退款。 [1] 因质量问题退货，由商家承担退货运费；其他退货由购买人承担运费。 [2]",
+    "mode": "extractive",
+    "sources": [
+      {
+        "id": 13,
+        "document_id": 3,
+        "document": "退款须知.md",
+        "title": "退款须知.md",
+        "file": "/data/factory-tmp/auto-20261222-rag-folder-import-current-ci-repair/folder-import-smoke-d9zkcjj0/collection.sqlite3.folder-imports/470a23d8d6ec/混合资料-530aaf075ad2/退款须知.md",
+        "file_type": "md",
+        "modified_at": "2026-12-21T20:01:29+00:00",
+        "collection": "文件夹导入冒烟验证",
+        "excerpt": "未拆封商品自购买之日起 30 天内可申请退款。退货前请保留订单号并联系客服。",
+        "location": "Heading: 退款须知 › 申请期限 · line 5",
+        "page": null,
+        "region": null,
+        "url": "/source/13?collection=%E6%96%87%E4%BB%B6%E5%A4%B9%E5%AF%BC%E5%85%A5%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81",
+        "score": 14.151026780005846,
+        "content_sha256": "260ceea8766912ef30820dab7671b7022d030aec0c518dc50cf5241628647953",
+        "annotations": []
+      },
+      {
+        "id": 14,
+        "document_id": 3,
+        "document": "退款须知.md",
+        "title": "退款须知.md",
+        "file": "/data/factory-tmp/auto-20261222-rag-folder-import-current-ci-repair/folder-import-smoke-d9zkcjj0/collection.sqlite3.folder-imports/470a23d8d6ec/混合资料-530aaf075ad2/退款须知.md",
+        "file_type": "md",
+        "modified_at": "2026-12-21T20:01:29+00:00",
+        "collection": "文件夹导入冒烟验证",
+        "excerpt": "因质量问题退货，由商家承担退货运费；其他退货由购买人承担运费。",
+        "location": "Heading: 退款须知 › 退货运费 · line 9",
+        "page": null,
+        "region": null,
+        "url": "/source/14?collection=%E6%96%87%E4%BB%B6%E5%A4%B9%E5%AF%BC%E5%85%A5%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81",
+        "score": 1.488449090576729,
+        "content_sha256": "a151302dcb201f086f096d8465feba904a8dbb4e5c3c9e3ec1b7b02db5291bd4",
+        "annotations": []
+      }
+    ],
+    "source_scope": {
+      "mode": "all",
+      "document_ids": null,
+      "documents": [
+        {
+          "id": 2,
+          "title": "scanned-manual.pdf"
+        },
+        {
+          "id": 4,
+          "title": "trail-guide.txt"
+        },
+        {
+          "id": 1,
+          "title": "会议室使用须知.md"
+        },
+        {
+          "id": 3,
+          "title": "退款须知.md"
+        }
+      ],
+      "document_count": 4,
+      "matched_document_ids": [
+        3
+      ],
+      "result_count": 2
+    }
+  }
+}
