@@ -891,6 +891,20 @@ function formatLocation(location) {
   return location.label || '原文片段';
 }
 
+function sourcePreviewCitationText(text, source, location, collection) {
+  const title = source.title || source.document || '未命名文档';
+  const sourceUrl = typeof window.localRagSourceUrl === 'function'
+    ? window.localRagSourceUrl(source, collection)
+    : source.url || '';
+  return [
+    text,
+    '',
+    `来源：${title}`,
+    `位置：${formatLocation(location)}`,
+    `来源链接：${sourceUrl}`,
+  ].join('\n');
+}
+
 function renderKnowledgeBaseOptions() {
   selectedKnowledgeBases = new Set(
     [...selectedKnowledgeBases].filter((name) => availableCollections.some((item) => item.name === name)),
@@ -1003,6 +1017,28 @@ async function openSourcePreview(source, collection) {
   heading.append(headingText, closeButton);
 
   const content = node('div', 'source-preview-content');
+  const copyToolbar = node('div', 'source-preview-copy-toolbar');
+  const copyActions = node('div', 'source-preview-copy-actions');
+  const copyButton = node('button', 'button button-outline source-preview-copy-button', '复制引用');
+  copyButton.type = 'button';
+  copyButton.disabled = true;
+  const copyStatus = node('p', 'source-preview-copy-status');
+  copyStatus.setAttribute('role', 'status');
+  copyStatus.setAttribute('aria-live', 'polite');
+  copyStatus.hidden = true;
+  copyActions.append(copyButton, copyStatus);
+  const copyFallback = node('div', 'source-preview-copy-fallback');
+  copyFallback.hidden = true;
+  const copyGuidance = node('p', 'source-preview-copy-guidance', '剪贴板不可用，请选择文本后复制。');
+  const copyText = document.createElement('textarea');
+  copyText.className = 'source-preview-copy-text';
+  copyText.readOnly = true;
+  copyText.rows = 6;
+  copyText.setAttribute('aria-label', '可复制的引用文本');
+  const selectCopyButton = node('button', 'button button-outline source-preview-copy-select-button', '选择文本');
+  selectCopyButton.type = 'button';
+  copyFallback.append(copyGuidance, copyText, selectCopyButton);
+  copyToolbar.append(copyActions, copyFallback);
   const summary = createSourcePreviewSection('检索摘要', source.excerpt || '没有可用的检索摘要。');
   const location = createSourcePreviewSection('原文定位', formatLocation(source.location));
   const body = createSourcePreviewSection('来源正文', '正在加载命中段落…');
@@ -1011,8 +1047,55 @@ async function openSourcePreview(source, collection) {
   const contextItems = node('div', 'source-preview-context-list');
   contextItems.append(node('p', 'source-preview-text', '正在加载相邻上下文…'));
   context.append(contextItems);
-  content.append(summary.section, location.section, body.section, context);
+  content.append(copyToolbar, summary.section, location.section, body.section, context);
   dialog.append(heading, content);
+  let citationText = '';
+
+  const isPreviewActive = () => !controller.signal.aborted && dialog.isConnected;
+  const selectCopyText = () => {
+    if (!copyText.value) return;
+    try {
+      copyText.focus({ preventScroll: true });
+    } catch {
+      copyText.focus();
+    }
+    copyText.select();
+    try {
+      copyText.setSelectionRange(0, copyText.value.length);
+    } catch {
+      // Some browsers do not expose setSelectionRange for readonly textareas.
+    }
+  };
+  selectCopyButton.addEventListener('click', () => {
+    selectCopyText();
+  });
+  copyButton.addEventListener('click', async () => {
+    if (!citationText || !isPreviewActive()) return;
+    copyButton.disabled = true;
+    copyStatus.hidden = true;
+    copyStatus.dataset.state = 'busy';
+    try {
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+        throw new Error('Clipboard API unavailable');
+      }
+      await navigator.clipboard.writeText(citationText);
+      if (!isPreviewActive()) return;
+      copyFallback.hidden = true;
+      copyStatus.textContent = '已复制引用，可直接粘贴。';
+      copyStatus.dataset.state = 'success';
+      copyStatus.hidden = false;
+    } catch (error) {
+      if (!isPreviewActive()) return;
+      copyText.value = citationText;
+      copyFallback.hidden = false;
+      copyStatus.textContent = '剪贴板不可用，请选择文本后复制。';
+      copyStatus.dataset.state = 'error';
+      copyStatus.hidden = false;
+      selectCopyText();
+    } finally {
+      if (isPreviewActive()) copyButton.disabled = false;
+    }
+  });
   dialog.addEventListener('close', () => {
     controller.abort();
     dialog.remove();
@@ -1036,19 +1119,35 @@ async function openSourcePreview(source, collection) {
       index: '命中段落（索引快照，非原文）',
     };
     body.section.querySelector('h3').textContent = originLabels[payload.text_origin] || originLabels.index;
+    body.section.dataset.textOrigin = payload.text_origin || 'index';
+    body.section.dataset.sourceVerified = String(Boolean(payload.source_verified));
     body.content.textContent = hitText || '没有可显示的命中段落。';
     const snapshotNotice = node(
       'p',
-      payload.source_verified ? 'source-preview-confirmation' : 'source-preview-warning',
+      `${payload.source_verified ? 'source-preview-confirmation' : 'source-preview-warning'} source-preview-source-status`,
       payload.message || '以下仅展示索引快照，非原文。',
     );
+    snapshotNotice.dataset.textOrigin = payload.text_origin || 'index';
+    snapshotNotice.dataset.sourceVerified = String(Boolean(payload.source_verified));
     body.section.append(snapshotNotice);
+    citationText = hitText ? sourcePreviewCitationText(hitText, source, hitLocation, collection) : '';
+    copyText.value = citationText;
+    copyButton.disabled = !citationText;
+    if (!citationText) {
+      copyStatus.textContent = '当前没有可复制的命中段落。';
+      copyStatus.dataset.state = 'disabled';
+      copyStatus.hidden = false;
+    }
     contextItems.replaceChildren();
     renderSourcePreviewContext(contextItems, payload.previous, '前一段');
     renderSourcePreviewContext(contextItems, hit, '命中段落');
     renderSourcePreviewContext(contextItems, payload.next, '后一段');
   } catch (error) {
-    if (error.name === 'AbortError') return;
+    if (error.name === 'AbortError' || !isPreviewActive()) return;
+    copyButton.disabled = true;
+    copyStatus.textContent = '暂时无法准备引用文本。';
+    copyStatus.dataset.state = 'error';
+    copyStatus.hidden = false;
     body.section.replaceChildren(
       node('h3', '', '索引快照加载失败'),
       node('p', 'source-preview-warning', `无法加载命中段落：${error.message}`),

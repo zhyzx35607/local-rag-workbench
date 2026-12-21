@@ -124,6 +124,65 @@ def test_source_preview_reads_and_verifies_exact_imported_passages(tmp_path):
     assert preview["next"]["text"] == "后一段保留金色标记。"
 
 
+def test_source_preview_uses_exact_passage_id_when_duplicate_text_occurs(tmp_path):
+    source_path = tmp_path / "重复段落.txt"
+    source_path.write_text("重复段落\n\n重复段落\n\n尾段落\n", encoding="utf-8")
+    indexed_passages, _ = _read_document(source_path)
+    app = create_app(tmp_path / "collection.sqlite3")
+    app.state.collection.add_document(
+        str(source_path),
+        source_path.name,
+        "txt",
+        indexed_passages,
+        checksum=hashlib.sha256(source_path.read_bytes()).hexdigest(),
+    )
+    passages = app.state.collection.document_passages(app.state.collection.documents()[0]["id"])
+    assert passages[0].content == passages[1].content
+    assert passages[0].id != passages[1].id
+
+    with TestClient(app) as client:
+        response = client.get(f"/api/source-preview/{passages[1].id}")
+        response.raise_for_status()
+        preview = response.json()
+
+    assert preview["text_origin"] == "original"
+    assert preview["hit"]["id"] == passages[1].id
+    assert preview["hit"]["location"] == passages[1].location
+    assert preview["previous"]["id"] == passages[0].id
+    assert preview["next"]["id"] == passages[2].id
+
+
+def test_source_preview_warns_after_source_change_and_keeps_indexed_passage(tmp_path):
+    source_path = tmp_path / "已修改资料.txt"
+    source_path.write_text("重复段落\n\n索引中的命中段落\n\n重复段落\n", encoding="utf-8")
+    indexed_passages, _ = _read_document(source_path)
+    app = create_app(tmp_path / "collection.sqlite3")
+    app.state.collection.add_document(
+        str(source_path),
+        source_path.name,
+        "txt",
+        indexed_passages,
+        checksum=hashlib.sha256(source_path.read_bytes()).hexdigest(),
+    )
+    passages = app.state.collection.document_passages(app.state.collection.documents()[0]["id"])
+    source_path.write_text("重复段落\n\n修改后的原文段落\n\n重复段落\n", encoding="utf-8")
+
+    with TestClient(app) as client:
+        response = client.get(f"/api/source-preview/{passages[1].id}")
+        response.raise_for_status()
+        preview = response.json()
+
+    assert preview["text_origin"] == "index"
+    assert preview["source_verified"] is False
+    assert preview["original_file_available"] is True
+    assert "文件已变更" in preview["message"]
+    assert preview["hit"]["id"] == passages[1].id
+    assert preview["hit"]["text"] == "索引中的命中段落"
+    assert preview["previous"]["id"] == passages[0].id
+    assert preview["next"]["id"] == passages[2].id
+    assert "修改后的原文段落" not in json.dumps(preview, ensure_ascii=False)
+
+
 def test_source_preview_reports_unreadable_original_as_index_snapshot(tmp_path, monkeypatch):
     source_path = tmp_path / "不可读资料.txt"
     source_path.write_text("Indexed source snapshot", encoding="utf-8")

@@ -12,6 +12,7 @@
 - [配置模型服务](#配置模型服务)
 - [只在选定资料中提问](#只在选定资料中提问)
 - [按来源文件筛选回答引用](#按来源文件筛选回答引用)
+- [复制来源上下文引用](#复制来源上下文引用)
 - [筛选网页检索片段并导出 Markdown](#筛选网页检索片段并导出-markdown)
 - [预览与下载 Markdown 答案卡](#预览与下载-markdown-答案卡)
 - [命令行 Markdown 答案导出](#命令行-markdown-答案导出)
@@ -246,6 +247,28 @@ uv run rag-workbench serve
 可用引用卡片的编号对照当前回答。Markdown 引用清单使用完整回答中的引用。引用资料包收录已勾选的引用。
 
 可运行浏览器脚本复现从导入到打开引用原文的流程。[中文资料导入与引用验证](#中文资料导入与引用验证)
+
+### 复制来源上下文引用
+
+在回答引用卡片中点击“查看段落预览”，打开来源上下文后点击“复制引用”。复制内容只包含当前命中的段落，以及来源标题、位置和来源链接，不会把相邻段落一并放入引用：
+
+```text
+<命中文本>
+
+来源：<文档标题>
+位置：<位置>
+来源链接：<source URL>
+```
+
+如果浏览器剪贴板不可用或复制被拒绝，页面会保留完整、可选择的引用文本并提示“请选择文本后复制”。选中文本后可以使用浏览器的复制操作，也可以再次尝试“复制引用”。
+
+来源文件已经更新、删除、无法读取或无法与索引逐段对应时，页面仍会保留索引中的命中段落和上下文供复制，并明确标注“仅为索引快照，非原文”。
+
+安装项目依赖后，可在仓库根目录运行下面的冒烟命令，检查来源上下文预览、引用复制和来源不可用时的索引快照提示：
+
+```sh
+python3 scripts/smoke_rag_source_context.py
+```
 
 ### 筛选网页检索片段并导出 Markdown
 
@@ -1213,6 +1236,7 @@ uv run python scripts/smoke_chat_pins.py
 uv run python scripts/smoke_answer_bookmarks.py
 uv run python scripts/smoke_inline_document_ask.py
 uv run python scripts/smoke_source_annotations.py
+python3 scripts/smoke_rag_source_context.py
 ```
 
 `smoke_inline_document_ask.py` 使用真实浏览器在临时数据库中导入 `examples/answer_export/退款须知.md`，验证选中原文提问、结合文档上下文追问、点击来源引用，以及返回并恢复原文选区。
