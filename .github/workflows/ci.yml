@@ -114,6 +114,8 @@ jobs:
         run: uv run --no-sync python scripts/smoke_source_file_filter.py
       - name: 验收网页检索来源筛选和片段 Markdown 导出
         run: uv run --no-sync python scripts/smoke_source_filter_export.py
+      - name: 验收限定检索证据 Markdown 导出
+        run: uv run --no-sync python scripts/smoke_rag_search_excerpt_export.py
       - name: 验收选中文档范围检索、来源和原文跳转
         env:
           TMPDIR: ${{ runner.temp }}

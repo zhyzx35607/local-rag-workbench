@@ -19,7 +19,7 @@ from .answer import answer_question
 from .document_compare import compare_documents
 from .faq import build_faq, faq_html, faq_markdown
 from .ingest import import_path, reindex_document
-from .storage import Collection
+from .storage import Collection, passage_json
 from .web import create_app, database_path, seed_demo
 
 
@@ -75,6 +75,11 @@ def _parser() -> argparse.ArgumentParser:
     search_parser.add_argument(
         "--source", action="append", default=[],
         help="仅检索指定资料标题或路径，可重复选择多份资料",
+    )
+    search_parser.add_argument(
+        "--markdown", "--out", "--output", dest="markdown", nargs="?",
+        const=Path("-"), type=Path,
+        help="将检索结果导出为 Markdown，可选输出路径；省略路径时写入标准输出",
     )
 
     ask_parser = commands.add_parser("ask", help="基于资料集提问并查看引用")
@@ -446,6 +451,40 @@ def main(argv: list[str] | None = None) -> None:
             collection = _collection(database, args.collection or "default")
             document_ids = _selected_document_ids(collection, args.source)
             results = collection.search(query, document_ids=document_ids)
+            if args.markdown:
+                from rag_workbench.search_excerpt_export import render_search_excerpt_markdown
+
+                source_scope = resolve_document_scope(collection, document_ids)
+                source_scope = {
+                    **source_scope,
+                    "collection": collection.collection_name,
+                    "matched_document_ids": list(dict.fromkeys(
+                        result.document_id
+                        for result in results
+                        if result.document_id is not None
+                    )),
+                    "result_count": len(results),
+                }
+                passages = []
+                for result in results:
+                    source = passage_json(result, excerpt_limit=len(result.content))
+                    source["text"] = result.content
+                    source["content"] = result.content
+                    passages.append(source)
+                try:
+                    markdown = render_search_excerpt_markdown(
+                        query, source_scope, passages
+                    )
+                    if str(args.markdown) == "-":
+                        sys.stdout.write(markdown)
+                    else:
+                        args.markdown.parent.mkdir(parents=True, exist_ok=True)
+                        args.markdown.write_text(markdown, encoding="utf-8")
+                except (OSError, ValueError, RuntimeError) as error:
+                    parser.error(str(error))
+                if str(args.markdown) != "-":
+                    print(f"已将检索摘录写入 {args.markdown}")
+                return
             if document_ids is not None:
                 scope = resolve_document_scope(collection, document_ids)
                 titles = "、".join(document["title"] for document in scope["documents"])

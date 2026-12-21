@@ -58,6 +58,18 @@ def test_search_parser_accepts_collection_and_repeatable_sources() -> None:
     assert arguments.source == ["差旅制度.md", "/tmp/旧版差旅制度.md"]
 
 
+def test_search_parser_allows_markdown_without_an_output_path() -> None:
+    arguments = _parser().parse_args(["search", "差旅", "--markdown"])
+
+    assert arguments.markdown == Path("-")
+
+
+def test_search_parser_keeps_explicit_markdown_output_path() -> None:
+    arguments = _parser().parse_args(["search", "差旅", "--out", "evidence.md"])
+
+    assert arguments.markdown == Path("evidence.md")
+
+
 def test_search_help_describes_collection_and_selected_sources(tmp_path: Path) -> None:
     result = _run_cli(tmp_path / "help.sqlite3", "search", "--help")
 
@@ -66,6 +78,7 @@ def test_search_help_describes_collection_and_selected_sources(tmp_path: Path) -
     assert "--source" in result.stdout
     assert "默认为 default" in result.stdout
     assert "可重复选择多份资料" in result.stdout
+    assert "可选输出路径" in result.stdout
 
 
 def test_search_limits_results_to_selected_sources(search_documents) -> None:
@@ -134,6 +147,35 @@ def test_search_selected_source_no_hits_does_not_expand_scope(search_documents) 
     assert "500 元" not in result.stdout
     assert "300 元" not in result.stdout
     assert "100 元" not in result.stdout
+
+
+def test_search_markdown_without_path_writes_only_markdown_to_stdout(search_documents) -> None:
+    database, _ = search_documents
+    result = _run_cli(
+        database, "search", "差旅住宿报销上限", "--collection", "demo",
+        "--source", "差旅制度.md", "--markdown",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith("# 搜索片段导出\n")
+    assert "查询词" in result.stdout
+    assert "检索摘录写入" not in result.stdout
+    assert "500 元" in result.stdout
+
+
+def test_search_markdown_path_writes_file_and_prints_chinese_success(search_documents) -> None:
+    database, _ = search_documents
+    output = database.parent / "exports" / "evidence.md"
+    result = _run_cli(
+        database, "search", "差旅住宿报销上限", "--collection", "demo",
+        "--source", "差旅制度.md", "--markdown", str(output),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert output.exists()
+    assert output.read_text(encoding="utf-8").startswith("# 搜索片段导出\n")
+    assert f"已将检索摘录写入 {output}" in result.stdout
+    assert "检索范围：" not in result.stdout
 
 
 def test_search_without_source_keeps_default_collection_scope(search_documents) -> None:
