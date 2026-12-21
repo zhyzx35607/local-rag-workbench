@@ -25,8 +25,8 @@
     const all = selectedIds === null;
     search.setCustomValidity('');
     summary.textContent = all
-      ? `整个知识库 · 共 ${documents.length} 份资料`
-      : `仅所选 ${selectedIds.size} 份资料`;
+      ? `当前范围：整个知识库 · 共 ${documents.length} 份资料`
+      : `当前范围：仅所选 ${selectedIds.size} 份资料`;
     summary.dataset.empty = String(!all && !selectedIds.size);
     restore.disabled = all;
     selectedList.replaceChildren();
@@ -94,7 +94,7 @@
   function mount(container) {
     root = element('fieldset', 'question-source-filters');
     root.id = 'question-source-picker';
-    root.append(element('legend', '', '本次提问资料'));
+    root.append(element('legend', '', '搜索与问答资料范围'));
     const toolbar = element('div', 'question-source-toolbar');
     summary = element('span', 'question-source-summary');
     summary.id = 'question-source-summary';
@@ -108,14 +108,15 @@
     search = element('input', 'question-source-search');
     search.id = 'question-source-search';
     search.type = 'search';
-    search.placeholder = '搜索文档名称，勾选本次要问的资料';
-    search.setAttribute('aria-label', '搜索本次提问资料');
+    search.placeholder = '搜索资料名称，勾选搜索和提问的资料';
+    search.setAttribute('aria-label', '搜索可选资料名称');
     search.addEventListener('input', renderChoices);
     choices = element('div', 'question-source-options');
     choices.id = 'question-source-options';
     choices.setAttribute('role', 'group');
-    choices.setAttribute('aria-label', '选择本次提问资料');
-    root.append(toolbar, selectedList, search, choices);
+    choices.setAttribute('aria-label', '选择搜索与问答资料');
+    const hint = element('p', 'question-source-hint', '搜索原文和普通问答共用此范围；多知识库比较不受此范围限制。');
+    root.append(toolbar, hint, selectedList, search, choices);
     container.replaceChildren(root);
     renderChoices();
     renderSelection();

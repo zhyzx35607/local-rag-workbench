@@ -104,6 +104,7 @@ const elements = {
   searchResultCount: document.querySelector('#search-result-count'),
   searchExportButton: document.querySelector('#search-export-button'),
   searchExportStatus: document.querySelector('#search-export-status'),
+  searchScope: document.querySelector('#search-scope'),
   searchResults: document.querySelector('#search-results'),
   askForm: document.querySelector('#ask-form'),
   question: document.querySelector('#question'),
@@ -931,8 +932,6 @@ function updateKnowledgeBaseCompareMode() {
   const wasEnabled = !elements.knowledgeBaseComparePicker.hidden;
   elements.knowledgeBaseComparePicker.hidden = !enabled;
   elements.askEvidenceFilters.hidden = enabled;
-  elements.questionSourceFilters.hidden = enabled;
-  elements.questionSourceFilters.querySelector('fieldset').disabled = enabled;
   if (enabled === wasEnabled) return;
   resetConversation({ clearQuestion: false });
 }
@@ -4051,6 +4050,8 @@ function cancelSearchExport() {
 }
 
 function resetSearchResultControls() {
+  elements.searchScope.replaceChildren();
+  elements.searchScope.hidden = true;
   elements.searchSourceFilter.value = '';
   elements.searchSourceFilter.disabled = true;
   elements.searchSourceOptions.replaceChildren();
@@ -4231,6 +4232,7 @@ elements.searchForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const query = elements.searchQuery.value.trim();
   if (!query) return;
+  if (!window.questionSourceFilters.canSubmit()) return;
   cancelSearchExport();
   resetSearchResultControls();
   const collection = currentCollection;
@@ -4240,12 +4242,20 @@ elements.searchForm.addEventListener('submit', async (event) => {
   elements.searchResults.replaceChildren(node('div', 'loading-state', '正在搜索已索引的原文片段…'));
   try {
     const searchParams = new URLSearchParams({ q: query, collection });
+    const documentIds = window.questionSourceFilters.documentIds();
+    if (documentIds !== null) {
+      documentIds.forEach((documentId) => searchParams.append('document_ids', String(documentId)));
+    }
     answerFilters(collection).document_tags.forEach((tag) => searchParams.append('document_tags', tag));
     const payload = await request(`/api/search?${searchParams}`);
     if (collection !== currentCollection || revision !== collectionRevision || requestVersion !== searchRequestVersion) return;
+    if (payload.source_scope) {
+      elements.searchScope.replaceChildren(window.questionSourceFilters.renderScope(payload.source_scope));
+      elements.searchScope.hidden = false;
+    }
     const results = payload.results || [];
     if (!results.length) {
-      showEmpty(elements.searchResults, '没有匹配的原文片段', '请尝试其他短语或导入更多文档。');
+      showEmpty(elements.searchResults, '当前检索范围内没有匹配的原文片段', '请调整资料范围或关键词后重试；不会自动搜索范围外的资料。');
     } else {
       renderSearchResults(results, collection);
     }
@@ -4260,7 +4270,14 @@ elements.searchForm.addEventListener('submit', async (event) => {
 
 elements.newConversationButton.addEventListener('click', () => resetConversation({ focus: true }));
 elements.askEvidenceFilters.addEventListener('change', resetConversationForScope);
-window.addEventListener('questionsourceschange', resetConversationForScope);
+window.addEventListener('questionsourceschange', () => {
+  searchRequestVersion += 1;
+  cancelSearchExport();
+  resetSearchResultControls();
+  setButtonBusy(elements.searchButton, false, '搜索');
+  showEmpty(elements.searchResults, '资料范围已更改', '请重新搜索，结果将仅来自当前资料范围。');
+  resetConversationForScope();
+});
 
 elements.askForm.addEventListener('submit', async (event) => {
   event.preventDefault();
