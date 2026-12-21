@@ -125,14 +125,14 @@ def test_source_preview_reads_and_verifies_exact_imported_passages(tmp_path):
 
 
 def test_source_preview_uses_exact_passage_id_when_duplicate_text_occurs(tmp_path):
-    source_path = tmp_path / "重复段落.txt"
-    source_path.write_text("重复段落\n\n重复段落\n\n尾段落\n", encoding="utf-8")
+    source_path = tmp_path / "重复段落.md"
+    source_path.write_text("## 前段\n\n重复段落\n\n## 命中\n\n重复段落\n\n## 尾段\n\n尾段落\n", encoding="utf-8")
     indexed_passages, _ = _read_document(source_path)
     app = create_app(tmp_path / "collection.sqlite3")
     app.state.collection.add_document(
         str(source_path),
         source_path.name,
-        "txt",
+        "md",
         indexed_passages,
         checksum=hashlib.sha256(source_path.read_bytes()).hexdigest(),
     )
@@ -153,19 +153,20 @@ def test_source_preview_uses_exact_passage_id_when_duplicate_text_occurs(tmp_pat
 
 
 def test_source_preview_warns_after_source_change_and_keeps_indexed_passage(tmp_path):
-    source_path = tmp_path / "已修改资料.txt"
-    source_path.write_text("重复段落\n\n索引中的命中段落\n\n重复段落\n", encoding="utf-8")
+    source_path = tmp_path / "已修改资料.md"
+    original = "## 前段\n\n重复段落\n\n## 命中\n\n索引中的命中段落\n\n## 尾段\n\n重复段落\n"
+    source_path.write_text(original, encoding="utf-8")
     indexed_passages, _ = _read_document(source_path)
     app = create_app(tmp_path / "collection.sqlite3")
     app.state.collection.add_document(
         str(source_path),
         source_path.name,
-        "txt",
+        "md",
         indexed_passages,
         checksum=hashlib.sha256(source_path.read_bytes()).hexdigest(),
     )
     passages = app.state.collection.document_passages(app.state.collection.documents()[0]["id"])
-    source_path.write_text("重复段落\n\n修改后的原文段落\n\n重复段落\n", encoding="utf-8")
+    source_path.write_text(original.replace("索引中的命中段落", "修改后的原文段落"), encoding="utf-8")
 
     with TestClient(app) as client:
         response = client.get(f"/api/source-preview/{passages[1].id}")

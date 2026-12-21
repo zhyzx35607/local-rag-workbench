@@ -28,9 +28,20 @@ ocr_status = scanned_pdf_import.ocr_status
 def _split_text(text: str) -> list[tuple[str, int]]:
     paragraphs = [(match.group().strip(), match.start()) for match in re.finditer(r"\S.*?(?=\n\s*\n|$)", text, re.DOTALL)]
     chunks: list[tuple[str, int]] = []
+    current: list[str] = []
+    current_start = 0
+    current_length = 0
+
+    def flush() -> None:
+        nonlocal current, current_length
+        if current:
+            chunks.append(("\n\n".join(current), current_start))
+            current = []
+            current_length = 0
 
     for paragraph, offset in paragraphs:
         if len(paragraph) > MAX_PASSAGE_CHARS:
+            flush()
             start = 0
             while start < len(paragraph):
                 end = min(start + MAX_PASSAGE_CHARS, len(paragraph))
@@ -49,7 +60,15 @@ def _split_text(text: str) -> list[tuple[str, int]]:
                     break
                 start = max(start + 1, end - OVERLAP_CHARS)
             continue
-        chunks.append((paragraph, offset))
+        addition_length = len(paragraph) + (2 if current else 0)
+        if current and current_length + addition_length > MAX_PASSAGE_CHARS:
+            flush()
+        if not current:
+            current_start = offset
+        current.append(paragraph)
+        current_length += len(paragraph) + (2 if len(current) > 1 else 0)
+
+    flush()
     return chunks
 
 

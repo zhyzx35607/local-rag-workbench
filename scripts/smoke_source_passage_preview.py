@@ -5,20 +5,23 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
 import tempfile
 import time
+import traceback
 from pathlib import Path
 from urllib.error import URLError
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, quote, quote_plus, urlencode, urlsplit
 from urllib.request import urlopen
 
-from playwright.sync_api import ConsoleMessage, Page, Response, expect, sync_playwright
+from playwright.sync_api import ConsoleMessage, Page, Request, Response, expect, sync_playwright
 
 
 ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "examples" / "source_passage_preview"
 COLLECTION = "来源段落预览冒烟验证"
 EVIDENCE_ENV = "SOURCE_PASSAGE_PREVIEW_EVIDENCE_DIR"
 ALPHA_FILENAME = "甲方采购政策.md"
@@ -35,8 +38,14 @@ SEARCH_QUERY = "政策"
 class EvidenceLog:
     """Print and persist a sanitized, path-free acceptance log."""
 
-    def __init__(self, output_path: Path) -> None:
+    def __init__(self, output_path: Path, sanitized_paths: tuple[Path, ...]) -> None:
         self.output_path = output_path
+        self.sanitized_paths = sanitized_paths
+        self.secrets = tuple(
+            value for name, value in os.environ.items()
+            if re.search(r"(?:KEY|TOKEN|PASSWORD|SECRET|CREDENTIAL)(?:_|$)", name, re.I)
+            and len(value) >= 8
+        )
         self.lines = [
             "# 来源段落预览真实实跑输出",
             "",
@@ -47,12 +56,36 @@ class EvidenceLog:
         self.flush()
 
     def add(self, message: str) -> None:
+        message = self.sanitize(message)
         print(message, flush=True)
         self.lines.append(f"- {message}")
         self.flush()
 
     def flush(self) -> None:
         self.output_path.write_text("\n".join(self.lines) + "\n", encoding="utf-8")
+
+    def sanitize(self, text: str) -> str:
+        for secret in sorted(self.secrets, key=len, reverse=True):
+            text = text.replace(secret, "<已脱敏>")
+        replacements = {
+            candidate
+            for path in self.sanitized_paths
+            for candidate in (str(path), quote(str(path)), quote_plus(str(path)))
+        }
+        for candidate in sorted(replacements, key=len, reverse=True):
+            text = text.replace(candidate, "<工作目录>")
+        return re.sub(r'File "(/[^"\n]+)"', 'File "<运行环境>"', text)
+
+    def write(self, filename: str, text: str) -> None:
+        (self.output_path.parent / filename).write_text(self.sanitize(text), encoding="utf-8")
+
+    def event(self, kind: str, **details: object) -> None:
+        record = {
+            name: self.sanitize(value) if isinstance(value, str) else value
+            for name, value in {"event": kind, **details}.items()
+        }
+        with (self.output_path.parent / "browser-events.jsonl").open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
 def wait_for_server(server: subprocess.Popen[bytes], base: str, evidence: EvidenceLog) -> None:
@@ -127,8 +160,6 @@ def preview_api(page: Page, base: str, passage_id: int) -> dict[str, object]:
 def verify_preview(
     page: Page,
     base: str,
-    screenshot_path: Path,
-    fixtures: Path,
     evidence: EvidenceLog,
 ) -> None:
     page.goto(base, wait_until="domcontentloaded")
@@ -137,21 +168,10 @@ def verify_preview(
     expect(page.locator("#collection-select")).to_have_value(COLLECTION, timeout=30_000)
     evidence.add(f"创建隔离资料集：{COLLECTION}。")
 
-    fixtures.mkdir()
-    alpha_path = fixtures / ALPHA_FILENAME
-    beta_path = fixtures / BETA_FILENAME
-    alpha_path.write_text(
-        f"# 甲方采购政策说明\n\n## 前置背景\n\n{ALPHA_PREVIOUS}\n\n"
-        f"## 命中政策\n\n{ALPHA_HIT}\n\n## 后续说明\n\n{ALPHA_NEXT}\n",
-        encoding="utf-8",
-    )
-    beta_path.write_text(
-        f"# 乙方报销政策说明\n\n## 前置背景\n\n{BETA_PREVIOUS}\n\n"
-        f"## 命中政策\n\n{BETA_HIT}\n\n## 后续说明\n\n{BETA_NEXT}\n",
-        encoding="utf-8",
-    )
+    alpha_path = FIXTURES / ALPHA_FILENAME
+    beta_path = FIXTURES / BETA_FILENAME
     evidence.add(
-        f"准备两份明显不同的中文合成资料：{ALPHA_FILENAME}（QINGSONG-731）和 "
+        f"读取 examples/source_passage_preview/ 中的两份正式中文合成示例：{ALPHA_FILENAME}（QINGSONG-731）和 "
         f"{BETA_FILENAME}（LANHUA-284）。"
     )
 
@@ -209,6 +229,9 @@ def verify_preview(
         has=page.locator(".result-document", has_text=ALPHA_FILENAME)
     )
     expect(alpha_card).to_have_count(1)
+    source_url = alpha_card.locator("a.result-card").get_attribute("href")
+    assert source_url and urlsplit(source_url).path == f"/source/{alpha_result['id']}", source_url
+    assert parse_qs(urlsplit(source_url).query)["collection"] == [COLLECTION], source_url
     page.locator("#search-results").scroll_into_view_if_needed()
     scroll_before = page.evaluate("window.scrollY")
     preview_url = f"/api/source-preview/{alpha_result['id']}?"
@@ -236,10 +259,29 @@ def verify_preview(
         context.nth(index).locator(".source-preview-text").inner_text()
         for index in range(3)
     ] == [ALPHA_PREVIOUS, ALPHA_HIT, ALPHA_NEXT]
-    page.screenshot(path=str(screenshot_path), full_page=True)
+    dialog.locator(".source-preview-copy-button").click()
+    copy_status = dialog.locator(".source-preview-copy-status")
+    expect(copy_status).to_have_text("已复制引用，可直接粘贴。")
+    expect(copy_status).to_have_attribute("data-state", "success")
+    copied = page.evaluate("navigator.clipboard.readText()")
+    assert copied == (
+        f"{ALPHA_HIT}\n\n来源：{ALPHA_FILENAME}\n"
+        f"位置：{alpha_preview['hit']['location']}\n来源链接：{source_url}"
+    ), copied
+    assert all(text not in copied for text in (ALPHA_PREVIOUS, ALPHA_NEXT, "LANHUA-284")), copied
+    evidence.write("copied-citation.txt", copied + "\n")
+    page.screenshot(
+        path=str(evidence.output_path.parent / "source-passage-preview.png"),
+        full_page=True,
+        mask=[page.locator("#collection-feedback"), page.locator(".document-metadata")],
+    )
     evidence.add(
         "来源段落预览弹窗核对通过：显示甲方来源文档、已核对命中段落、前一段和后一段；"
         "已保存脱敏截图 source-passage-preview.png。"
+    )
+    evidence.add(
+        "真实剪贴板复制核对通过：点击“复制引用”后读取 navigator.clipboard.readText()，"
+        "逐字核对命中正文、来源标题、位置和来源链接；不混入前后段或乙方资料，已保存 copied-citation.txt。"
     )
 
     dialog.locator(".source-preview-close").click()
@@ -260,6 +302,30 @@ def verify_preview(
         f"{scroll_after}px。"
     )
 
+    with page.expect_popup() as pending_popup:
+        alpha_card.locator("a.result-card").click()
+    source_page = pending_popup.value
+    try:
+        source_page.wait_for_load_state("domcontentloaded")
+        assert source_page.url == f"{base}{source_url}", source_page.url
+        expect(source_page.locator("h1")).to_have_text(ALPHA_FILENAME)
+        expect(source_page.locator(".source-location")).to_have_text(alpha_preview["hit"]["location"])
+        expect(source_page.locator("#annotation-source-text")).to_have_attribute(
+            "data-passage-id", str(alpha_result["id"])
+        )
+        expect(source_page.locator(".source-transcript pre")).to_have_text(ALPHA_HIT)
+        source_page.screenshot(
+            path=str(evidence.output_path.parent / "source-location.png"),
+            full_page=True,
+            mask=[source_page.locator(".source-page-workspace > p code")],
+        )
+        evidence.add(
+            f"真实原文定位核对通过：点击来源卡打开 {source_url}；"
+            "新页标题、位置、data-passage-id 和引用片段全部一致，已保存 source-location.png。"
+        )
+    finally:
+        source_page.close()
+
     page.locator("#search-query").fill("LANHUA-284")
     with page.expect_response("**/api/search?**", timeout=30_000):
         page.locator("#search-button").click()
@@ -274,31 +340,51 @@ def verify_preview(
     )
 
 
-def verify_browser(base: str, screenshot_path: Path, fixtures: Path, evidence: EvidenceLog) -> None:
+def verify_browser(base: str, evidence: EvidenceLog) -> None:
     errors: list[str] = []
 
     def record_console(message: ConsoleMessage) -> None:
+        evidence.event("console", level=message.type, text=message.text)
         if message.type == "error":
             errors.append(f"console.error {message.text}")
 
     def record_page_error(error: Exception) -> None:
+        evidence.event("pageerror", text=str(error))
         errors.append(f"pageerror {error}")
 
     def record_response(response: Response) -> None:
-        if response.status >= 500:
+        evidence.event("response", status=response.status, url=response.url)
+        if response.status >= 400:
             errors.append(f"HTTP {response.status} {response.url}")
+
+    def record_request_failure(request: Request) -> None:
+        evidence.event("requestfailed", url=request.url, failure=request.failure)
+        errors.append(f"requestfailed {request.url} {request.failure}")
+
+    def observe_page(page: Page) -> None:
+        evidence.event("page-open")
+        page.on("console", record_console)
+        page.on("pageerror", record_page_error)
+        page.on("response", record_response)
+        page.on("requestfailed", record_request_failure)
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         try:
-            page = browser.new_page()
-            page.on("console", record_console)
-            page.on("pageerror", record_page_error)
-            page.on("response", record_response)
-            verify_preview(page, base, screenshot_path, fixtures, evidence)
+            context = browser.new_context(
+                viewport={"width": 1440, "height": 1000},
+                permissions=["clipboard-read", "clipboard-write"],
+            )
+            context.on("page", observe_page)
+            try:
+                page = context.new_page()
+                verify_preview(page, base, evidence)
+            finally:
+                context.close()
         finally:
             browser.close()
     assert not errors, "\n".join(errors)
+    evidence.add("浏览器诊断通过：主页面及原文新页均无 console.error、pageerror、失败请求或 HTTP 4xx/5xx。")
 
 
 def main() -> int:
@@ -307,9 +393,12 @@ def main() -> int:
     work = Path(tempfile.mkdtemp(prefix="source-passage-preview-smoke-", dir=temp_root))
     evidence_directory = Path(os.environ.get(EVIDENCE_ENV) or work)
     evidence_directory.mkdir(parents=True, exist_ok=True)
-    evidence = EvidenceLog(evidence_directory / "source-passage-preview-output.md")
-    screenshot_path = evidence_directory / "source-passage-preview.png"
-    fixtures = work / "资料"
+    evidence = EvidenceLog(
+        evidence_directory / "source-passage-preview-output.md",
+        (work, ROOT, Path(sys.prefix), Path.home(), temp_root),
+    )
+    evidence.write("browser-events.jsonl", "")
+    evidence.write("exception-traceback.txt", "本次执行无异常 traceback。\n")
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -323,10 +412,11 @@ def main() -> int:
     ):
         environment.pop(name, None)
 
-    log_path = work / "uvicorn.log"
+    stdout_path = work / "uvicorn-stdout.log"
+    stderr_path = work / "uvicorn-stderr.log"
     server: subprocess.Popen[bytes] | None = None
     try:
-        with log_path.open("w", encoding="utf-8") as log:
+        with stdout_path.open("w", encoding="utf-8") as stdout, stderr_path.open("w", encoding="utf-8") as stderr:
             server = subprocess.Popen(
                 [
                     sys.executable, "-m", "uvicorn", "local_rag.web:create_app",
@@ -334,14 +424,15 @@ def main() -> int:
                 ],
                 cwd=ROOT,
                 env=environment,
-                stdout=log,
-                stderr=subprocess.STDOUT,
+                stdout=stdout,
+                stderr=stderr,
             )
             wait_for_server(server, base, evidence)
-            verify_browser(base, screenshot_path, fixtures, evidence)
-        evidence.add("冒烟验证完成：真实应用、网页导入、API 检索、来源段落和相邻上下文均已核对。")
+            verify_browser(base, evidence)
+        evidence.add("冒烟验证完成：正式示例网页导入及索引、真实检索、段落展开、相邻上下文、剪贴板复制和原文定位均通过。")
         return 0
     except Exception as error:
+        evidence.write("exception-traceback.txt", traceback.format_exc())
         evidence.add(f"冒烟验证失败：{type(error).__name__}。")
         return 1
     finally:
@@ -352,6 +443,14 @@ def main() -> int:
             except subprocess.TimeoutExpired:
                 server.kill()
                 server.wait(timeout=5)
+        for path in (stdout_path, stderr_path):
+            evidence.write(path.name, path.read_text(encoding="utf-8", errors="replace") if path.exists() else "")
+        evidence.write(
+            "uvicorn-sanitized.log",
+            "=== stdout ===\n" + (evidence_directory / stdout_path.name).read_text(encoding="utf-8")
+            + "\n=== stderr ===\n" + (evidence_directory / stderr_path.name).read_text(encoding="utf-8"),
+        )
+        evidence.add("诊断证据已保存：browser-events.jsonl、脱敏后的 uvicorn stdout/stderr 和合并日志、exception-traceback.txt。")
         evidence.flush()
 
 

@@ -264,11 +264,15 @@ uv run rag-workbench serve
 
 来源文件已经更新、删除、无法读取或无法与索引逐段对应时，页面仍会保留索引中的命中段落和上下文供复制，并明确标注“仅为索引快照，非原文”。
 
-安装项目依赖后，可在仓库根目录运行下面的冒烟命令，检查来源上下文预览、引用复制和来源不可用时的索引快照提示：
+安装项目依赖和 Chromium 后，可在仓库根目录运行下面的真实浏览器冒烟命令。脚本通过网页正式导入并索引 `examples/source_passage_preview/` 中两份不含个人资料的中文合成示例，验证检索、上下文展开、实际剪贴板复制、原文定位及关闭弹窗后的状态保留：
 
 ```sh
-python3 scripts/smoke_rag_source_context.py
+uv run --no-sync playwright install chromium
+SOURCE_PASSAGE_PREVIEW_EVIDENCE_DIR=/tmp/source-passage-preview-evidence \
+  uv run --no-sync python scripts/smoke_source_passage_preview.py
 ```
+
+证据目录包含两张截图、实际复制的 `copied-citation.txt`、逐步验收记录、浏览器事件、脱敏后的服务标准输出与错误日志，以及完整异常 traceback（成功时记录无异常）。数据库与运行工作目录不纳入证据；详见 `docs/验收/来源段落预览真实验收.md`。
 
 ### 筛选网页检索片段并导出 Markdown
 
@@ -1236,7 +1240,7 @@ uv run python scripts/smoke_chat_pins.py
 uv run python scripts/smoke_answer_bookmarks.py
 uv run python scripts/smoke_inline_document_ask.py
 uv run python scripts/smoke_source_annotations.py
-python3 scripts/smoke_rag_source_context.py
+uv run --no-sync python scripts/smoke_source_passage_preview.py
 ```
 
 `smoke_inline_document_ask.py` 使用真实浏览器在临时数据库中导入 `examples/answer_export/退款须知.md`，验证选中原文提问、结合文档上下文追问、点击来源引用，以及返回并恢复原文选区。
