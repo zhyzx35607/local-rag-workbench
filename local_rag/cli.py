@@ -276,18 +276,25 @@ def _read_answer_session(path: Path, answer_number: int) -> dict[str, object]:
 def _selected_document_ids(collection: Collection, names: list[str]) -> list[int] | None:
     if not names:
         return None
+
+    def resolve_source_path(value: str) -> Path | None:
+        try:
+            return Path(value).expanduser().resolve()
+        except (OSError, RuntimeError, ValueError):
+            return None
+
     documents = collection.documents()
     selected = []
     for name in names:
-        normalized_path = Path(name).expanduser().resolve()
+        source_path = resolve_source_path(name)
         matches = [
             document
             for document in documents
             if (
                 document["title"] == name
                 or document["path"] == name
-                or Path(document["path"]).expanduser().resolve() == normalized_path
                 or Path(document["path"]).name == name
+                or (source_path is not None and resolve_source_path(document["path"]) == source_path)
             )
         ]
         if len(matches) != 1:

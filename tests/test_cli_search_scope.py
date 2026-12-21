@@ -107,6 +107,20 @@ def test_search_matches_relative_source_path(search_documents) -> None:
     assert "500 元" not in result.stdout
 
 
+def test_search_matches_literal_tilde_in_document_title(tmp_path: Path) -> None:
+    database = tmp_path / "search-scope.sqlite3"
+    title = "~ 差旅制度"
+    Collection(database).add_document(
+        str(tmp_path / "policy.md"), title, "md", [("差旅住宿报销上限为 500 元。", "第 1 段")],
+    )
+
+    result = _run_cli(database, "search", "差旅住宿报销上限", "--source", title)
+
+    assert result.returncode == 0, result.stderr
+    assert f"检索范围：仅所选 1 份资料（{title}）" in result.stdout
+    assert "500 元" in result.stdout
+
+
 def test_search_selected_source_no_hits_does_not_expand_scope(search_documents) -> None:
     database, _ = search_documents
     result = _run_cli(

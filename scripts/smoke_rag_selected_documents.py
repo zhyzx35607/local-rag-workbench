@@ -10,14 +10,17 @@ import shlex
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.error import URLError
 from urllib.parse import parse_qs, urlparse
 from urllib.request import urlopen
 
-from playwright.sync_api import Page, Playwright, expect, sync_playwright
+if TYPE_CHECKING:
+    from playwright.sync_api import Page, Playwright
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,18 +36,43 @@ FIXTURES = (
 )
 
 
-def find_cli(temporary_root: Path) -> Path:
-    candidates = [
-        temporary_root / "venv" / "bin" / "rag-workbench",
-        temporary_root / "venv-ci" / "bin" / "rag-workbench",
-    ]
-    configured = shutil.which("rag-workbench")
-    if configured:
-        candidates.append(Path(configured))
-    for candidate in candidates:
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return candidate
-    raise RuntimeError("未找到已安装的 rag-workbench CLI，请先安装项目。")
+def run_in_temporary_environment(temporary_root: Path, evidence: Path) -> int:
+    with tempfile.TemporaryDirectory(prefix="rag-selected-documents-environment-", dir=temporary_root) as temporary:
+        work = Path(temporary)
+        virtual_environment = work / "venv"
+        cache = work / "cache"
+        cache.mkdir()
+        environment = os.environ.copy()
+        if not environment.get("PLAYWRIGHT_BROWSERS_PATH") and sys.platform.startswith("linux"):
+            browser_cache = Path(environment.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+            environment["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_cache / "ms-playwright")
+        environment.update({
+            "UV_PROJECT_ENVIRONMENT": str(virtual_environment),
+            "UV_CACHE_DIR": str(cache / "uv"),
+            "UV_PYTHON_INSTALL_DIR": str(cache / "python"),
+            "XDG_CACHE_HOME": str(cache),
+            "PYTHONPYCACHEPREFIX": str(cache / "pycache"),
+            "PYTHONUNBUFFERED": "1",
+            "TMPDIR": str(temporary_root), "TMP": str(temporary_root), "TEMP": str(temporary_root),
+            "RAG_SELECTED_DOCUMENTS_EVIDENCE_DIR": str(evidence),
+            "_RAG_SELECTED_DOCUMENTS_VENV": str(virtual_environment),
+        })
+        command = ["uv", "sync", "--dev", "--locked", "--no-editable", "--python", sys.executable]
+        log_path = evidence / "install.log"
+        print(f"安装当前检出：{shlex.join(command)}\n安装日志：{log_path}", flush=True)
+        with log_path.open("w", encoding="utf-8") as log:
+            log.write(f"$ {shlex.join(command)}\n")
+            log.flush()
+            installed = subprocess.run(
+                command, cwd=ROOT, env=environment, stdout=log, stderr=subprocess.STDOUT, timeout=600,
+            )
+        if installed.returncode:
+            raise RuntimeError(f"临时环境安装失败：\n{log_path.read_text(encoding='utf-8')}")
+        binary_directory = virtual_environment / ("Scripts" if os.name == "nt" else "bin")
+        python = binary_directory / ("python.exe" if os.name == "nt" else "python")
+        return subprocess.run(
+            [str(python), str(Path(__file__).resolve())], cwd=ROOT, env=environment,
+        ).returncode
 
 
 def evidence_directory(temporary_root: Path) -> Path:
@@ -97,16 +125,23 @@ def verify_cli(
     arguments = ["search", QUERY, "--collection", COLLECTION]
     full = run_cli(cli, arguments, environment, evidence)
     assert all(amount in full for amount in ("500 元", "300 元")), full
+    assert all(title in full for title in TRAVEL_TITLES), full
+    assert MEETING_TITLE not in full, full
     single = run_cli(cli, [*arguments, "--source", TRAVEL_TITLES[0]], environment, evidence)
+    assert f"检索范围：仅所选 1 份资料（{TRAVEL_TITLES[0]}）" in single, single
     assert "500 元" in single and "300 元" not in single, single
-    assert TRAVEL_TITLES[1] not in single and "仅所选 1 份资料" in single, single
+    assert TRAVEL_TITLES[0] in single and TRAVEL_TITLES[1] not in single, single
     multiple = run_cli(
         cli, [*arguments, "--source", TRAVEL_TITLES[0], "--source", TRAVEL_TITLES[1]],
         environment, evidence,
     )
     assert all(amount in multiple for amount in ("500 元", "300 元")), multiple
-    assert "仅所选 2 份资料" in multiple, multiple
+    expected_multiple_scope = f"检索范围：仅所选 2 份资料（{'、'.join(TRAVEL_TITLES)}）"
+    assert expected_multiple_scope in multiple, multiple
+    assert all(title in multiple for title in TRAVEL_TITLES), multiple
+    assert MEETING_TITLE not in multiple, multiple
     unrelated = run_cli(cli, [*arguments, "--source", MEETING_TITLE], environment, evidence)
+    assert f"检索范围：仅所选 1 份资料（{MEETING_TITLE}）" in unrelated, unrelated
     assert NO_MATCH in unrelated, unrelated
     assert all(value not in unrelated for value in (*TRAVEL_TITLES, "500 元", "300 元")), unrelated
     print("通过：CLI 全库、单选、多选及无关资料零命中，documents 输出可解析。", flush=True)
@@ -149,6 +184,8 @@ def wait_for_server(server: subprocess.Popen[bytes], base: str, log: Path) -> No
 
 
 def select_documents(page: Page, titles: tuple[str, ...], documents: dict[str, int]) -> None:
+    from playwright.sync_api import expect
+
     page.locator("#question-source-search").fill("")
     for checkbox in page.locator("#question-source-options input").all():
         if checkbox.is_checked():
@@ -161,11 +198,16 @@ def select_documents(page: Page, titles: tuple[str, ...], documents: dict[str, i
     expect(page.locator(".question-source-selected-list button")).to_have_count(len(titles))
     for title in titles:
         expect(page.locator(f'#question-source-options input[value="{documents[title]}"]')).to_be_checked()
+    actual_ids = page.evaluate("() => window.questionSourceFilters.documentIds()")
+    expected_ids = sorted(documents[title] for title in titles)
+    assert actual_ids is not None and sorted(actual_ids) == expected_ids, actual_ids
 
 
 def search_in_browser(
     page: Page, selected: tuple[str, ...] | None, documents: dict[str, int], evidence: Path, name: str,
 ) -> None:
+    from playwright.sync_api import expect
+
     page.locator("#search-query").fill(QUERY)
     with page.expect_response(
         lambda response: urlparse(response.url).path == "/api/search"
@@ -182,7 +224,10 @@ def search_in_browser(
     assert scope["mode"] == ("all" if selected is None else "selected"), scope
     assert {item["title"] for item in scope["documents"]} == titles, scope
     assert scope["document_count"] == len(titles), scope
-    assert scope["document_ids"] is None if selected is None else set(scope["document_ids"]) == {documents[title] for title in selected}
+    if selected is None:
+        assert scope["document_ids"] is None, scope
+    else:
+        assert set(scope["document_ids"]) == {documents[title] for title in selected}, scope
     results = payload["results"]
     assert all(result["title"] in titles for result in results), payload
     assert scope["result_count"] == len(results), scope
@@ -216,6 +261,8 @@ def search_in_browser(
 
 
 def verify_browser(base: str, documents: dict[str, int], environment: dict[str, str], evidence: Path) -> None:
+    from playwright.sync_api import expect, sync_playwright
+
     errors: dict[str, list[str]] = {"console_errors": [], "page_errors": [], "http_5xx": []}
 
     def watch_page(page: Page) -> None:
@@ -238,6 +285,7 @@ def verify_browser(base: str, documents: dict[str, int], environment: dict[str, 
                 expect(page.locator("#question-source-options input")).to_have_count(3, timeout=30_000)
                 expect(page.locator("#question-source-summary")).to_have_text("当前范围：整个知识库 · 共 3 份资料")
                 expect(page.locator("#question-source-restore")).to_be_disabled()
+                assert page.evaluate("() => window.questionSourceFilters.documentIds()") is None
                 search_in_browser(page, None, documents, evidence, "01-all-documents")
                 select_documents(page, (TRAVEL_TITLES[0],), documents)
                 search_in_browser(page, (TRAVEL_TITLES[0],), documents, evidence, "02-single-document")
@@ -269,6 +317,7 @@ def verify_browser(base: str, documents: dict[str, int], environment: dict[str, 
                 expect(page.locator("#question-source-summary")).to_have_text("当前范围：整个知识库 · 共 3 份资料")
                 expect(page.locator("#question-source-restore")).to_be_disabled()
                 expect(page.locator("#question-source-options input:checked")).to_have_count(0)
+                assert page.evaluate("() => window.questionSourceFilters.documentIds()") is None
                 search_in_browser(page, None, documents, evidence, "07-restored-all-documents")
                 context.close()
             finally:
@@ -282,8 +331,10 @@ def verify_browser(base: str, documents: dict[str, int], environment: dict[str, 
 def main() -> int:
     temporary_root = Path(os.environ.get("TMPDIR") or tempfile.gettempdir()).expanduser().resolve()
     temporary_root.mkdir(parents=True, exist_ok=True)
-    cli = find_cli(temporary_root)
     evidence = evidence_directory(temporary_root)
+    if os.environ.get("_RAG_SELECTED_DOCUMENTS_VENV") != sys.prefix:
+        return run_in_temporary_environment(temporary_root, evidence)
+    cli = Path(sys.executable).with_name("rag-workbench.exe" if os.name == "nt" else "rag-workbench")
     print(f"CLI：{cli}\n证据目录：{evidence}", flush=True)
     with tempfile.TemporaryDirectory(prefix="rag-selected-documents-", dir=temporary_root) as temporary:
         work = Path(temporary)
