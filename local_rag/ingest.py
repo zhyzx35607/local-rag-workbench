@@ -35,7 +35,7 @@ def _split_text(text: str) -> list[tuple[str, int]]:
     def flush() -> None:
         nonlocal current, current_length
         if current:
-            chunks.append(("\n\n".join(current).strip(), current_start))
+            chunks.append(("\n\n".join(current), current_start))
             current = []
             current_length = 0
 
@@ -60,7 +60,6 @@ def _split_text(text: str) -> list[tuple[str, int]]:
                     break
                 start = max(start + 1, end - OVERLAP_CHARS)
             continue
-
         addition_length = len(paragraph) + (2 if current else 0)
         if current and current_length + addition_length > MAX_PASSAGE_CHARS:
             flush()

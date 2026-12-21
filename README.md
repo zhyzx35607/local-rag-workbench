@@ -12,6 +12,7 @@
 - [配置模型服务](#配置模型服务)
 - [只在选定资料中提问](#只在选定资料中提问)
 - [按来源文件筛选回答引用](#按来源文件筛选回答引用)
+- [复制来源上下文引用](#复制来源上下文引用)
 - [筛选网页检索片段并导出 Markdown](#筛选网页检索片段并导出-markdown)
 - [预览与下载 Markdown 答案卡](#预览与下载-markdown-答案卡)
 - [命令行 Markdown 答案导出](#命令行-markdown-答案导出)
@@ -246,6 +247,32 @@ uv run rag-workbench serve
 可用引用卡片的编号对照当前回答。Markdown 引用清单使用完整回答中的引用。引用资料包收录已勾选的引用。
 
 可运行浏览器脚本复现从导入到打开引用原文的流程。[中文资料导入与引用验证](#中文资料导入与引用验证)
+
+### 复制来源上下文引用
+
+在回答引用卡片中点击“查看段落预览”，打开来源上下文后点击“复制引用”。复制内容只包含当前命中的段落，以及来源标题、位置和来源链接，不会把相邻段落一并放入引用：
+
+```text
+<命中文本>
+
+来源：<文档标题>
+位置：<位置>
+来源链接：<source URL>
+```
+
+如果浏览器剪贴板不可用或复制被拒绝，页面会保留完整、可选择的引用文本并提示“请选择文本后复制”。选中文本后可以使用浏览器的复制操作，也可以再次尝试“复制引用”。
+
+来源文件已经更新、删除、无法读取或无法与索引逐段对应时，页面仍会保留索引中的命中段落和上下文供复制，并明确标注“仅为索引快照，非原文”。
+
+安装项目依赖和 Chromium 后，可在仓库根目录运行下面的真实浏览器冒烟命令。脚本通过网页正式导入并索引 `examples/source_passage_preview/` 中两份不含个人资料的中文合成示例，验证检索、上下文展开、实际剪贴板复制、原文定位及关闭弹窗后的状态保留：
+
+```sh
+uv run --no-sync playwright install chromium
+SOURCE_PASSAGE_PREVIEW_EVIDENCE_DIR=/tmp/source-passage-preview-evidence \
+  uv run --no-sync python scripts/smoke_source_passage_preview.py
+```
+
+证据目录包含两张截图、实际复制的 `copied-citation.txt`、逐步验收记录、浏览器事件、脱敏后的服务标准输出与错误日志，以及完整异常 traceback（成功时记录无异常）。数据库与运行工作目录不纳入证据；详见 `docs/验收/来源段落预览真实验收.md`。
 
 ### 筛选网页检索片段并导出 Markdown
 
@@ -1213,6 +1240,7 @@ uv run python scripts/smoke_chat_pins.py
 uv run python scripts/smoke_answer_bookmarks.py
 uv run python scripts/smoke_inline_document_ask.py
 uv run python scripts/smoke_source_annotations.py
+uv run --no-sync python scripts/smoke_source_passage_preview.py
 ```
 
 `smoke_inline_document_ask.py` 使用真实浏览器在临时数据库中导入 `examples/answer_export/退款须知.md`，验证选中原文提问、结合文档上下文追问、点击来源引用，以及返回并恢复原文选区。

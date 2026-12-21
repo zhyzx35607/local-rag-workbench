@@ -1,0 +1,82 @@
+=== stdout ===
+INFO:     127.0.0.1:40550 - "GET /api/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38720 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38720 - "GET /static/styles.css HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38728 - "GET /static/source-links.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38730 - "GET /static/question-source-filters.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "GET /static/question-source-filters.css HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38746 - "GET /static/app.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38750 - "GET /static/answer-bookmarks.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "GET /static/source-annotations.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38730 - "GET /static/glossary.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38720 - "GET /static/answer-notes.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38746 - "GET /static/faq-books.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "GET /static/faq.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38730 - "GET /static/study-cards.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "GET /api/collections HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "GET /api/documents?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38730 - "GET /api/study-cards?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38730 - "GET /api/answer-notes?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38746 - "GET /api/comparison-matrices?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "GET /api/documents?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38730 - "GET /api/glossaries?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "GET /api/document-tags?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38746 - "GET /api/status?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38720 - "GET /api/chat-pins?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38730 - "GET /api/study-cards?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38750 - "GET /api/collections/default/tables HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38728 - "GET /api/answer-bookmarks?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "GET /api/documents?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38728 - "GET /api/documents?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "GET /api/documents?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38728 - "GET /api/documents?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "GET /api/documents?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "GET /api/annotations?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "GET /api/documents?collection=default HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "POST /api/collections HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "GET /api/collections HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "GET /api/comparison-matrices?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38750 - "GET /api/collections/%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81/tables HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38730 - "GET /api/answer-bookmarks?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38728 - "GET /api/chat-pins?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38746 - "GET /api/documents?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38720 - "GET /api/answer-notes?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38730 - "GET /api/status?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38728 - "GET /api/document-tags?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38750 - "GET /api/study-cards?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "GET /api/glossaries?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38746 - "GET /api/documents?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38746 - "GET /api/annotations?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "GET /api/documents?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38746 - "GET /api/documents?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "GET /api/documents?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "GET /api/documents?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "POST /api/upload?filename=%E7%94%B2%E6%96%B9%E9%87%87%E8%B4%AD%E6%94%BF%E7%AD%96.md&collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81&ocr=true HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "GET /api/status?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "GET /api/documents?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38746 - "GET /api/document-tags?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38746 - "GET /api/documents?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38746 - "POST /api/upload?filename=%E4%B9%99%E6%96%B9%E6%8A%A5%E9%94%80%E6%94%BF%E7%AD%96.md&collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81&ocr=true HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38746 - "GET /api/status?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53786 - "GET /api/documents?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38726 - "GET /api/document-tags?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38746 - "GET /api/documents?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53786 - "GET /api/search?q=%E6%94%BF%E7%AD%96&collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38746 - "GET /api/documents?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53786 - "GET /api/source-preview/2?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53786 - "GET /api/source-preview/5?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38746 - "GET /api/search?q=%E6%94%BF%E7%AD%96&collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38746 - "GET /api/source-preview/2?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57468 - "GET /source/2?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57468 - "GET /api/annotations?collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81&passage_id=2 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57468 - "GET /api/search?q=LANHUA-284&collection=%E6%9D%A5%E6%BA%90%E6%AE%B5%E8%90%BD%E9%A2%84%E8%A7%88%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81 HTTP/1.1" 200 OK
+
+=== stderr ===
+INFO:     Started server process [3002735]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:44323 (Press CTRL+C to quit)
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [3002735]
