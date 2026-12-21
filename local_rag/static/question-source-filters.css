@@ -14,6 +14,17 @@
   font-weight: 600;
 }
 
+.search-panel .question-source-filters {
+  margin-bottom: 14px;
+}
+
+.question-source-hint {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
 .question-source-toolbar {
   display: flex;
   align-items: center;

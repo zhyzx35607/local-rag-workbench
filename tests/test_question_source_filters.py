@@ -78,6 +78,26 @@ def test_switching_document_scope_filters_search_answers_and_citations(scoped_do
             assert amount in reader.text
 
 
+def test_selected_document_is_filtered_before_search_limit(scoped_documents):
+    client, documents = scoped_documents
+    collection = client.app.state.collection
+    selected_id = documents["差旅制度新版.md"]["id"]
+    for index in range(3):
+        response = client.post(
+            "/api/upload",
+            params={"filename": f"other-travel-{index}.md", "ocr": "false"},
+            content=("差旅住宿报销上限 " * 30).encode("utf-8"),
+        )
+        response.raise_for_status()
+
+    assert collection.search("差旅住宿报销上限", limit=1)[0].document_id != selected_id
+    selected_hits = collection.search(
+        "差旅住宿报销上限", limit=1, document_ids=[selected_id],
+    )
+    assert selected_hits
+    assert selected_hits[0].document_id == selected_id
+
+
 def test_legacy_all_scope_and_empty_or_unrelated_selection_do_not_fall_back(scoped_documents):
     client, documents = scoped_documents
     question = "差旅住宿报销上限是多少？"

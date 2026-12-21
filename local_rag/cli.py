@@ -69,8 +69,13 @@ def _parser() -> argparse.ArgumentParser:
     import_parser = commands.add_parser("import", help="导入文档或重新同步目录到默认资料集（移除目录中已删除的资料）")
     import_parser.add_argument("path", type=Path)
 
-    search_parser = commands.add_parser("search", help="在默认资料集中检索原文片段")
+    search_parser = commands.add_parser("search", help="在资料集中检索原文片段")
     search_parser.add_argument("query", nargs="+")
+    search_parser.add_argument("--collection", help="资料集名称，默认为 default")
+    search_parser.add_argument(
+        "--source", action="append", default=[],
+        help="仅检索指定资料标题或路径，可重复选择多份资料",
+    )
 
     ask_parser = commands.add_parser("ask", help="基于资料集提问并查看引用")
     ask_parser.add_argument("question", nargs="+")
@@ -274,10 +279,16 @@ def _selected_document_ids(collection: Collection, names: list[str]) -> list[int
     documents = collection.documents()
     selected = []
     for name in names:
+        normalized_path = Path(name).expanduser().resolve()
         matches = [
             document
             for document in documents
-            if document["title"] == name or document["path"] == name or Path(document["path"]).name == name
+            if (
+                document["title"] == name
+                or document["path"] == name
+                or Path(document["path"]).expanduser().resolve() == normalized_path
+                or Path(document["path"]).name == name
+            )
         ]
         if len(matches) != 1:
             raise ValueError(f"资料“{name}”未能唯一匹配一份文档")
@@ -425,12 +436,21 @@ def main(argv: list[str] | None = None) -> None:
             print(json.dumps(result, indent=2))
         elif args.command == "search":
             query = " ".join(args.query)
-            results = database.search(query)
+            collection = _collection(database, args.collection or "default")
+            document_ids = _selected_document_ids(collection, args.source)
+            results = collection.search(query, document_ids=document_ids)
+            if document_ids is not None:
+                scope = resolve_document_scope(collection, document_ids)
+                titles = "、".join(document["title"] for document in scope["documents"])
+                print(f"检索范围：仅所选 {scope['document_count']} 份资料（{titles}）\n")
             for result in results:
                 excerpt = result.content[:320].replace("\n", " ")
                 print(f"{result.title} · {result.location}\n{excerpt}\n")
             if not results:
-                print("没有匹配的原文片段。")
+                if args.source:
+                    print("仅在所选资料中检索，没有匹配的原文片段。")
+                else:
+                    print("没有匹配的原文片段。")
         elif args.command == "ask":
             collection_name = args.collection or "default"
             question_parts = args.question
