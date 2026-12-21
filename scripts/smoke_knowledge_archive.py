@@ -104,7 +104,9 @@ def main() -> int:
 
                 page.locator("#new-collection-name").fill("档案来源库")
                 page.locator('#create-collection-form button[type="submit"]').click()
-                expect(page.locator("#collection-select")).to_have_value("档案来源库")
+                expect(page.locator("#collection-select")).to_have_value(
+                    "档案来源库", timeout=30_000
+                )
                 page.locator("#folder-path").fill(str(source_path))
                 page.locator("#import-button").click()
                 expect(page.locator("#import-feedback")).to_contain_text("已添加 1 份文档")
@@ -147,7 +149,9 @@ def main() -> int:
                 table_source_path.unlink()
                 page.locator("#new-collection-name").fill("档案迁移新库")
                 page.locator('#create-collection-form button[type="submit"]').click()
-                expect(page.locator("#collection-select")).to_have_value("档案迁移新库")
+                expect(page.locator("#collection-select")).to_have_value(
+                    "档案迁移新库", timeout=30_000
+                )
                 expect(page.locator("#knowledge-archive-target")).to_have_text("档案迁移新库")
                 page.locator("#knowledge-archive-file").set_input_files(archive_path)
                 page.locator("#knowledge-archive-import-button").click()

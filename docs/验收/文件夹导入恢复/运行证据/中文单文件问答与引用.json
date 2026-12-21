@@ -1,0 +1,89 @@
+{
+  "request": {
+    "question": "会议室单次预约最长可以预约多久？",
+    "collection": "文件夹导入冒烟验证",
+    "file": null,
+    "file_type": null,
+    "modified_after": null,
+    "modified_before": null,
+    "document_tags": [],
+    "document_ids": null,
+    "history": []
+  },
+  "status": 200,
+  "response": {
+    "answer": "单次预约最长为两小时，需要延长时须确认后续时段空闲。 [1] 会议组织者可在工作台预约会议室，填写会议主题、开始时间、结束时间和参会人数。 [1] 会议计划取消时，应提前释放已占用的时段，方便其他同事预约。 [2]",
+    "mode": "extractive",
+    "sources": [
+      {
+        "id": 1,
+        "document_id": 1,
+        "document": "会议室使用须知.md",
+        "title": "会议室使用须知.md",
+        "file": "/data/factory-tmp/auto-20261222-rag-folder-import-current-ci-repair/folder-import-smoke-d9zkcjj0/collection.sqlite3.uploads/470a23d8d6ec/会议室使用须知.md",
+        "file_type": "md",
+        "modified_at": "2026-12-21T20:01:07+00:00",
+        "collection": "文件夹导入冒烟验证",
+        "excerpt": "会议组织者可在工作台预约会议室，填写会议主题、开始时间、结束时间和参会人数。单次预约最长为两小时，需要延长时须确认后续时段空闲。",
+        "location": "Heading: 会议室使用须知 › 预约 · line 5",
+        "page": null,
+        "region": null,
+        "url": "/source/1?collection=%E6%96%87%E4%BB%B6%E5%A4%B9%E5%AF%BC%E5%85%A5%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81",
+        "score": 2.283875459470445,
+        "content_sha256": "2943d71881dd9aa32391b2b2befc1a61bc37fa5c3513a40fd74ba1182403519f",
+        "annotations": []
+      },
+      {
+        "id": 3,
+        "document_id": 1,
+        "document": "会议室使用须知.md",
+        "title": "会议室使用须知.md",
+        "file": "/data/factory-tmp/auto-20261222-rag-folder-import-current-ci-repair/folder-import-smoke-d9zkcjj0/collection.sqlite3.uploads/470a23d8d6ec/会议室使用须知.md",
+        "file_type": "md",
+        "modified_at": "2026-12-21T20:01:07+00:00",
+        "collection": "文件夹导入冒烟验证",
+        "excerpt": "会议计划取消时，应提前释放已占用的时段，方便其他同事预约。",
+        "location": "Heading: 会议室使用须知 › 取消预约 · line 13",
+        "page": null,
+        "region": null,
+        "url": "/source/3?collection=%E6%96%87%E4%BB%B6%E5%A4%B9%E5%AF%BC%E5%85%A5%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81",
+        "score": 2.42661804922516e-06,
+        "content_sha256": "d077798f1eeecced97bc2306a9d2556c63cd7846f2ab2307241473c318431423",
+        "annotations": []
+      },
+      {
+        "id": 2,
+        "document_id": 1,
+        "document": "会议室使用须知.md",
+        "title": "会议室使用须知.md",
+        "file": "/data/factory-tmp/auto-20261222-rag-folder-import-current-ci-repair/folder-import-smoke-d9zkcjj0/collection.sqlite3.uploads/470a23d8d6ec/会议室使用须知.md",
+        "file_type": "md",
+        "modified_at": "2026-12-21T20:01:07+00:00",
+        "collection": "文件夹导入冒烟验证",
+        "excerpt": "投影仪、视频终端和白板由预约人负责使用。使用设备后应关闭电源，清理白板，并将桌椅恢复原位。会议结束后请带走个人物品。",
+        "location": "Heading: 会议室使用须知 › 设备与秩序 · line 9",
+        "page": null,
+        "region": null,
+        "url": "/source/2?collection=%E6%96%87%E4%BB%B6%E5%A4%B9%E5%AF%BC%E5%85%A5%E5%86%92%E7%83%9F%E9%AA%8C%E8%AF%81",
+        "score": 1.891296625222025e-06,
+        "content_sha256": "93c1bfe413072060876c0f647270e9fc7e0954dbef1933f747876e48d7313b67",
+        "annotations": []
+      }
+    ],
+    "source_scope": {
+      "mode": "all",
+      "document_ids": null,
+      "documents": [
+        {
+          "id": 1,
+          "title": "会议室使用须知.md"
+        }
+      ],
+      "document_count": 1,
+      "matched_document_ids": [
+        1
+      ],
+      "result_count": 3
+    }
+  }
+}

@@ -1211,10 +1211,12 @@ sudo apt-get update
 sudo apt-get install -y tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim
 uv sync --dev --extra ocr
 uv run playwright install --with-deps chromium
-uv run python scripts/smoke_folder_import.py
+uv run python scripts/smoke_rag_folder_import_recovery.py
 ```
 
-脚本启动独立的临时工作台和数据库，先在网页上传会议室使用须知并提问，打开“两小时”引用核对原文；再用网页文件夹选择器导入退款须知、英文徒步指南和扫描 PDF，检查递归预览、逐文件导入结果、三份资料的问答与引用原文，以及连续追问和新会话。扫描 PDF 的识别在本机运行，不需要模型服务。日志、请求与响应记录和截图会保留在脚本打印出的 `folder-import-smoke-*` 临时目录。
+脚本通过与 CI 同一套验收实现启动独立的临时工作台和数据库，先在网页上传会议室使用须知并提问，打开“两小时”引用核对原文；再用网页文件夹选择器导入退款须知、英文徒步指南和扫描 PDF，检查递归预览、逐文件导入结果、三份资料的问答与引用原文，以及连续追问和新会话。扫描 PDF 的识别在本机运行，不需要模型服务。日志、请求与响应记录和截图会保留在脚本打印出的 `folder-import-smoke-*` 临时目录。CI 继续原样执行 `uv run --no-sync python scripts/smoke_folder_import.py`。
+
+本次恢复的复现步骤、实跑范围及历史 CI 日志缺口见[文件夹导入恢复验收记录](docs/验收/文件夹导入恢复/README.md)。本地通过不等同于最终提交的远端 CI 已全部通过。
 
 也可手动导入仓库附带的三份简体中文资料，检查差旅制度的答案与来源文件筛选。以下命令在 macOS 或 Linux 的仓库根目录运行；工作台退出时会删除本次临时数据库：
 
