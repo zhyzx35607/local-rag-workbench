@@ -794,13 +794,20 @@
               <h2 id="search-title">搜索原文片段</h2>
             </div>
           </div>
+          <div class="search-collection-scope">
+            <label class="search-collection-label" for="search-collection-select">
+              <span>检索资料集</span>
+              <select id="search-collection-select" aria-describedby="search-collection-hint" disabled><option value="">正在加载…</option></select>
+            </label>
+            <p id="search-collection-hint" class="search-collection-hint" role="status" aria-live="polite">正在加载可检索的资料集…</p>
+          </div>
           <div id="question-source-filters"></div>
           <form id="search-form" class="query-form">
             <label class="visually-hidden" for="search-query">搜索文档</label>
             <span class="field-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none"><circle cx="10.8" cy="10.8" r="6.8" stroke="currentColor" stroke-width="1.7"/><path d="m16 16 4.2 4.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
             </span>
-            <input id="search-query" name="q" type="search" placeholder="输入主题、短语或关键词…" autocomplete="off" required>
+            <input id="search-query" name="q" type="search" placeholder="输入主题、短语或关键词…" autocomplete="off" aria-describedby="search-collection-hint" required>
             <button class="button button-green" id="search-button" type="submit">搜索</button>
           </form>
           <div id="search-scope" aria-live="polite" hidden></div>

@@ -3497,6 +3497,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         ).hexdigest():
             return HTMLResponse(
                 '<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
+                '<link rel="icon" href="data:,">'
                 '<title>原文已更新</title><h1>原文已更新</h1>'
                 '<p>请返回分享页查看生成时的引用快照。</p></html>',
                 status_code=410,
@@ -3650,6 +3651,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         return HTMLResponse(
             "<!doctype html><html lang='zh-CN'><meta charset='utf-8'>"
             "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+            "<link rel='icon' href='data:,'>"
             f"<title>{title} · 原文依据</title><link rel='stylesheet' href='/static/styles.css'>"
             "<body class='source-page-body'><main class='source-page-workspace'>"
             f"<p><a href='/?collection={quote(passage.collection, safe='')}'>← 返回资料工作台</a></p><h1>{title}</h1>"
