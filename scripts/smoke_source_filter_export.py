@@ -331,7 +331,7 @@ def main() -> int:
                 )
                 (scope_source_dir / SCOPE_UNSELECTED_TITLE).write_text(
                     "# 翡翠归档流程\n项目归档核验采用翡翠清单，并在白桦节点保存未选正文。\n"
-                    f"未选专属玉髓校验词。\n",
+                    "未选专属玉髓校验词。\n",
                     encoding="utf-8",
                 )
                 request_json(f"{base}/api/collections", {"name": SCOPE_COLLECTION})
