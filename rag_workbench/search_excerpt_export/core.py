@@ -311,6 +311,7 @@ def render_search_excerpt_markdown(
     *,
     base_url: str = "",
     results: Iterable[Any] | None = None,
+    preserve_order: bool = False,
 ) -> str:
     """Render the current search results as a stable Markdown evidence file.
 
@@ -318,6 +319,8 @@ def render_search_excerpt_markdown(
     already returned by the caller.  The function never performs a search or
     reads a source file.  Each item may be a search-result mapping, a
     ``Passage``-like object, or the nested payload from ``source-preview``.
+    Set ``preserve_order`` to retain the displayed search-result order instead
+    of the default document/page/location order.
     """
     if passages is not None and results is not None:
         raise ValueError("请只提供 passages 或 results 其中一个参数。")
@@ -328,7 +331,9 @@ def render_search_excerpt_markdown(
         if item is not None
     ]
     scope = source_scope if isinstance(source_scope, Mapping) else {}
-    normalised.sort(key=lambda item: _sort_key(item, _scope_document_order(scope)))
+    if not preserve_order:
+        document_order = _scope_document_order(scope)
+        normalised.sort(key=lambda item: _sort_key(item, document_order))
 
     query_text = str(query or "").strip()
     lines = [

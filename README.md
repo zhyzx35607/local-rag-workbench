@@ -15,6 +15,7 @@
 - [只在选定资料中提问](#只在选定资料中提问)
 - [按来源文件筛选回答引用](#按来源文件筛选回答引用)
 - [复制来源上下文引用](#复制来源上下文引用)
+- [命令行检索摘录 Markdown 导出](#命令行检索摘录-markdown-导出)
 - [筛选网页检索片段并导出 Markdown](#筛选网页检索片段并导出-markdown)
 - [预览与下载 Markdown 答案卡](#预览与下载-markdown-答案卡)
 - [命令行 Markdown 答案导出](#命令行-markdown-答案导出)
@@ -376,6 +377,67 @@ SOURCE_PASSAGE_PREVIEW_EVIDENCE_DIR=/tmp/source-passage-preview-evidence \
 ```
 
 证据目录包含两张截图、实际复制的 `copied-citation.txt`、逐步验收记录、浏览器事件、脱敏后的服务标准输出与错误日志，以及完整异常 traceback（成功时记录无异常）。数据库与运行工作目录不纳入证据；详见 `docs/验收/来源段落预览真实验收.md`。
+
+### 命令行检索摘录 Markdown 导出
+
+`search --导出 <路径>` 将本次检索命中的原文片段保存为 Markdown，不调用模型，也不生成回答。英文参数 `--markdown` 与 `--导出` 等价。下面使用两组独立的合成项目资料，按“安装 → 导入指定项目文档 → 限定来源检索 → 导出摘录”完成一次本地复现；文件清单和核对点见 [`examples/search_excerpt/README.md`](examples/search_excerpt/README.md)。
+
+在仓库根目录安装运行依赖；已有 Git 和 uv 的环境可直接执行，首次安装参见[快速开始](#快速开始)。
+
+```sh
+uv python install 3.12
+uv sync --python 3.12
+```
+
+先为本次演示设置独立数据库。macOS / Linux 终端使用：
+
+```sh
+export LOCAL_RAG_DB=./search-excerpt-demo.sqlite3
+```
+
+Windows PowerShell 使用：
+
+```powershell
+$env:LOCAL_RAG_DB=".\search-excerpt-demo.sqlite3"
+```
+
+将两个项目分别导入各自的资料集，不要把上一级 `examples/search_excerpt/` 整体导入同一资料集。以下命令会递归导入各项目目录中的三份 Markdown 文档，再列出实际入库文件。
+
+```sh
+uv run rag-workbench collection create qinglan-demo
+uv run rag-workbench collection add qinglan-demo ./examples/search_excerpt/project_qinglan
+uv run rag-workbench collection create lixing-demo
+uv run rag-workbench collection add lixing-demo ./examples/search_excerpt/project_lixing
+uv run rag-workbench documents --collection qinglan-demo
+uv run rag-workbench documents --collection lixing-demo
+```
+
+先检索项目青岚的项目概览和故障手册，再将相同查询与相同来源范围导出。重复 `--source` 表示选择多份资料，不会纳入未选中的上线清单。
+
+```sh
+uv run rag-workbench search "库存总览" --collection qinglan-demo --source "项目青岚_项目概览.md" --source "项目青岚_故障手册.md"
+uv run rag-workbench search "库存总览" --collection qinglan-demo --source "项目青岚_项目概览.md" --source "项目青岚_故障手册.md" --导出 ./exports/qinglan-inventory.md
+```
+
+打开 `exports/qinglan-inventory.md`：实际文档范围应为已选择的 2 份资料；命中原文可核对“每 15 分钟刷新一次”“数据延迟超过 30 分钟时显示提示”和故障手册的恢复检查，不应出现项目青岚的上线清单或项目砾星的片段。
+
+再切换到项目砾星，只导出迁移清单的索引重建要求。这里使用等价的英文参数：
+
+```sh
+uv run rag-workbench search "索引重建" --collection lixing-demo --source "项目砾星_迁移清单.md" --markdown ./exports/lixing-migration.md
+```
+
+`exports/lixing-migration.md` 的实际文档范围应为已选择的 1 份资料，片段包含“权限继承”和“段落定位”的验收要求，不应出现项目青岚的片段。选定范围内没有命中时仍可导出查询词、实际文档范围和无匹配提示，不会自动转查其他资料。例如：
+
+```sh
+uv run rag-workbench search "库存总览" --collection lixing-demo --source "项目砾星_迁移清单.md" --导出 ./exports/lixing-no-match.md
+```
+
+导出路径的父目录会自动创建，文件使用 UTF-8 编码；指定路径时终端只打印写入提示。`--导出` 不带路径或使用 `--markdown -` 时，只向标准输出写入 Markdown，便于重定向或接入其他工具。每个 `--source` 必须唯一匹配当前资料集中的文件名、标题或路径，未知或歧义来源会报错。
+
+摘录包含查询词、实际文档范围、命中片段数，以及每条片段的来源文件、定位、可用页码或区域、文本状态、来源链接和原文代码块。命令行导出基于索引中的检索结果，不会重新读取原文件校验；未提供校验状态时会明确标记“检索结果文本（校验状态未提供）”。这是检索证据摘录，不是完整原文备份，也不是模型回答。
+
+来源链接使用工作台的 `/source/{id}` 相对地址。如需点击回看，应保持同一个 `LOCAL_RAG_DB` 启动 `uv run rag-workbench serve`，并在工作台地址下访问该链接；仅将 Markdown 移到离线环境，并不能让链接脱离原数据库继续工作。两组样例均为合成数据；替换为自有资料前应脱敏，导出文件中不得包含真实客户信息、个人资料、访问令牌或内部网络地址。
 
 ### 筛选网页检索片段并导出 Markdown
 

@@ -77,9 +77,9 @@ def _parser() -> argparse.ArgumentParser:
         help="仅检索指定资料标题或路径，可重复选择多份资料",
     )
     search_parser.add_argument(
-        "--markdown", "--out", "--output", dest="markdown", nargs="?",
+        "--markdown", "--out", "--output", "--导出", dest="markdown", nargs="?",
         const=Path("-"), type=Path,
-        help="将检索结果导出为 Markdown，可选输出路径；省略路径时写入标准输出",
+        help="将本次检索结果及范围导出为 Markdown；可指定输出路径，省略时写入标准输出",
     )
 
     ask_parser = commands.add_parser("ask", help="基于资料集提问并查看引用")
@@ -473,7 +473,7 @@ def main(argv: list[str] | None = None) -> None:
                     passages.append(source)
                 try:
                     markdown = render_search_excerpt_markdown(
-                        query, source_scope, passages
+                        query, source_scope, passages, preserve_order=True
                     )
                     if str(args.markdown) == "-":
                         sys.stdout.write(markdown)

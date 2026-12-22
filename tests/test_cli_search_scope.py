@@ -70,15 +70,23 @@ def test_search_parser_keeps_explicit_markdown_output_path() -> None:
     assert arguments.markdown == Path("evidence.md")
 
 
+def test_search_parser_accepts_chinese_markdown_export_option() -> None:
+    arguments = _parser().parse_args(["search", "差旅", "--导出", "evidence.md"])
+
+    assert arguments.markdown == Path("evidence.md")
+
+
 def test_search_help_describes_collection_and_selected_sources(tmp_path: Path) -> None:
     result = _run_cli(tmp_path / "help.sqlite3", "search", "--help")
 
     assert result.returncode == 0
     assert "--collection" in result.stdout
     assert "--source" in result.stdout
+    assert "--导出" in result.stdout
     assert "默认为 default" in result.stdout
     assert "可重复选择多份资料" in result.stdout
-    assert "可选输出路径" in result.stdout
+    assert "将本次检索结果及范围导出为 Markdown" in result.stdout
+    assert "省略时写入标准输出" in result.stdout
 
 
 def test_search_limits_results_to_selected_sources(search_documents) -> None:
