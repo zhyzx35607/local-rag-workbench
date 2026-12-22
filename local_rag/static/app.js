@@ -97,6 +97,8 @@ const elements = {
   versionSectionToc: document.querySelector('#version-section-toc'),
   versionSectionList: document.querySelector('#version-section-list'),
   searchForm: document.querySelector('#search-form'),
+  searchCollectionSelect: document.querySelector('#search-collection-select'),
+  searchCollectionHint: document.querySelector('#search-collection-hint'),
   searchQuery: document.querySelector('#search-query'),
   searchButton: document.querySelector('#search-button'),
   searchSourceFilter: document.querySelector('#search-source-filter'),
@@ -1912,8 +1914,20 @@ elements.pdfPreviewPage.addEventListener('change', () => {
   void showPdfImportPage();
 });
 
+function updateSearchCollectionScope() {
+  elements.searchCollectionSelect.replaceChildren(
+    ...[...elements.collectionSelect.options].map((option) => option.cloneNode(true)),
+  );
+  elements.searchCollectionSelect.value = currentCollection;
+  elements.searchCollectionSelect.disabled = elements.collectionSelect.disabled;
+  elements.searchCollectionHint.textContent = elements.collectionSelect.disabled
+    ? '当前没有可用的资料集，请确认服务已连接。'
+    : `当前检索范围：资料集“${currentCollection}”。仅搜索此资料集内的资料，不会搜索其他资料集。`;
+}
+
 function collectionChanged({ restore = false } = {}) {
   const initialLoad = collectionRevision === 0;
+  updateSearchCollectionScope();
   invalidateFolderImportPreview();
   window.questionSourceFilters.reset(currentCollection);
   collectionRevision += 1;
@@ -2383,6 +2397,7 @@ async function refreshCollections() {
   }
   elements.collectionSelect.value = currentCollection;
   elements.collectionSelect.disabled = !collections.length;
+  updateSearchCollectionScope();
   elements.renameCollectionButton.disabled = currentCollection === 'default';
   elements.deleteCollectionButton.disabled = currentCollection === 'default';
   renderKnowledgeBaseOptions();
@@ -3559,6 +3574,11 @@ function renderDocumentTagFilters(tags) {
     return label;
   }));
 }
+
+elements.searchCollectionSelect.addEventListener('change', () => {
+  elements.collectionSelect.value = elements.searchCollectionSelect.value;
+  elements.collectionSelect.dispatchEvent(new Event('change'));
+});
 
 elements.collectionSelect.addEventListener('change', async () => {
   currentCollection = elements.collectionSelect.value || 'default';
@@ -5158,5 +5178,6 @@ initializeWorkspace().catch((error) => {
   elements.connection.dataset.state = 'error';
   elements.collectionSelect.replaceChildren(new Option('未连接', ''));
   elements.collectionSelect.disabled = true;
+  updateSearchCollectionScope();
   elements.collectionCount.textContent = error.message;
 });

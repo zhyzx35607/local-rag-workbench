@@ -1,8 +1,12 @@
+from urllib.parse import parse_qs, urlsplit
+
 import pytest
+from fastapi.testclient import TestClient
 
 from local_rag.answer import answer_question
 from local_rag.ingest import import_path
 from local_rag.storage import Collection
+from local_rag.web import create_app
 from rag_workbench.collections import move_document
 
 
@@ -69,3 +73,75 @@ def test_move_path_conflict_keeps_both_collections_intact(tmp_path):
     assert "silver bridge" in answer_question(
         destination, "What bridge does the destination report describe?"
     )["answer"]
+
+
+@pytest.fixture
+def searchable_collections(tmp_path):
+    app = create_app(tmp_path / "knowledge.sqlite3")
+    manager = app.state.collection
+    markers = {"default": "copperbeacon", "项目 甲": "bluebeacon", "项目乙": "silverbeacon"}
+    for name, marker in markers.items():
+        if name != "default":
+            manager.create_collection(name)
+        source = tmp_path / name / "policy.md"
+        source.parent.mkdir()
+        source.write_text(f"# Lighthouse\n\nThe lighthouse marker is {marker}.\n", encoding="utf-8")
+        import_path(manager.for_collection(name), source)
+    manager.create_collection("empty")
+    with TestClient(app) as client:
+        yield client, markers
+
+
+@pytest.mark.parametrize("selected_name", ["default", "项目 甲", "项目乙"])
+def test_search_returns_only_selected_collection_with_openable_sources(
+    searchable_collections, selected_name,
+):
+    client, markers = searchable_collections
+    response = client.get("/api/search", params={"q": "lighthouse", "collection": selected_name})
+    response.raise_for_status()
+    payload = response.json()
+    assert len(payload["results"]) == 1
+    source = payload["results"][0]
+    assert source["collection"] == selected_name
+    assert source["document_id"] > 0
+    assert source["document"] == source["title"] == source["file"] == "policy.md"
+    assert "Heading: Lighthouse" in source["location"]
+    assert source["excerpt"] == f"The lighthouse marker is {markers[selected_name]}."
+    assert payload["source_scope"]["document_count"] == 1
+    assert payload["source_scope"]["matched_document_ids"] == [source["document_id"]]
+    assert payload["source_scope"]["result_count"] == 1
+
+    source_url = urlsplit(source["url"])
+    assert parse_qs(source_url.query).get("collection", ["default"]) == [selected_name]
+    original = client.get(source["url"])
+    original.raise_for_status()
+    assert markers[selected_name] in original.text
+    for other_name, other_marker in markers.items():
+        if other_name == selected_name:
+            continue
+        assert other_marker not in original.text
+        assert client.get(source_url.path, params={"collection": other_name}).status_code == 404
+
+
+@pytest.mark.parametrize("selected_name", ["项目 甲", "empty"])
+def test_search_without_matches_never_falls_back_to_default(searchable_collections, selected_name):
+    client, markers = searchable_collections
+    query = markers["default"]
+    control = client.get("/api/search", params={"q": query})
+    control.raise_for_status()
+    assert control.json()["results"]
+
+    response = client.get("/api/search", params={"q": query, "collection": selected_name})
+    response.raise_for_status()
+    payload = response.json()
+    assert payload["results"] == []
+    assert payload["source_scope"]["mode"] == "all"
+    assert payload["source_scope"]["document_count"] == (0 if selected_name == "empty" else 1)
+    assert payload["source_scope"]["matched_document_ids"] == []
+    assert payload["source_scope"]["result_count"] == 0
+
+
+def test_search_unknown_collection_does_not_fall_back_to_default(searchable_collections):
+    client, _ = searchable_collections
+    response = client.get("/api/search", params={"q": "lighthouse", "collection": "missing"})
+    assert response.status_code == 404

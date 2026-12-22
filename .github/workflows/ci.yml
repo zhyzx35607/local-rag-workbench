@@ -108,6 +108,8 @@ jobs:
         run: uv run --no-sync python scripts/smoke_document_scope.py
       - name: 验收资料集管理、限定问答和原文引用
         run: uv run --no-sync python scripts/smoke_document_collections.py
+      - name: 验收资料集切换、隔离问答和原文引用
+        run: uv run --no-sync python scripts/smoke_rag_collection_switcher.py
       - name: 验收提问前资料选择、检索和模型上下文
         run: uv run --no-sync python scripts/smoke_prequery_sources.py
       - name: 验收按来源文件筛选回答引用和原文定位
