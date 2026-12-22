@@ -204,6 +204,7 @@ let collectionRevision = 0;
 let statusRequestVersion = 0;
 let documentRequestVersion = 0;
 let searchRequestVersion = 0;
+let searchSourceScope = null;
 let searchExportRequestVersion = 0;
 let searchExportController = null;
 let searchExportBusy = false;
@@ -4050,6 +4051,7 @@ function cancelSearchExport() {
 }
 
 function resetSearchResultControls() {
+  searchSourceScope = null;
   elements.searchScope.replaceChildren();
   elements.searchScope.hidden = true;
   elements.searchSourceFilter.value = '';
@@ -4154,13 +4156,35 @@ function searchExportTextOrigin(payload) {
   return payload.source_verified ? '已校验来源文本' : '来源未验证（不得视为原文）';
 }
 
-function buildSearchExportMarkdown(sources) {
+function searchExportScopeMarkdown(scope, resultCount) {
+  if (!scope || typeof scope !== 'object') return '';
+  const matchedDocumentCount = Array.isArray(scope.matched_document_ids)
+    ? scope.matched_document_ids.length
+    : 0;
+  const scopeLines = ['## 检索范围'];
+  if (scope.mode === 'selected') {
+    scopeLines.push(`- 范围：仅所选 ${Number(scope.document_count) || 0} 份资料`);
+    (Array.isArray(scope.documents) ? scope.documents : []).forEach((document) => {
+      if (document && document.title) {
+        scopeLines.push(`- 范围资料：${escapeMarkdownText(document.title)}（ID：${document.id}）`);
+      }
+    });
+  } else {
+    scopeLines.push(`- 范围：整个知识库（${Number(scope.document_count) || 0} 份资料）`);
+  }
+  scopeLines.push(`- 命中：${matchedDocumentCount} 份资料，${resultCount} 个片段`);
+  return scopeLines.join('\n');
+}
+
+function buildSearchExportMarkdown(sources, scope = null) {
   const sections = sources.map((source, index) => {
     const location = escapeMarkdownText(formatLocation(source.location));
     const file = source.filename ? `\n- 文件：${escapeMarkdownText(source.filename)}` : '';
     return `## ${index + 1}. ${escapeMarkdownText(source.title)}\n\n- 来源：${escapeMarkdownText(source.title)}${file}\n- 位置：${location}\n- 文本状态：${escapeMarkdownText(source.textOrigin)}\n\n${markdownCodeBlock(source.text)}`;
   });
-  return `# 搜索片段导出\n\n${sections.join('\n\n')}\n`;
+  const scopeSection = searchExportScopeMarkdown(scope, sources.length);
+  const content = scopeSection ? `${scopeSection}\n\n${sections.join('\n\n')}` : sections.join('\n\n');
+  return `# 搜索片段导出\n\n${content}\n`;
 }
 
 async function exportSelectedSearchResults() {
@@ -4196,7 +4220,7 @@ async function exportSelectedSearchResults() {
       };
     }));
     if (requestVersion !== searchExportRequestVersion || collection !== currentCollection || revision !== collectionRevision) return;
-    const file = new Blob([buildSearchExportMarkdown(sources)], { type: 'text/markdown;charset=utf-8' });
+    const file = new Blob([buildSearchExportMarkdown(sources, searchSourceScope)], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(file);
     const link = node('a');
     link.href = url;
@@ -4249,6 +4273,7 @@ elements.searchForm.addEventListener('submit', async (event) => {
     answerFilters(collection).document_tags.forEach((tag) => searchParams.append('document_tags', tag));
     const payload = await request(`/api/search?${searchParams}`);
     if (collection !== currentCollection || revision !== collectionRevision || requestVersion !== searchRequestVersion) return;
+    searchSourceScope = payload.source_scope || null;
     if (payload.source_scope) {
       elements.searchScope.replaceChildren(window.questionSourceFilters.renderScope(payload.source_scope));
       elements.searchScope.hidden = false;
