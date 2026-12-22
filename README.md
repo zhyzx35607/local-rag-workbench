@@ -17,6 +17,7 @@
 - [只在选定资料中提问](#只在选定资料中提问)
 - [按来源文件筛选回答引用](#按来源文件筛选回答引用)
 - [复制来源上下文引用](#复制来源上下文引用)
+- [用两份示例展开命中上下文](#用两份示例展开命中上下文)
 - [筛选网页检索片段并导出 Markdown](#筛选网页检索片段并导出-markdown)
 - [预览与下载 Markdown 答案卡](#预览与下载-markdown-答案卡)
 - [命令行 Markdown 答案导出](#命令行-markdown-答案导出)
@@ -379,6 +380,20 @@ uv run rag-workbench ask "国内公务出差住宿报销上限是多少？" --co
 如果浏览器剪贴板不可用或复制被拒绝，页面会保留完整、可选择的引用文本并提示“请选择文本后复制”。选中文本后可以使用浏览器的复制操作，也可以再次尝试“复制引用”。
 
 来源文件已经更新、删除、无法读取或无法与索引逐段对应时，页面仍会保留索引中的命中段落和上下文供复制，并明确标注“仅为索引快照，非原文”。
+
+### 用两份示例展开命中上下文
+
+在仓库根目录执行以下命令，创建独立资料集并导入两份中文示例，然后启动网页工作台。普通 Markdown 检索不需要配置模型服务；导入和启动时使用同一个 `LOCAL_RAG_DB` 路径：
+
+```sh
+export LOCAL_RAG_DB=./hit-context-demo.sqlite3
+uv run rag-workbench collection create hit-context-demo
+uv run rag-workbench collection add hit-context-demo examples/hit_context/青禾采购流程.md
+uv run rag-workbench collection add hit-context-demo examples/hit_context/南栖报销流程.md
+uv run rag-workbench serve
+```
+
+在浏览器的“搜索原文片段”区域选择 `hit-context-demo`，分别搜索 `QINGHE-FIRST-9081` 和 `NANQI-MIDDLE-6402`。在结果中找到来源为 `青禾采购流程.md`、摘录含 `QINGHE-FIRST-9081` 的结果，以及来源为 `南栖报销流程.md`、摘录含 `NANQI-MIDDLE-6402` 的结果；点击各自的“查看段落预览”，即可在真实检索命中旁核对命中段落、前一段和后一段。停止服务后再次启动时，也要在同一终端设置相同的 `LOCAL_RAG_DB`。
 
 安装项目依赖和 Chromium 后，可在仓库根目录运行下面的真实浏览器冒烟命令。脚本通过网页正式导入并索引 `examples/source_passage_preview/` 中两份不含个人资料的中文合成示例，验证检索、上下文展开、实际剪贴板复制、原文定位及关闭弹窗后的状态保留：
 
