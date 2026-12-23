@@ -160,6 +160,24 @@
       panel.append(element('p', 'answer-source-scope-matches', count
         ? `命中 ${count} 份资料${results}`
         : '本次范围内未找到相关内容。'));
+      if (!count && scope.mode === 'selected') {
+        panel.append(element('p', 'answer-source-scope-recovery-hint', '不会自动扩大范围。可重新选择资料，或主动清除选择后再次搜索或提问。'));
+        const actions = element('div', 'answer-source-scope-recovery');
+        const reselect = element('button', 'text-button question-source-restore answer-source-scope-reselect', '重新选择资料');
+        reselect.type = 'button';
+        reselect.addEventListener('click', () => {
+          if (!root) return;
+          search.value = '';
+          renderChoices();
+          root.scrollIntoView({ block: 'center' });
+          search.focus({ preventScroll: true });
+        });
+        const clear = element('button', 'text-button question-source-restore answer-source-scope-restore', '清除选择（恢复整个知识库）');
+        clear.type = 'button';
+        clear.addEventListener('click', restoreAll);
+        actions.append(reselect, clear);
+        panel.append(actions);
+      }
     }
     return panel;
   }

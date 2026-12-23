@@ -104,6 +104,18 @@ jobs:
         run: uv run --no-sync python scripts/smoke_inline_document_ask.py
       - name: 验收问答检索来源筛选
         run: uv run --no-sync python scripts/smoke_question_source_filters.py --retrieval-only
+      - name: 验收指定来源问答、范围隔离和原文引用
+        env:
+          TMPDIR: ${{ runner.temp }}
+          RAG_SOURCE_SCOPE_EVIDENCE_DIR: ${{ runner.temp }}/rag-source-scope-evidence
+        run: uv run --no-sync python scripts/smoke_rag_source_scope.py
+      - name: 保存指定来源问答验收产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rag-source-scope
+          path: ${{ runner.temp }}/rag-source-scope-evidence/
+          if-no-files-found: warn
       - name: 验收浏览器限定资料提问和实际来源
         run: uv run --no-sync python scripts/smoke_document_scope.py
       - name: 验收资料集管理、限定问答和原文引用

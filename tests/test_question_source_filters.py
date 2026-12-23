@@ -51,6 +51,7 @@ def test_scope_resolution_preserves_all_empty_and_deduplicated_selection(scoped_
 
 def test_switching_document_scope_filters_search_answers_and_citations(scoped_documents):
     client, documents = scoped_documents
+    question = "差旅住宿报销上限是多少？"
     for title, amount, other_amount in (
         ("差旅制度新版.md", "500", "300"),
         ("差旅制度旧版.md", "300", "500"),
@@ -64,7 +65,7 @@ def test_switching_document_scope_filters_search_answers_and_citations(scoped_do
         assert {item["title"] for item in search.json()["results"]} == {title}
         assert search.json()["source_scope"]["document_ids"] == [document_id]
         response = client.post(
-            "/api/ask", json={"question": "差旅住宿报销上限是多少？", "document_ids": [document_id]},
+            "/api/ask", json={"question": question, "document_ids": [document_id]},
         )
         response.raise_for_status()
         answer = response.json()
@@ -76,6 +77,15 @@ def test_switching_document_scope_filters_search_answers_and_citations(scoped_do
             reader = client.get(source["url"])
             reader.raise_for_status()
             assert amount in reader.text
+        for endpoint in ("/api/answer-export", "/api/citations-export"):
+            exported = client.post(endpoint, json={"question": question, **answer})
+            exported.raise_for_status()
+            markdown = exported.content.decode("utf-8")
+            assert title in markdown
+            assert amount in markdown and other_amount not in markdown
+            assert all(other_title not in markdown for other_title in documents if other_title != title)
+            for source in answer["sources"]:
+                assert f"http://testserver{source['url']}" in markdown
 
 
 def test_selected_document_is_filtered_before_search_limit(scoped_documents):
@@ -127,9 +137,17 @@ def test_legacy_all_scope_and_empty_or_unrelated_selection_do_not_fall_back(scop
             "/api/ask", json={"question": question, "document_ids": document_ids},
         )
         response.raise_for_status()
-        assert response.json()["sources"] == []
-        assert "选定资料范围内未找到匹配内容" in response.json()["answer"]
-        assert response.json()["source_scope"]["document_ids"] == document_ids
+        answer = response.json()
+        assert answer["sources"] == []
+        assert "选定资料范围内未找到匹配内容" in answer["answer"]
+        assert answer["source_scope"]["document_ids"] == document_ids
+        for endpoint in ("/api/answer-export", "/api/citations-export"):
+            exported = client.post(endpoint, json={"question": question, **answer})
+            exported.raise_for_status()
+            markdown = exported.content.decode("utf-8")
+            assert "本条回答未附原文出处。" in markdown
+            assert all(title not in markdown for title in documents)
+            assert "[1]" not in markdown and "/source/" not in markdown
     search = client.get("/api/search", params={"q": question, "document_ids": unrelated_id})
     search.raise_for_status()
     assert search.json()["results"] == []
