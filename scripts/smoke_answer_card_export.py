@@ -94,9 +94,18 @@ def wait_for_server(server: subprocess.Popen[bytes], base_url: str, log_path: Pa
     raise RuntimeError(f"等待工作台启动超时；服务日志：{log[-4000:] or '无输出'}")
 
 
-def main(*, verify_no_citations: bool = False) -> int:
-    if not SAMPLE.is_file():
-        raise FileNotFoundError(f"找不到样例资料：{SAMPLE}")
+def main(
+    *,
+    sample: Path = SAMPLE,
+    collection: str = COLLECTION,
+    question: str = QUESTION,
+    expected_location: str = EXPECTED_LOCATION,
+    expected_excerpt: str = EXPECTED_EXCERPT,
+    expected_answer_fragment: str = "30 天内可申请退款",
+    verify_no_citations: bool = False,
+) -> int:
+    if not sample.is_file():
+        raise FileNotFoundError(f"找不到样例资料：{sample}")
 
     temp_parent = os.environ.get("TMPDIR") or None
     with tempfile.TemporaryDirectory(
@@ -136,26 +145,28 @@ def main(*, verify_no_citations: bool = False) -> int:
                         page.goto(base_url, wait_until="domcontentloaded")
                         page.locator("#ask-form").wait_for(state="visible")
 
-                        page.locator("#new-collection-name").fill(COLLECTION)
+                        page.locator("#new-collection-name").fill(collection)
                         page.locator('#create-collection-form button[type="submit"]').click()
                         page.wait_for_function(
                             "([selector, value]) => document.querySelector(selector).value === value",
-                            arg=["#collection-select", COLLECTION],
+                            arg=["#collection-select", collection],
                         )
-                        page.locator("#upload-file").set_input_files(str(SAMPLE))
+                        page.locator("#upload-file").set_input_files(str(sample))
                         page.locator("#import-button").click()
                         page.locator("#import-feedback").wait_for(state="visible", timeout=60_000)
                         feedback = page.locator("#import-feedback").inner_text()
                         assert "已添加 1 份文档" in feedback, feedback
 
-                        page.locator("#question").fill(QUESTION)
+                        page.locator("#question").fill(question)
                         page.locator("#ask-button").click()
                         page.locator(".answer-text").wait_for(state="visible", timeout=30_000)
                         page.get_by_role(
                             "button", name="预览 Markdown 答案卡", exact=True
                         ).wait_for(state="visible")
                         answer = page.locator(".answer-text").inner_text()
-                        assert "30 天内可申请退款" in answer, f"检索问答未使用预期原文：{answer}"
+                        assert expected_answer_fragment in answer, (
+                            f"检索问答未使用预期原文：{answer}"
+                        )
                         citation_links = page.locator(".answer-text a.answer-citation-link")
                         assert citation_links.count() > 0, "答案中的来源编号不可点击"
                         citation_link = citation_links.first
@@ -170,9 +181,9 @@ def main(*, verify_no_citations: bool = False) -> int:
                         citation_link.click()
                         assert citation_target.is_visible(), "点击引用后没有恢复对应来源"
                         assert citation_target.locator(".source-card").inner_text().find(
-                            SAMPLE.name
+                            sample.name
                         ) >= 0
-                        assert EXPECTED_EXCERPT in citation_target.locator(
+                        assert expected_excerpt in citation_target.locator(
                             ".source-card"
                         ).inner_text(), "引用跳转目标没有对应的命中段落"
                         assert citation_target.evaluate(
@@ -209,11 +220,11 @@ def main(*, verify_no_citations: bool = False) -> int:
                         plain_answer = re.sub(
                             r"\[(\d+)\]\(<https?://[^>]+>\)", r"[\1]", markdown
                         )
-                        assert QUESTION in markdown and answer in plain_answer
+                        assert question in markdown and answer in plain_answer
                         assert "尚未提交的新问题" not in markdown
-                        assert f"**知识库空间：** {COLLECTION}" in markdown
-                        assert SAMPLE.name in markdown
-                        assert "30 天内可申请退款" in markdown
+                        assert f"**知识库空间：** {collection}" in markdown
+                        assert sample.name in markdown
+                        assert expected_answer_fragment in markdown
 
                         source_entries = re.findall(
                             r"^\[(\d+)\] \[([^\]]+)\]\(<(https?://[^>]+)>\) — (.+)$",
@@ -224,7 +235,7 @@ def main(*, verify_no_citations: bool = False) -> int:
                             (
                                 entry
                                 for entry in source_entries
-                                if entry[1] == SAMPLE.name and entry[3] == EXPECTED_LOCATION
+                                if entry[1] == sample.name and entry[3] == expected_location
                             ),
                             None,
                         )
@@ -232,22 +243,22 @@ def main(*, verify_no_citations: bool = False) -> int:
                         citation_number, source_title, source_url, location = source_entry
                         assert (
                             f"[{citation_number}] [{source_title}](<{source_url}>) — {location}\n\n"
-                            f"> {EXPECTED_EXCERPT}"
+                            f"> {expected_excerpt}"
                         ) in markdown, "答案卡摘录与对应出处不一致或未包含完整原文"
                         parsed_source_url = urlparse(source_url)
                         assert parsed_source_url.netloc == urlparse(base_url).netloc
-                        assert parse_qs(parsed_source_url.query).get("collection") == [COLLECTION]
+                        assert parse_qs(parsed_source_url.query).get("collection") == [collection]
 
                         source_context = browser.new_context()
                         source_page = source_context.new_page()
                         monitor_page_errors(source_page, browser_errors)
                         source_page.goto(source_url, wait_until="domcontentloaded")
                         assert source_title in source_page.title()
-                        assert source_page.locator(".source-location").inner_text() == EXPECTED_LOCATION
-                        assert source_page.locator(".source-transcript pre").inner_text() == EXPECTED_EXCERPT
+                        assert source_page.locator(".source-location").inner_text() == expected_location
+                        assert source_page.locator(".source-transcript pre").inner_text() == expected_excerpt
 
                         if verify_no_citations:
-                            empty_collection = f"{COLLECTION} 无引用"
+                            empty_collection = f"{collection} 无引用"
                             page.locator("#new-collection-name").fill(empty_collection)
                             page.locator('#create-collection-form button[type="submit"]').click()
                             page.wait_for_function(
@@ -277,7 +288,7 @@ def main(*, verify_no_citations: bool = False) -> int:
                             assert empty_question in empty_preview_markdown
                             assert empty_answer in empty_preview_markdown
                             assert "本条回答未附原文出处。" in empty_preview_markdown
-                            assert "退款须知.md" not in empty_preview_markdown
+                            assert sample.name not in empty_preview_markdown
                             assert not re.search(r"^\[\d+\]", empty_preview_markdown, re.MULTILINE)
 
                             empty_downloaded = work / "无引用答案卡.md"
@@ -303,14 +314,14 @@ def main(*, verify_no_citations: bool = False) -> int:
                 stop_server(server)
                 server = start_server(port, environment, log)
                 wait_for_server(server, base_url, log_path)
-                status_query = urlencode({"collection": COLLECTION})
+                status_query = urlencode({"collection": collection})
                 with urlopen(
                     f"{base_url}/api/status?{status_query}",
                     timeout=5,
                 ) as response:
                     assert response.status == 200
                     status = json.load(response)
-                assert status["collection"] == COLLECTION
+                assert status["collection"] == collection
                 assert status["documents"] == 1
                 assert status["passages"] >= 1
                 assert downloaded.read_bytes() == downloaded_bytes
