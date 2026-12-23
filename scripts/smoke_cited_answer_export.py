@@ -1,48 +1,32 @@
 #!/usr/bin/env python3
-"""用临时合成资料验证真实工作台的带引用答案卡导出。"""
+"""通过真实网页入口验证带引用答案卡的预览、下载和出处。"""
 
 from __future__ import annotations
 
-import os
-import tempfile
 from pathlib import Path
 
 from smoke_answer_card_export import main as run_answer_card_export_smoke
 
 
-SAMPLE_CONTENT = """# Synthetic Device Return Policy
-
-## Sealed Devices
-
-Factory-sealed devices can be returned within 17 calendar days of purchase. Include the original receipt with the return.
-"""
-COLLECTION = "合成资料引用导出冒烟"
-QUESTION = "How many days can a factory-sealed device be returned?"
-EXPECTED_LOCATION = "Heading: Synthetic Device Return Policy › Sealed Devices · line 5"
-EXPECTED_EXCERPT = (
-    "Factory-sealed devices can be returned within 17 calendar days of purchase. "
-    "Include the original receipt with the return."
-)
-EXPECTED_ANSWER_FRAGMENT = "17 calendar days"
+ROOT = Path(__file__).resolve().parents[1]
+SAMPLE = ROOT / "examples" / "answer_export" / "退款须知.md"
+COLLECTION = "带引用答案卡冒烟验证"
+QUESTION = "未拆封商品购买后多少天内可以申请退款？"
+EXPECTED_LOCATION = "Heading: 退款须知 › 申请期限 · line 5"
+EXPECTED_EXCERPT = "未拆封商品自购买之日起 30 天内可申请退款。退货前请保留订单号并联系客服。"
 
 
 def main() -> int:
-    temporary_parent = os.environ.get("TMPDIR") or None
-    with tempfile.TemporaryDirectory(
-        prefix="cited-answer-export-smoke-",
-        dir=temporary_parent,
-    ) as temporary_directory:
-        sample = Path(temporary_directory) / "synthetic-return-policy.md"
-        sample.write_text(SAMPLE_CONTENT, encoding="utf-8")
-        return run_answer_card_export_smoke(
-            sample=sample,
-            collection=COLLECTION,
-            question=QUESTION,
-            expected_location=EXPECTED_LOCATION,
-            expected_excerpt=EXPECTED_EXCERPT,
-            expected_answer_fragment=EXPECTED_ANSWER_FRAGMENT,
-            verify_no_citations=True,
-        )
+    """用仓库中的真实样例资料完成一次带引用答案卡导出。"""
+    return run_answer_card_export_smoke(
+        sample=SAMPLE,
+        collection=COLLECTION,
+        question=QUESTION,
+        expected_location=EXPECTED_LOCATION,
+        expected_excerpt=EXPECTED_EXCERPT,
+        expected_answer_fragment="30 天内可申请退款",
+        verify_no_citations=True,
+    )
 
 
 if __name__ == "__main__":
