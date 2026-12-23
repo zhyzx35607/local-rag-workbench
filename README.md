@@ -15,6 +15,7 @@
 - [配置模型服务](#配置模型服务)
 - [只在选中文档中检索原文](#只在选中文档中检索原文)
 - [只在选定资料中提问](#只在选定资料中提问)
+- [从冷启动复现指定来源问答](#从冷启动复现指定来源问答)
 - [按来源文件筛选回答引用](#按来源文件筛选回答引用)
 - [复制来源上下文引用](#复制来源上下文引用)
 - [筛选网页检索片段并导出 Markdown](#筛选网页检索片段并导出-markdown)
@@ -348,6 +349,53 @@ uv run rag-workbench ask "国内公务出差住宿报销上限是多少？" --co
 4. 搜索只缩小候选清单，不会自动选中搜索结果。逐一取消所有勾选会进入空选状态并阻止提交；点击“清除选择（恢复整个知识库）”则恢复全部资料。选定范围内没有匹配内容时不会自动扩大到整个知识库。
 
 从资料导入、选择范围到真实模型回答与引用回看的完整验收，见[指定资料问答的端到端验收](#指定资料问答的端到端验收)。仅需检查网页限定资料问答与范围展示时，也可运行 `uv run python scripts/smoke_document_scope.py`；该流程使用独立临时知识库，不会修改默认知识库。
+
+### 从冷启动复现指定来源问答
+
+本流程复用选中文档检索（`07feb60`）、资料集切换与出处回看（`3e12a72`），以及带来源证据的 Markdown 预览和导出（`d7f33e1`）。本次补齐了限定范围无结果时的显式恢复操作，以及从样例导入到范围隔离、原文核对和提交后导出验证的复现步骤；独立冒烟与 CI 产物用于复核实际执行结果。
+
+下面把安装、样例导入、选中资料提问和原文核对放在同一条路径中。先按[快速开始](#快速开始)安装 Git、uv 和 Python，在新终端进入仓库根目录。使用独立数据库，避免与已有资料混淆；导入、提问和启动服务必须使用同一个 `LOCAL_RAG_DB`。
+
+```sh
+uv sync --python 3.11 --dev --locked
+export LOCAL_RAG_DB="$PWD/source-scope-demo.sqlite3"
+uv run --no-sync rag-workbench collection create source-scope-demo
+uv run --no-sync rag-workbench collection add source-scope-demo examples/source_scoped_questions/晨星项目上线规则.md
+uv run --no-sync rag-workbench collection add source-scope-demo examples/source_scoped_questions/远帆项目上线规则.md
+uv run --no-sync rag-workbench collection add source-scope-demo examples/source_scoped_questions/极光项目演练须知.md
+uv run --no-sync rag-workbench documents --collection source-scope-demo
+uv run --no-sync rag-workbench serve --no-browser
+```
+
+Windows PowerShell 在同步依赖后，使用 `$env:LOCAL_RAG_DB="$PWD\source-scope-demo.sqlite3"` 设置同一个数据库位置，再执行其余命令。打开 `http://127.0.0.1:8000` 并选择 `source-scope-demo`。停止服务或重启电脑不会删除已导入资料；新终端需重新设置同一路径再启动服务，无需重复创建资料集。
+
+三份资料均为虚构项目样例，不是实际业务制度。前两份对同一个问题给出不同答案，第三份提供仅在其原文中存在的专门答案：
+
+| 来源文件 | 核对问题 | 预期原文依据 |
+| --- | --- | --- |
+| `晨星项目上线规则.md` | 上线审批需要提前几个工作日提交？ | 晨星项目至少提前 5 个工作日 |
+| `远帆项目上线规则.md` | 上线审批需要提前几个工作日提交？ | 远帆项目至少提前 10 个工作日 |
+| `极光项目演练须知.md` | 极光演练的集合口令是什么？ | 松林灯塔 |
+
+1. 在搜索区域的“搜索与问答资料范围”中搜索“晨星”，只勾选 `晨星项目上线规则.md`，再到“提出问题”提交上表中的上线审批问题。核对回答旁的实际检索范围只包含晨星资料，引用中的原文依据为 5 个工作日；点击引用打开原文，确认标题、摘录和位置一致。
+2. 点击“清除选择（恢复整个知识库）”，搜索“远帆”并只勾选 `远帆项目上线规则.md`，先不提交新问题。对刚才的回答点击“预览 Markdown 答案卡”和“下载 Markdown 答案卡”。核对预览和下载的文件仍只有原提交范围内的晨星引用、5 个工作日的摘录及原文链接，不会因当前改选远帆而改变。
+3. 提交相同问题。新回答的依据应为 10 个工作日，不得借用晨星资料；已完成的旧回答仍保留原来的范围和引用。范围改变后会从新范围开始追问，不延用旧范围的问答历史。
+4. 清空资料名称搜索，再同时勾选晨星和远帆资料。提交相同问题，核对两份资料均在实际检索范围内，并从各自引用区分 5 个和 10 个工作日。资料名称搜索只筛候选清单，不会自动增减已选资料。
+5. 恢复为只选晨星资料，提问“极光演练的集合口令是什么？”。该范围内应没有匹配依据，引用应为空，不能回答未选资料中的“松林灯塔”。点击无结果提示中的“重新选择资料”可回到资料选择器，原有勾选不变；也可主动点击“清除选择（恢复整个知识库）”。两个操作都不会自动提交问题或搜索，也不会改写这次无结果的实际范围。
+6. 用无结果提示中的“清除选择（恢复整个知识库）”恢复全库后，手动再次提交集合口令问题。现在应能从 `极光项目演练须知.md` 核对“松林灯塔”及原文链接。手动取消最后一份勾选是“仅所选 0 份资料”，会阻止提交；它与恢复全库不同。
+
+命令行也可核对相同范围。另开终端并设置同一个 `LOCAL_RAG_DB`，执行：
+
+```sh
+uv run --no-sync rag-workbench ask "上线审批需要提前几个工作日提交？" --collection source-scope-demo --source 晨星项目上线规则.md --format json
+uv run --no-sync rag-workbench ask "上线审批需要提前几个工作日提交？" --collection source-scope-demo --source 远帆项目上线规则.md --format json
+uv run --no-sync rag-workbench ask "极光演练的集合口令是什么？" --collection source-scope-demo --source 晨星项目上线规则.md --format json
+uv run --no-sync rag-workbench ask "极光演练的集合口令是什么？" --collection source-scope-demo --format json
+```
+
+检查 JSON 中的 `sources`、来源文件、摘录和原文地址；第三条应没有引用，第四条应能追溯到极光资料。这里的选定资料会限制实际检索和模型上下文，与回答后“按来源文件筛选”只过滤已返回引用不同。
+
+未配置模型时，以上步骤验证的是检索范围、摘录证据与引用回看，**不代表模型生成质量已通过**。需要验证模型归纳回答时，先按[配置模型服务](#配置模型服务)准备可用模型，再实际提问并核对其回答和引用；不能把摘录式回答或仅检索的冒烟结果当作真实模型调用通过。自动复现与证据保留方式见[指定来源问答的独立冒烟与证据](#指定来源问答的独立冒烟与证据)。
 
 ### 按来源文件筛选回答引用
 
@@ -1233,6 +1281,25 @@ uv run python scripts/smoke_question_source_filters.py --retrieval-only
 ```
 
 `--retrieval-only` 仅验证检索与网页交互，不验收真实模型生成；即使该模式完成，也不能据此宣称指定资料问答已完整通过。准备好模型后，需重新运行不带 `--retrieval-only` 的命令。
+
+### 指定来源问答的独立冒烟与证据
+
+集中手动步骤见[从冷启动复现指定来源问答](#从冷启动复现指定来源问答)。在仓库根目录同步开发依赖，优先复用已安装的 Playwright Chromium，无需重复下载。只有尚未安装 Chromium 时才执行 `uv run --no-sync playwright install chromium`；Linux 若同时缺少浏览器系统依赖，改用 `uv run --no-sync playwright install --with-deps chromium`。
+
+在 macOS 或 Linux 启用项目环境后运行脚本，无需预先导入样例或启动工作台：
+
+```sh
+uv sync --dev --locked
+. .venv/bin/activate
+export RAG_SOURCE_SCOPE_EVIDENCE_DIR="${TMPDIR:-/tmp}/rag-source-scope-evidence"
+python3 scripts/smoke_rag_source_scope.py
+```
+
+也可以不启用环境，直接用 `uv run --no-sync python scripts/smoke_rag_source_scope.py`。Windows PowerShell 同步依赖后，先设置 `$env:RAG_SOURCE_SCOPE_EVIDENCE_DIR="$env:TEMP\rag-source-scope-evidence"`，再使用这条 `uv run` 命令。
+
+脚本使用独立临时数据库和真实本地服务，导入三份项目样例，核对单选、多选、切换、清除选择、所选范围无结果以及引用原文回看。按本次终端输出定位证据目录，结合截图、请求与响应记录和服务日志，核对来源标题、实际检索范围、命中摘录及无结果场景；以脚本本次退出状态判断是否通过，不要只看页面出现了回答。
+
+这条冒烟纳入 CI，并保留验收证据；原有来源筛选与模型端到端验收入口仍然保留。它验证本地检索与引用链路，不要求真实模型生成，不能据此宣称模型回答质量通过。需要验收真实模型时，继续执行上节不带 `--retrieval-only` 的模型流程。
 
 ### 中文资料导入与引用验证
 

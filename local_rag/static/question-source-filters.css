@@ -138,7 +138,8 @@
 }
 
 .answer-source-scope-summary,
-.answer-source-scope-matches {
+.answer-source-scope-matches,
+.answer-source-scope-recovery-hint {
   margin: 7px 0 0;
   font-size: 12px;
   line-height: 1.6;
@@ -152,4 +153,11 @@
   overflow-wrap: anywhere;
   font-size: 11px;
   line-height: 1.7;
+}
+
+.answer-source-scope-recovery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 8px;
 }
