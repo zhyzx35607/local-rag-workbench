@@ -329,8 +329,6 @@ def verify_browser(base_url: str, document_ids: dict[str, int], environment: dic
                 assert page.evaluate("() => window.questionSourceFilters.documentIds()") is None
 
                 chenxing_id = document_ids[CHENXING]
-                yuanfan_id = document_ids[YUANFAN]
-                jiguang_id = document_ids[JIGUANG]
                 ask_and_verify(
                     page, APPROVAL_QUESTION, (CHENXING,), (CHENXING,), ("5 个工作日",),
                     ("10 个工作日", YUANFAN, "松林灯塔"), document_ids, base_url, evidence, "01-single-chenxing",
