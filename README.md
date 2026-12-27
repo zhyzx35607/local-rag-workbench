@@ -39,23 +39,7 @@ uv sync --python 3.12 --dev --extra ocr
 uv sync --python 3.12 --dev --extra audio
 ```
 
-要在不复用仓库虚拟环境或 uv 缓存的干净目录中复现当前 HEAD 的导入、问答引用恢复和测试结果，可运行：
-
-```sh
-(
-  set -eu
-  workdir=$(mktemp -d "${TMPDIR:-/tmp}/local-rag-ci-recovery.XXXXXX")
-  trap 'rm -rf "$workdir"' EXIT
-  export UV_PROJECT_ENVIRONMENT="$workdir/venv"
-  export UV_CACHE_DIR="$workdir/uv-cache"
-  uv sync --python 3.11 --dev --extra ocr --extra audio --locked
-  uv run --no-sync python scripts/smoke_current_head_ci_recovery.py
-  uv run --no-sync python scripts/smoke_rag_import_citation_recovery.py
-  uv run --no-sync pytest -q
-)
-```
-
-其中 `smoke_current_head_ci_recovery.py` 验证当前入口的真实 CLI 导入、HTTP 问答和引用原文回看，`smoke_rag_import_citation_recovery.py` 是导入、检索和引用验收的正式 RAG 命名入口，与 CI 使用的 `smoke_import_citation_recovery.py` 共用同一套真实 CLI、SQLite 和 HTTP 校验。两个脚本均使用临时数据库并在结束时清理；任一命令退出失败都应先查看该命令的异常输出，再判断修复是否完成。
+安装后可按[一键运行演示](#一键运行演示)启动工作台；要在不复用仓库虚拟环境或 uv 缓存的干净目录中复现 lint、pytest 与检索引用链路，使用[当前 HEAD 的 CI 恢复验证](#当前-head-的-ci-恢复验证)。该流程不要求模型服务，检索回放通过不代表真实模型生成验证通过。
 
 下面的命令演示本地资料从导入到检索、问答和引用核对的完整路径。仓库附带三份简体中文样例资料：`examples/question_source_filters/差旅报销制度_2024版.md`、`examples/question_source_filters/差旅报销制度_2025版.md` 和 `examples/question_source_filters/会议室使用须知.md`。
 
@@ -134,16 +118,7 @@ uv run rag-workbench serve --demo
 
 ### 验证当前版本
 
-在仓库根目录执行以下命令安装开发依赖，并验证当前入口的导入、问答和原文引用，再运行测试套件。命令通过 uv 执行，无需手动激活虚拟环境。
-
-```sh
-uv sync --dev
-uv run python scripts/smoke_current_head_ci_recovery.py
-uv run --no-sync python scripts/smoke_rag_import_citation_recovery.py
-uv run pytest -q
-```
-
-冒烟脚本使用临时资料和独立数据库，不会修改默认知识库；它会启动本地服务并自动清理临时数据。完整的干净环境 CI 恢复步骤见[当前 HEAD 的 CI 恢复验证](#当前-head-的-ci-恢复验证)。
+在仓库根目录按[当前 HEAD 的 CI 恢复验证](#当前-head-的-ci-恢复验证)安装开发依赖，运行与 CI 逐字一致的 lint、pytest 命令和真实 CLI / HTTP 检索回放，无需手动激活虚拟环境。冒烟脚本使用临时资料和独立数据库，不会修改默认知识库；真实模型验收另见[指定资料问答的端到端验收](#指定资料问答的端到端验收)。
 
 ### 启动并完成第一次问答
 
@@ -1360,27 +1335,35 @@ uv run --no-sync python scripts/smoke_rag_import_citation_recovery.py
 
 该 RAG 命名入口复用 CI 中的 `smoke_import_citation_recovery.py` 实现：脚本在系统临时目录生成两份不同的合成中文资料，分别调用正式 CLI 的 `import` 入口；随后核对 SQLite 正文持久化、互不相同的资料 ID，以及独立 CLI 进程的 `documents` 重载结果。再通过正式 `serve` 入口启动本地服务，逐份调用 `/api/ask`，核对检索范围、引用资料 ID、文件路径、资料集、逐字摘录和 `/source/{id}` 原文页面。
 
-这是仓库本地 `extractive` 摘录式回放：脚本清除子进程的模型环境变量，不调用外部模型，也不以生成质量代替引用断言。成功输出只含校验状态和临时资料/片段 ID，不打印问题、正文或绝对路径；退出时停止服务并自动删除临时数据库、正文与日志，不修改默认资料库。失败时异常仍保留合成资料的诊断信息。实际脱敏成功输出、前序修复提交对应关系和工作流复核记录见[资料导入与引用恢复复核](docs/验收/资料导入与引用恢复复核-20261218.md)。
+这是仓库本地 `extractive` 摘录式回放：脚本清除子进程的模型环境变量，不调用外部模型，也不以生成质量代替引用断言。成功输出只含校验状态和临时资料/片段 ID，不打印问题、正文或绝对路径；退出时停止服务并自动删除临时数据库、正文与日志，不修改默认资料库。失败时异常仍保留合成资料的诊断信息。
 
 ### 当前 HEAD 的 CI 恢复验证
 
-在 macOS / Linux 的仓库根目录执行以下命令。沿用已提交的 `uv.lock`，不要为了验收刷新锁文件或直接替换其中的下载地址；`--locked` 会在依赖声明与锁文件不一致时停止。虚拟环境与缓存均放在 `$TMPDIR` 下的独立临时目录，不复用仓库 `.venv` 或已有缓存。
+在 macOS / Linux 的仓库根目录执行以下命令，先将 `TMPDIR` 设置为已有、可写的临时目录。沿用已提交的 `uv.lock`，不要为了验收刷新锁文件或直接替换其中的下载地址；`--locked` 会在依赖声明与锁文件不一致时停止。虚拟环境、`UV_CACHE_DIR` 和冒烟临时资料均放在 `$TMPDIR` 下的独立目录，不复用仓库 `.venv` 或已有缓存。
 
 ```sh
 (
   set -eu
-  workdir=$(mktemp -d "${TMPDIR:-/tmp}/local-rag-ci-recovery.XXXXXX")
+  : "${TMPDIR:?请先将 TMPDIR 设置为可写的临时目录}"
+  workdir=$(mktemp -d "$TMPDIR/local-rag-ci-recovery.XXXXXX")
   trap 'rm -rf "$workdir"' EXIT
+  export TMPDIR="$workdir"
   export UV_PROJECT_ENVIRONMENT="$workdir/venv"
   export UV_CACHE_DIR="$workdir/uv-cache"
   uv sync --python 3.11 --dev --extra ocr --extra audio --locked
+  uv run --no-sync ruff check .
+  uv run --no-sync pytest -q
+  uv run --no-sync python scripts/smoke_rag_lint_recovery.py
   uv run --no-sync python scripts/smoke_current_head_ci_recovery.py
   uv run --no-sync python scripts/smoke_rag_import_citation_recovery.py
-  uv run --no-sync pytest -q
 )
 ```
 
-Python 3.11 与 CI 配置一致；该片段只检查导入、问答引用和完整 pytest，不替代 `.github/workflows/ci.yml` 中的构建、wheel 安装、Ruff、密钥检查及全部浏览器、OCR、音频冒烟。首次执行完整工作流还需按 YAML 安装系统依赖与 Chromium。具体结果以实际输出为准；本地验证不代表远端 CI 已通过，仍需查看对应提交的 GitHub Actions 结果。
+Python 3.11 与 CI 配置一致，`uv run --no-sync ruff check .` 和 `uv run --no-sync pytest -q` 两条命令也与 `.github/workflows/ci.yml` 逐字一致。`smoke_rag_lint_recovery.py` 无需参数，通过正式 CLI 导入与搜索两份合成中文资料，核对 SQLite 持久化、HTTP `/api/ask` 的 `mode=extractive`、引用摘录与原文页面；它本身不代替 lint 或 pytest。后两条冒烟保留当前入口与既有导入引用恢复检查，各脚本在结束时停止临时服务并清理资料。
+
+这些冒烟会清除子进程的模型配置，不调用真实模型；“检索回放通过”不等于“真实模型生成验证通过”。真实模型仍需按[指定资料问答的端到端验收](#指定资料问答的端到端验收)配置并运行不带 `--retrieval-only` 的流程。
+
+该片段不替代 CI 中的构建、wheel 安装、密钥检查及全部浏览器、OCR、音频冒烟。首次执行完整工作流还需按 YAML 安装系统依赖与 Chromium。任一命令失败都应先检查该命令输出；是否通过以本次实际退出状态为准。本地验证不代表远端 CI 已通过，仍需查看对应提交的 GitHub Actions 结果。
 
 ### 普通连续追问的浏览器冒烟
 
